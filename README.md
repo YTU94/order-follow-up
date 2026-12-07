@@ -1,0 +1,31 @@
+# 熬鹰仓位观察
+
+Gemini 风格的只读仓位看板。可筛选 11 个原站关注账户，查看公开仓位、收益率、平仓历史以及八个动态频道。交易所账户和社媒原帖均有来源链接。
+
+## 数据溯源
+
+| 内容 | 来源 | 数据口径 |
+| --- | --- | --- |
+| OKX 持仓及平仓 | [OKX 公开带单 API](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) 的 `public-current-subpositions` 与 `public-subpositions-history` | 熬鹰 `10D55B51A3A16F9D`、予与vkx `8938B1A2B45A3C71`。页面优先保留原站展示口径，OKX 官方接口补充持仓与已结算记录。 |
+| 币安与监控账户持仓 | `leader-positions`、`public-position-watch`、`messages` 中的仓位快照，`binance-account-display` 提供熬鹰币安备用快照 | 由原页面公开请求返回。熬鹰币安的保证金和浮盈标明按公开字段估算。 |
+| 收益 | `performance-returns` | 使用原站对应交易员的历史区间和更新时间，保留延迟状态。 |
+| 监测历史 | `leader-history` | 原站提供的 30 天平仓检测，保留平仓之前的标记价和浮盈。 |
+| X 动态、发言、禁言群消息、仓位播报和交易员信号 | `x-posts`、`messages`、`trader-signals` | 使用公开页面已显示的来源、时间和短摘录，链接到原帖或原栏目。 |
+
+原站页面使用 `/api/ao-ying/` 发布上述 JSON。消息以声明的 `www.qwer22.com` 读取，X 动态使用已验证的 `qwer22.com` 公开响应。[参考页面](https://qwer22.com/ao-ying) 和 [爬取规则](https://qwer22.com/robots.txt) 可用于复核。应用只调用已验证的固定只读资源，使用 45 至 180 秒的共享缓存与分页请求。仓位在看板可见时刷新，历史按需加载。快照缺失、延迟及未提供的历史均有独立状态。
+
+## 运行和验证
+
+使用 Node.js 24。
+
+```sh
+npm ci
+npm run check
+npm run build
+npm start
+node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
+```
+
+`npm run check` 检查来源解析、数据口径与广告过滤。`verify-live.mjs` 检查运行中的站点，并输出每个接口的状态和条数；此检查需要访问真实上游。
+
+Vercel 选择 Next.js 项目即可构建。本项目无密钥、数据库或定时任务配置。

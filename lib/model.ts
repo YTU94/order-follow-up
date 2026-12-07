@@ -1,0 +1,49 @@
+export type Feed = "current" | "history";
+export type State = "fresh" | "stale";
+export type Position = {
+  id: string;
+  instrument: string;
+  side: "long" | "short" | null;
+  currency: string;
+  unit: string;
+  leverage: number | null;
+  quantity: number | null;
+  entry: number | null;
+  price: number | null;
+  margin: number | null;
+  pnl: number | null;
+  roi: number | null;
+  openedAt: number | null;
+  closedAt: number | null;
+};
+export type Performance = { rate: number; days: number; updatedAt: string; state: State };
+export type Source = "OKX 公开接口" | "qwer22 公开快照" | "qwer22 平仓监测";
+export type Snapshot = {
+  updatedAt: string;
+  positions: Position[];
+  source: Source;
+  estimated?: boolean;
+  performance?: Performance;
+  nextCursor?: string;
+};
+export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
+export type Activity = { id: string; author: string; preview: string; postedAt: number; url: string };
+export type ActivitySnapshot = { items: Activity[]; updatedAt: string; nextCursor?: string };
+export type ActivityReading = { state: State; snapshot: ActivitySnapshot } | { state: "unavailable"; snapshot: null };
+
+export function decimal(value: unknown) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+export function timeMs(value: unknown) {
+  const milliseconds = typeof value === "string" && !/^\d+$/.test(value) ? Date.parse(value) : decimal(value);
+  return milliseconds !== null && Number.isFinite(milliseconds) && milliseconds > 0 && milliseconds <= 8.64e15 ? milliseconds : null;
+}
+
+export function isoTime(value: unknown) {
+  const time = timeMs(value);
+  if (time === null || time > Date.now() + 60_000) throw new Error("Invalid source time");
+  return new Date(time).toISOString();
+}

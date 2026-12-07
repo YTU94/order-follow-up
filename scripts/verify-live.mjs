@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { profiles, channels } from '../lib/catalog.ts';
+
+const base = new URL(process.argv[2] ?? 'http://localhost:3000');
+const failures = [];
+const summary = { positions: {}, history: {}, activity: {} };
+const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
+const homepage = await get('/');
+assert.equal(homepage.status, 200);
+assert.match(await homepage.text(), /熬鹰仓位观察/);
+assert.equal((await get('/api/positions?account=anything&feed=current')).status, 400);
+assert.equal((await get('/api/activity?channel=anything')).status, 400);
+const checks = [
+  ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
+  ...profiles.filter(p => p.archiveKey).map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
+  ...channels.map(c => ['activity',c.key,`/api/activity?channel=${c.key}`]),
+];
+for (let i=0;i<checks.length;i+=4) {
+  await Promise.all(checks.slice(i,i+4).map(async ([group,key,path]) => {
+    try {
+      const response = await get(path);
+      const data = await response.json();
+      const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
+      assert.equal(response.status, 200);
+      assert.ok(['fresh','stale'].includes(data.state) && Array.isArray(rows));
+      assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
+      if (group==='activity') {
+        assert.ok(rows.every(item=>typeof item.postedAt==='number' && !/QQ群|二维码|邀请码|扫码|返佣|转发来源|免费订阅|q\s*w\s*e\s*r\s*2\s*[23]/iu.test(item.preview)));
+      } else {
+        assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
+      }
+      summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };
+    } catch(error) {
+      failures.push(`${group}/${key}: ${error.message}`);
+    }
+  }));
+}
+console.log(JSON.stringify({ ...summary, failures },null,2));
+assert.ok(Object.values(summary.positions).some(r=>r.count>0));
+assert.ok(Object.values(summary.history).some(r=>r.count>0));
+assert.ok(Object.values(summary.activity).some(r=>r.count>0));
+assert.deepEqual(failures, []);
