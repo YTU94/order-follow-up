@@ -6,15 +6,19 @@ import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwe
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
 
-function messagesPath(key: Channel["key"] = "statements", offset = 0) {
+function messagesPath(key: Channel["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
   const position = key === "position";
   const query = new URLSearchParams({
-    limit: position ? "1" : "15", offset: String(key === "statements" ? offset : 0),
-    positionLimit: position ? "25" : "1", positionOffset: String(position ? offset : 0),
+    limit: position && positionLimit > 1 ? "1" : "15", offset: String(key === "statements" ? offset : 0),
+    positionLimit: position ? String(positionLimit) : "1", positionOffset: String(position ? offset : 0),
     muteLimit: "7", muteOffset: String(key === "mute" ? offset : 0),
   });
   return `messages?${query}`;
+}
+
+class UpstreamHttpError extends Error {
+  constructor(readonly status: number) { super(`HTTP ${status}`); }
 }
 
 async function json(url: string, seconds: number, timeout = 7000): Promise<unknown> {
@@ -25,7 +29,7 @@ async function json(url: string, seconds: number, timeout = 7000): Promise<unkno
     next: { revalidate: seconds },
   });
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
-    throw new Error(`HTTP ${response.status}`);
+    throw new UpstreamHttpError(response.status);
   }
   return response.json();
 }
@@ -104,7 +108,13 @@ export async function activityFeed(channel: Channel, offset: number): Promise<Ac
   const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
     const url = key === "x" ? `${xPosts}?limit=30&offset=${offset}` : original + resource;
-    return qwerActivity(await json(url, 90), channel, offset);
+    const payload = await json(url, 90).catch(error => {
+      if (!(error instanceof UpstreamHttpError) || error.status < 500) throw error;
+      if (key === "position") return json(original + messagesPath(key, offset, 1), 90);
+      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, 90);
+      throw error;
+    });
+    return qwerActivity(payload, channel, offset);
   } catch (error) {
     console.warn(`${key} activity: ${error instanceof Error ? error.message : "source read failed"}`);
     return { state: "unavailable", snapshot: null };
