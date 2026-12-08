@@ -119,12 +119,54 @@ function plain(value: unknown) {
   return typeof value === "string" ? value.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim() : "";
 }
 
-function activityText(value: unknown, paragraphs: boolean) {
+function withoutAttribution(value: unknown) {
   if (typeof value !== "string") return "";
-  const cleaned = value.normalize("NFKC").replace(/[【\[]\s*(?:转发来源|轉發來源)[^】\]\r\n]{0,420}[】\]]/gu, " ");
+  return value.normalize("NFKC").replace(/[【\[]\s*(?:转发来源|轉發來源)[^】\]\r\n]{0,420}[】\]]/gu, " ");
+}
+
+function activityText(cleaned: string, paragraphs: boolean) {
   const lines = cleaned.split(/\r?\n/).filter(line => !promotions.test(line.replace(/[\s\p{Cf}]/gu, "")) &&
     !/^\s*(?:回复消息|回复内容)\s*[:：]\s*$/u.test(line));
   return paragraphs ? lines.map(plain).join("\n").replace(/\n{3,}/g, "\n\n").trim() : plain(lines.join(" "));
+}
+
+const mediaOrigin = "https://www.qwer22.com";
+const sourcePrefix = /^https:\/\/(?:www\.)?qwer22\.com(?=\/)/i;
+const signalImage = /^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/;
+
+function activityImages(row: Record<string, unknown>, channel: Channel, id: string) {
+  const result = new Set<string>();
+  if (channel.kind === "post") {
+    for (const media of Array.isArray(row.media) ? row.media : []) {
+      for (const value of [media?.url, media?.previewUrl]) {
+        if (typeof value !== "string") continue;
+        const path = value.replace(sourcePrefix, "");
+        const match = /^\/api\/ao-ying\/x-media\?postId=(\d{8,24})&index=([0-3])$/.exec(path);
+        if (match?.[1] !== id) continue;
+        result.add(mediaOrigin + path);
+        break;
+      }
+    }
+  } else if (channel.kind === "signal") {
+    for (const file of Array.isArray(row.media) ? row.media : []) {
+      if (typeof file === "string" && signalImage.test(file)) result.add(mediaOrigin + "/api/ao-ying/trader-signal-media/" + file);
+    }
+  } else if (typeof row.image === "string") {
+    const path = row.image.replace(sourcePrefix, "");
+    if (/^\/api\/ao-ying\/media\?id=\d{1,24}$/.test(path)) result.add(mediaOrigin + path);
+  }
+  return [...result];
+}
+
+function statementContext(raw: unknown) {
+  if (!Array.isArray(raw)) return undefined;
+  const lines = [];
+  for (const entry of raw.slice(0, 10)) {
+    const text = activityText(withoutAttribution(entry?.text), false);
+    const author = plain(entry?.senderName);
+    if (text) lines.push({ author: author && !promotions.test(author) ? author.slice(0, 40) : "群成员", text });
+  }
+  return lines.length ? lines : undefined;
 }
 
 function positionBulletin(value: unknown) {
@@ -157,14 +199,20 @@ export function qwerActivity(payload: unknown, channel: Channel, offset = 0): Ac
     const id = href?.[1] ?? row.id;
     if (postedAt === null || postedAt > Date.now() + 60_000 || (posts && !href) ||
         (typeof id !== "string" && typeof id !== "number") || String(id).length > 100 || usedIds.has(String(id))) continue;
-    const text = [...activityText(row.text, posts)];
-    if (!text.length && (!href || plain(row.text))) continue;
+    const caption = withoutAttribution(row.text);
+    const text = [...activityText(caption, posts)];
+    const images = activityImages(row, channel, String(id));
+    const count = channel.kind === "signal" && typeof row.imageCount === "number" && Number.isSafeInteger(row.imageCount) ? row.imageCount : 0;
+    const pendingImages = Math.max(0, count - images.length);
+    if (!text.length && ((!href && !images.length && !pendingImages) || promotions.test(caption.replace(/[\s\p{Cf}]/gu, "")))) continue;
     const max = posts ? 88 : 68;
     const preview = text.slice(0, max).join("") + (text.length > max ? "…" : "");
     const claimedAuthor = plain(row.senderName ?? row.author);
     const author = posts ? "@thankUcrypto" : claimedAuthor && !promotions.test(claimedAuthor) ? claimedAuthor.slice(0, 40) : channel.name;
     const url = href ? `https://x.com/thankUcrypto/status/${href[1]}` : channel.source;
-    items.push({ id: String(id), author, preview, postedAt, url, bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
+    items.push({ id: String(id), author, preview, postedAt, url, images: images.length ? images : undefined,
+      pendingImages: pendingImages || undefined, context: key === "statements" ? statementContext(row.context) : undefined,
+      bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
     usedIds.add(String(id));
   }
   const delayed = body.status !== "ok" || body.syncOnline === false || Date.now() - Date.parse(updatedAt) > 2 * 60 * 60_000;

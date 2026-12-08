@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
-  Layers, LayoutGrid, Search, Sparkles, TrendingUp, Wallet, type LucideIcon,
+  Layers, LayoutGrid, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { Feed, Position, Snapshot } from "../lib/model";
@@ -87,7 +87,7 @@ function Sources() {
         <div className="source-links"><OriginLink href={originPage}>查看原站</OriginLink></div>
       </div><Status tone="blue" text="公开页面数据" /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
-        <h3>公开动态与信号</h3><p>动态保留作者、时间和短摘录，长文及图片可打开原页查看。交易员信号来自原站公开栏目。</p>
+        <h3>公开动态与信号</h3><p>动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。</p>
         <div className="source-links"><OriginLink href={xProfile}>熬鹰 X 主页</OriginLink><OriginLink href={`${originPage}#trader-signals`}>原站信号</OriginLink></div>
       </div><Status tone="blue" text="原帖索引" /></article>
     </div>
@@ -173,6 +173,10 @@ export default function Home() {
         {nav.map(({ key, label: title, icon: Icon }) => <a key={key} href={`#${key}`} aria-current={view === key ? "page" : undefined}>
           <Icon size={19} strokeWidth={1.85} />{title}
         </a>)}
+      </nav>
+      <nav className="owner-links" aria-label="站长联系方式">
+        <OriginLink href="https://x.com/y_jianking"><span className="owner-icon" aria-hidden="true">𝕏</span><span>关注我的 X<small>@y_jianking</small></span></OriginLink>
+        <OriginLink href="https://t.me/linyi017"><span className="owner-icon" aria-hidden="true"><Send size={15} /></span><span>Telegram 联系我<small>@linyi017</small></span></OriginLink>
       </nav>
       <OriginLink className="side-footer" href={originPage}><Database size={14} /><span>参考站点 qwer22.com</span></OriginLink>
     </aside>

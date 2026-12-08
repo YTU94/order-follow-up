@@ -69,3 +69,37 @@ const paragraphs = qwerActivity({ status: 'ok', lastSyncAt: now, posts: [
   { postedAt: now, url: 'https://x.com/thankUcrypto/status/123456789', text: '首段\n\n次段\nQQ群二维码' }
 ] }, channels[0]);
 assert.equal(paragraphs.snapshot.items[0].preview, '首段\n\n次段');
+
+const mediaBase = 'https://www.qwer22.com/api/ao-ying/';
+const photoFile = 'a'.repeat(64) + '.jpg';
+const readItems = (key, field, rows) => qwerActivity({
+  status: 'ok', channel: key, lastSyncAt: now, [field]: rows,
+}, channels.find(c => c.key === key)).snapshot.items;
+const photoRow = { id: '42', postedAt: now, text: '', image: '/api/ao-ying/media?id=42' };
+for (const [key, field] of [['statements', 'messages'], ['mute', 'muteMessages'], ['position', 'positions']]) {
+  const [item] = readItems(key, field, [photoRow]);
+  assert.deepEqual(item.images, [mediaBase + 'media?id=42']);
+  assert.equal(item.preview, '');
+  assert.equal(readItems(key, field, [{ ...photoRow, text: '扫码加群' }]).length, 0);
+  assert.equal(readItems(key, field, [{ ...photoRow, image: 'https://unrelated.test/api/ao-ying/media?id=42' }]).length, 0);
+}
+const [withContext] = readItems('statements', 'messages', [{ ...photoRow, context: [
+  { senderName: '甲', text: '先看成交量' }, { senderName: '乙', text: '扫码加群' },
+] }]);
+assert.deepEqual(withContext.context, [{ author: '甲', text: '先看成交量' }]);
+const xUrl = 'https://x.com/thankUcrypto/status/123456789';
+const xPath = '/api/ao-ying/x-media?postId=123456789&index=';
+const [multi] = readItems('x', 'posts', [{ postedAt: now, url: xUrl, media: [
+  { url: xPath + '0' }, { url: 'invalid', previewUrl: xPath + '1' }, { url: xPath + '0' },
+  { url: '/api/ao-ying/x-media?postId=222222222&index=0' }, { url: 'https://unrelated.test' + xPath + '2' },
+] }]);
+assert.deepEqual(multi.images, [0, 1].map(i => mediaBase + 'x-media?postId=123456789&index=' + i));
+const [photoSignal, pending] = readItems('sanma', 'items', [
+  { id:'a', at:now, text:'【转发来源 q w e r 2 3 . com，免费订阅】', media:[photoFile, photoFile, '../promo.jpg'], imageCount:2 },
+  { id:'b', at:now, text:'', media:[], imageCount:1 },
+]);
+assert.deepEqual(photoSignal.images, [mediaBase + 'trader-signal-media/' + photoFile]);
+assert.equal(photoSignal.preview, '');
+assert.equal(photoSignal.pendingImages, 1);
+assert.equal(pending.pendingImages, 1);
+console.log('Activity photo, image-only, context and unavailable-media checks passed');

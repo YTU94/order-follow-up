@@ -4,6 +4,7 @@ import { channels, type Channel } from "../lib/catalog";
 import type { Activity, ActivitySnapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { ActivityImages } from "./activity-images";
 import "./activity.css";
 
 const eagle = channels.filter(channel => channel.kind !== "signal");
@@ -39,7 +40,10 @@ function FeedEntry({ item, channel, continued }: { item: Activity; channel: Chan
     {!continued && <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={17} /> : <Bird size={18} />}</span>}
     <div className="chat-message">
       {!continued && <span className="chat-author">{item.author}</span>}
-      <div className="bubble"><p>{item.preview}</p><Clock at={item.postedAt} /></div>
+      <div className="bubble">{item.preview && <p>{item.preview}</p>}<ActivityImages item={item} /><Clock at={item.postedAt} /></div>
+      {!!item.context?.length && <details className="chat-context"><summary>查看发言上下文</summary>
+        <ul>{item.context.map((line, index) => <li key={index}><strong>{line.author}</strong> {line.text}</li>)}</ul>
+      </details>}
     </div>
   </li>;
 
@@ -51,7 +55,8 @@ function FeedEntry({ item, channel, continued }: { item: Activity; channel: Chan
         {summary.count !== null && <div><dt>持仓数量</dt><dd>{summary.count}<small> 笔</small></dd></div>}
         {summary.margin && <div><dt>总保证金</dt><dd><ReportedAmount value={summary.margin} /></dd></div>}
         {summary.pnl && <div><dt>总浮动收益</dt><dd className={Number.parseFloat(summary.pnl) < 0 ? "negative" : Number.parseFloat(summary.pnl) > 0 ? "positive" : undefined}><ReportedAmount value={summary.pnl} /></dd></div>}
-      </dl> : <p>{item.preview}</p>}
+      </dl> : item.preview && <p>{item.preview}</p>}
+      <ActivityImages item={item} />
       {!!summary?.holdings?.length && <details className="bulletin-detail"><summary>持仓明细（{summary.holdings.length}）</summary>
         <ul>{summary.holdings.map((holding, index) => <li key={index}><strong>{holding.symbol}</strong><span className={holding.side === "做多" ? "positive" : "negative"}>{holding.side}</span></li>)}</ul>
       </details>}
@@ -65,6 +70,7 @@ function FeedEntry({ item, channel, continued }: { item: Activity; channel: Chan
     <div className="entry-copy">
       <div className="entry-byline"><strong>{post ? "熬鹰" : item.author}</strong>{post && <span>{item.author}</span>}<Clock at={item.postedAt} /></div>
       {item.preview && <p>{item.preview}</p>}
+      <ActivityImages item={item} />
       <OriginLink className="entry-link" href={item.url}>{post ? "在 X 查看原帖" : "查看原栏目"} <ArrowUpRight size={14} /></OriginLink>
     </div>
   </li>;

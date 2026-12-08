@@ -33,7 +33,17 @@ export type Bulletin = {
   margin: string | null;
   pnl: string | null;
 };
-export type Activity = { id: string; author: string; preview: string; postedAt: number; url: string; bulletin?: Bulletin };
+export type Activity = {
+  id: string;
+  author: string;
+  preview: string;
+  postedAt: number;
+  url: string;
+  images?: string[];
+  pendingImages?: number;
+  context?: { author: string; text: string }[];
+  bulletin?: Bulletin;
+};
 export type ActivitySnapshot = { items: Activity[]; updatedAt: string; nextCursor?: string };
 export type ActivityReading = { state: State; snapshot: ActivitySnapshot } | { state: "unavailable"; snapshot: null };
 

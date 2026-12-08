@@ -26,10 +26,15 @@ for (let i=0;i<checks.length;i+=4) {
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
       if (group==='activity') {
         assert.ok(rows.every(item=>typeof item.postedAt==='number' && !/QQ群|二维码|邀请码|扫码|返佣|转发来源|免费订阅|q\s*w\s*e\s*r\s*2\s*[23]/iu.test(item.preview)));
+        assert.ok(rows.every(item => (item.images ?? []).every(url => /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/.test(url))));
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
       }
       summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };
+      if (group === 'activity') {
+        summary.activity[key].images = rows.reduce((n, row) => n + (row.images?.length ?? 0), 0);
+        summary.activity[key].imageOnly = rows.filter(row => !row.preview && row.images?.length).length;
+      }
     } catch(error) {
       failures.push(`${group}/${key}: ${error.message}`);
     }
