@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUpRight, AudioLines, Bird, CalendarDays, ChevronRight, MessagesSquare, Radio, RadioTower, UsersRound } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Bird, CalendarDays, ChevronRight, MessagesSquare, Radio, RadioTower, UsersRound } from "lucide-react";
 import { channels, type Channel } from "../lib/catalog";
 import type { Activity, ActivitySnapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
@@ -20,19 +20,12 @@ function mergeActivity(previous: ActivitySnapshot, page: ActivitySnapshot): Acti
 
 function ChannelIcon({ channel }: { channel: Channel }) {
   if (channel.kind === "post") return <span className="x-glyph" aria-hidden="true">𝕏</span>;
-  const Icon = channel.kind === "signal" ? RadioTower : channel.kind === "broadcast" ? AudioLines : channel.key === "mute" ? UsersRound : MessagesSquare;
+  const Icon = channel.kind === "signal" ? RadioTower : channel.key === "mute" ? UsersRound : MessagesSquare;
   return <Icon size={17} strokeWidth={1.8} aria-hidden="true" />;
 }
 
 function Clock({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()} title={timeText(at)}>{timeFormat.format(at)}</time>;
-}
-
-function ReportedAmount({ value }: { value: string }) {
-  const [amount, unit] = value.split(" ");
-  const [integer, fraction] = amount.split(".");
-  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return <>{grouped}{fraction && `.${fraction}`} <small>{unit}</small></>;
 }
 
 function FeedEntry({ item, channel, continued }: { item: Activity; channel: Channel; continued: boolean }) {
@@ -46,23 +39,6 @@ function FeedEntry({ item, channel, continued }: { item: Activity; channel: Chan
       </details>}
     </div>
   </li>;
-
-  if (channel.kind === "broadcast") {
-    const summary = item.bulletin;
-    return <li className="bulletin">
-      <header><span className="bulletin-mark"><AudioLines size={18} /></span><h4>{summary ? "持仓快照" : "仓位播报"}</h4><Clock at={item.postedAt} /></header>
-      {summary ? <dl className="bulletin-metrics">
-        {summary.count !== null && <div><dt>持仓数量</dt><dd>{summary.count}<small> 笔</small></dd></div>}
-        {summary.margin && <div><dt>总保证金</dt><dd><ReportedAmount value={summary.margin} /></dd></div>}
-        {summary.pnl && <div><dt>总浮动收益</dt><dd className={Number.parseFloat(summary.pnl) < 0 ? "negative" : Number.parseFloat(summary.pnl) > 0 ? "positive" : undefined}><ReportedAmount value={summary.pnl} /></dd></div>}
-      </dl> : item.preview && <p>{item.preview}</p>}
-      <ActivityImages item={item} />
-      {!!summary?.holdings?.length && <details className="bulletin-detail"><summary>持仓明细（{summary.holdings.length}）</summary>
-        <ul>{summary.holdings.map((holding, index) => <li key={index}><strong>{holding.symbol}</strong><span className={holding.side === "做多" ? "positive" : "negative"}>{holding.side}</span></li>)}</ul>
-      </details>}
-      <footer><span>{item.author}</span><OriginLink href={item.url}>查看原栏目 <ArrowUpRight size={14} /></OriginLink></footer>
-    </li>;
-  }
 
   const post = channel.kind === "post";
   return <li className={post ? "social-entry" : "signal-entry"}>
@@ -125,7 +101,7 @@ export function ActivityView({ channel }: { channel: Channel }) {
     <div className="activity-layout">
       <section className={`feed-pane feed-${channel.kind} channel-${channel.key}`} aria-labelledby="feed-title">
         <header className="feed-heading"><span className="channel-emblem"><ChannelIcon channel={channel} /></span>
-          <div><h2 id="feed-title">{channel.name}</h2><span>{channel.kind === "post" ? "@thankUcrypto" : signal ? "交易员信号帖" : channel.kind === "broadcast" ? "熬鹰仓位更新" : "熬鹰公开消息"}</span></div>
+          <div><h2 id="feed-title">{channel.name}</h2><span>{channel.kind === "post" ? "@thankUcrypto" : signal ? "交易员信号帖" : "熬鹰公开消息"}</span></div>
           <span className="ordering"><ArrowDown size={13} />最新在前</span>
         </header>
         {dates.length > 0 ? <>

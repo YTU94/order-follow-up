@@ -1,11 +1,11 @@
-import { channels } from "../../../lib/catalog";
+import { channels, legacyPositionChannel } from "../../../lib/catalog";
 import { activityFeed } from "../../../lib/upstream";
 
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const key = query.get("channel");
   const cursor = query.get("cursor") ?? "0";
-  const channel = channels.find(channel => channel.key === key);
+  const channel = key === legacyPositionChannel.key ? legacyPositionChannel : channels.find(channel => channel.key === key);
   if (!channel || !/^\d{1,3}$/.test(cursor) || Number(cursor) > 600 ||
       (Number(cursor) > 0 && !["x", "statements", "position", "mute"].includes(channel.key))) {
     return Response.json({ error: "Invalid request" }, { status: 400 });

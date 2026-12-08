@@ -63,3 +63,13 @@ export function isoTime(value: unknown) {
   if (time === null || time > Date.now() + 60_000) throw new Error("Invalid source time");
   return new Date(time).toISOString();
 }
+
+export type Holding = { instrument: string; side: "long" | "short"; unit: string; quantity: number };
+export type PositionChange = Omit<Holding, "quantity"> & {
+  id: string;
+  kind: "open" | "add" | "reduce" | "close";
+  before: number;
+  after: number;
+  at: number;
+};
+export type ChangesPage = { changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };

@@ -1,6 +1,6 @@
 # 熬鹰仓位观察
 
-Gemini 风格的只读仓位看板。可筛选 11 个原站关注账户，查看公开仓位、收益率、平仓历史以及八个动态频道。交易所账户和社媒原帖均有来源链接。
+Gemini 风格的只读仓位看板。可筛选 11 个原站关注账户，查看公开仓位、收益率、平仓历史以及七个动态频道。交易所账户和社媒原帖均有来源链接。
 
 ## 数据溯源
 
@@ -9,8 +9,9 @@ Gemini 风格的只读仓位看板。可筛选 11 个原站关注账户，查看
 | OKX 持仓及平仓 | [OKX 公开带单 API](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) 的 `public-current-subpositions` 与 `public-subpositions-history` | 熬鹰 `10D55B51A3A16F9D`、予与vkx `8938B1A2B45A3C71`。页面优先保留原站展示口径，OKX 官方接口补充持仓与已结算记录。 |
 | 币安与监控账户持仓 | `leader-positions`、`public-position-watch`、`messages` 中的仓位快照，`binance-account-display` 提供熬鹰币安备用快照 | 由原页面公开请求返回。熬鹰币安的保证金和浮盈标明按公开字段估算。 |
 | 收益 | `performance-returns` | 使用原站对应交易员的历史区间和更新时间，保留延迟状态。 |
+| 熬鹰仓位变动 | 币安优先使用 `messages.positions` 中的原始交易信号，暂缺时对比相邻完整快照，OKX 使用本次浏览的持仓快照和 `leader-history` 平仓记录 | 概览按账户展示仓位量净变化及观测时间。币安相邻页面保留一条重叠记录，数量缺失或列表不完整时跳过该次比较。 |
 | 监测历史 | `leader-history` | 原站提供的 30 天平仓检测，保留平仓之前的标记价和浮盈。 |
-| X 动态、发言、禁言群消息、仓位播报和交易员信号 | `x-posts`、`messages`、`trader-signals` | 保留短摘录、发言上下文与配图。X 使用 x-media，发言和播报使用 media，信号图按 trader-signal-media 文件名读取。纯图消息也进入时间线。 |
+| X 动态、发言、禁言群消息和交易员信号 | `x-posts`、`messages`、`trader-signals` | 保留短摘录、发言上下文与配图。X 使用 x-media，发言使用 media，信号图按 trader-signal-media 文件名读取。纯图消息也进入时间线。 |
 
 原站页面使用 `/api/ao-ying/` 发布上述 JSON。消息以声明的 `www.qwer22.com` 读取，X 动态使用已验证的 `qwer22.com` 公开响应。[参考页面](https://qwer22.com/ao-ying) 和 [爬取规则](https://qwer22.com/robots.txt) 可用于复核。应用只调用已验证的固定只读资源，使用 45 至 180 秒的共享缓存与分页请求。仓位在看板可见时刷新，历史按需加载。快照缺失、延迟及未提供的历史均有独立状态。
 

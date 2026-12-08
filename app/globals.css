@@ -243,3 +243,19 @@ tbody tr:hover { background: #fafbff; }
   .profiles { grid-auto-columns: minmax(108px, 1fr); }
   .metrics.with-performance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.position-changes { border-top: 1px solid var(--line); padding: 18px 20px; }
+.position-changes h3 { font-size: 1rem; }
+.changes-caption, .changes-message { margin: 6px 0; color: var(--muted); font-size: .81rem; line-height: 1.6; }
+.position-changes ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.position-changes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+.position-changes li p, .position-changes time, .change-side { color: var(--muted); font-size: .75rem; }
+.position-changes li p { margin-top: 3px; font-variant-numeric: tabular-nums; }
+.position-changes .button { margin-top: 8px; }
+.change-side { margin-left: 6px; }
+.change-tag { border-radius: 6px; padding: 3px 7px; font-size: .75rem; color: #35558f; background: #e9effd; }
+.change-close, .change-reduce { color: #775429; background: #faf0df; }
+@media (max-width: 635px) {
+  .position-changes { padding: 14px 12px; }
+  .position-changes li { gap: 5px; }
+}

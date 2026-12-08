@@ -6,9 +6,10 @@ import {
   Layers, LayoutGrid, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
-import type { Feed, Position, Snapshot } from "../lib/model";
+import type { ChangesPage, Feed, Position, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { PositionChanges, mergeChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
 
 const nav = [
@@ -18,6 +19,7 @@ const nav = [
   { key: "sources", label: "数据来源", icon: Database },
 ] as const;
 type View = typeof nav[number]["key"];
+const aoyingBinance = profiles.find(profile => profile.key === "aoying-binance")!;
 
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -83,7 +85,7 @@ function Sources() {
         <div className="source-links"><OriginLink href={okxDocs}>接口文档</OriginLink></div>
       </div><Status tone="blue" text="交易所直连" /></article>
       <article><span className="icon-tile blue"><Layers size={18} /></span><div>
-        <h3>qwer22 仓位与收益</h3><p>读取原页面公开请求里的仓位快照、收益和历史监测。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。</p>
+        <h3>qwer22 仓位与收益</h3><p>熬鹰币安的仓位变动来自原始交易信号。信号暂缺时显示相邻完整快照的净变化。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。</p>
         <div className="source-links"><OriginLink href={originPage}>查看原站</OriginLink></div>
       </div><Status tone="blue" text="公开页面数据" /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
@@ -103,7 +105,7 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
 
 export default function Home() {
   const [view, setView] = useState<View>("overview");
-  const [selected, setSelected] = useState<Profile>(profiles[0]);
+  const [selected, setSelected] = useState<Profile>(aoyingBinance);
   const [channel, setChannel] = useState<Channel>(channels[0]);
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState("all");
@@ -114,6 +116,8 @@ export default function Home() {
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 0 : 60_000, mergeHistory);
+  const showChanges = view === "overview" && (selected.key === "aoying-binance" || selected.key === "aoying-okx");
+  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 60_000, mergeChanges);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
@@ -128,6 +132,18 @@ export default function Home() {
     function readLocation() {
       if (window.location.hash === "#content") return;
       const [section, subject] = window.location.hash.slice(1).split("/");
+      if (section === "activity" && subject === "position") {
+        const url = new URL(window.location.href);
+        url.searchParams.set("account", aoyingBinance.key);
+        url.hash = "overview";
+        window.history.replaceState(null, "", url);
+        setSelected(aoyingBinance);
+        setView("overview");
+        setQuery("");
+        setDirection("all");
+        setLimit(15);
+        return;
+      }
       const targetView = nav.find(item => item.key === section);
       setView(targetView?.key ?? "overview");
       setChannel(channels.find(item => item.key === subject) ?? channels[0]);
@@ -159,7 +175,7 @@ export default function Home() {
   const pnl = sumOf(rows, "pnl");
   const label = nav.find((entry) => entry.key === view)?.label;
   const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
-    rows.length === 0 ? (history ? "暂无公开平仓记录" : "暂无公开仓位") : "没有符合条件的记录";
+    rows.length === 0 ? (history ? "暂无公开平仓记录" : reading?.state === "fresh" ? "当前空仓" : "上次快照为空仓") : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
@@ -185,7 +201,7 @@ export default function Home() {
       <header className="top-bar">
         <div className="breadcrumb"><span>监控台</span><span className="divider">/</span><strong>{label}</strong></div>
         {isPosition && <div className="top-actions"><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
-          {!unsupported && <Refresh busy={busy} onClick={() => void load()} />}</div>}
+          {!unsupported && <Refresh busy={busy || changes.busy} onClick={() => { void load(); if (showChanges) void changes.load(); }} />}</div>}
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
@@ -230,7 +246,7 @@ export default function Home() {
               {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} detected={detected} estimated={snapshot.estimated} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{empty}</h3>
                   <p>{snapshot && rows.length ? "可以更换搜索词、方向或时间范围。" : unsupported ? "可从来源页面查看该账户。" : !snapshot && reading ? "可以重试或打开来源页面。" : ""}</p>
-                  {unsupported ? selected.key === "aoying-binance" && history ? <a className="button" href="#activity/position">查看仓位播报</a> :
+                  {unsupported ? selected.key === "aoying-binance" && history ? <a className="button" href="#overview">查看概览中的仓位变动</a> :
                     <OriginLink href={selected.url} className="button">查看平台账户</OriginLink> : !snapshot && reading &&
                     <button className="button" type="button" onClick={() => void load()} disabled={busy}>重试</button>}
                 </div>}
@@ -240,6 +256,8 @@ export default function Home() {
               }}>{moreVisible ? "加载更多" : "加载更早记录"}</button></div>}
               {pagingError && <div className="stale-note" role="status">更早记录暂不可用，已保留当前结果。</div>}
               {reading?.state === "stale" && <div className="stale-note" role="status">来源同步有延迟，当前显示上次读取的快照。</div>}
+              {showChanges && <PositionChanges key={selected.key} binance={selected.key === "aoying-binance"} current={reading?.state === "fresh" ? snapshot : null}
+                page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
             </section>
 
             <aside className="companion" aria-label="同步信息和公开动态">

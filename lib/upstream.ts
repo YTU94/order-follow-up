@@ -1,12 +1,13 @@
-import type { Channel, Profile } from "./catalog";
-import type { ActivityReading, Feed, Performance, Reading } from "./model";
+import { binanceChanges, reportsPage, signalPage } from "./position-changes";
+import type { ActivitySource, Profile } from "./catalog";
+import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model";
 import { okxPaths, positionsFromOkx } from "./okx";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
 
-function messagesPath(key: Channel["key"] = "statements", offset = 0, positionLimit = 12) {
+function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
   const position = key === "position";
   const query = new URLSearchParams({
@@ -103,7 +104,7 @@ export async function positionFeed(profile: Profile, feed: Feed, cursor?: string
   }
 }
 
-export async function activityFeed(channel: Channel, offset: number): Promise<ActivityReading> {
+export async function activityFeed(channel: ActivitySource, offset: number): Promise<ActivityReading> {
   const key = channel.key;
   const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
@@ -117,6 +118,56 @@ export async function activityFeed(channel: Channel, offset: number): Promise<Ac
     return qwerActivity(payload, channel, offset);
   } catch (error) {
     console.warn(`${key} activity: ${error instanceof Error ? error.message : "source read failed"}`);
+    return { state: "unavailable", snapshot: null };
+  }
+}
+
+async function binancePage(offset: number, size: number) {
+  const query = new URLSearchParams({ limit: "1", offset: "0", positionLimit: String(size), positionOffset: String(offset), muteLimit: "1", muteOffset: "0" });
+  return reportsPage(await json(original + "messages?" + query, 60, 3500));
+}
+
+async function binanceChangeFeed(cursor?: string) {
+  const [mode, index] = cursor?.split(":") ?? [];
+  const offset = Number(index ?? "0");
+  if (mode === "signals") return signalPage(await binancePage(offset, 30), offset).reading;
+  const fallback = async () => {
+    const data = await binancePage(offset, 12).catch(() => json(original + messagesPath("position", offset), 60, 3500));
+    return binanceChanges(data, offset);
+  };
+  if (mode === "snapshots") return fallback();
+  // The source lists its full-position reports first, then its explicit trade signals.
+  const deadline = Date.now() + 8500;
+  const head = await binancePage(0, 100).catch(() => null);
+  if (!head) return fallback();
+  let page = head, start = 0;
+  while (true) {
+    const signals = signalPage(page, start);
+    if (signals.found) return signals.reading;
+    if (!page.positionHasMore || !page.positions.length || Date.now() >= deadline) break;
+    start += page.positions.length;
+    const next = await binancePage(start, 100).catch(() => null);
+    if (!next) break;
+    page = next;
+  }
+  return binanceChanges(head, 0);
+}
+
+export async function changeFeed(profile: Profile, cursor?: string) {
+  try {
+    if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
+    if (profile.key !== "aoying-okx") throw new Error("Unknown change source");
+    const history = await fromQwer(profile, "history", cursor);
+    if (!history.snapshot) throw new Error("No history snapshot");
+    const changes: PositionChange[] = [];
+    for (const row of history.snapshot.positions) {
+      if (row.side && row.quantity !== null && row.quantity > 0 && row.closedAt) {
+        changes.push({ id: row.id, instrument: row.instrument, side: row.side, unit: row.unit, at: row.closedAt,
+          kind: "close", before: row.quantity, after: 0 });
+      }
+    }
+    return { state: history.state, snapshot: { changes, nextCursor: history.snapshot.nextCursor?.slice(5) } };
+  } catch {
     return { state: "unavailable", snapshot: null };
   }
 }

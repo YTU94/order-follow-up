@@ -24,7 +24,7 @@ assert.throws(() => positionsFromOkx({ code: "59269", data: [] }, "current"));
 assert.throws(() => positionsFromOkx({ code: "0", data: [{ ...row, uniqueCode: "different" }] }, "current"));
 console.log("OKX position checks passed");
 
-const { profiles, channels } = await import('../lib/catalog.ts');
+const { profiles, channels, legacyPositionChannel } = await import('../lib/catalog.ts');
 const { qwerPositions, qwerHistory, qwerPerformance, qwerActivity } = await import('../lib/qwer.ts');
 const now = new Date().toISOString();
 const ordinary = { symbol: 'BTCUSDT', side: 'LONG', quantity: '2', entryPrice: 90, markPrice: 100, leverage: 10 };
@@ -54,9 +54,9 @@ const signal = qwerActivity({ status:'ok', channel:'sanma', observedAt:Date.now(
 ] }, channels.find(channel=>channel.key==='sanma'));
 assert.equal(signal.snapshot.items[0].preview, 'BTC 合约笔记 确认成交记录');
 
-assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute', 'position']);
+assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute']);
 assert.equal(channels.filter(channel => channel.kind === 'signal').length, 4);
-const bulletinChannel = channels.find(channel => channel.kind === 'broadcast');
+const bulletinChannel = legacyPositionChannel;
 function bulletin(text) {
   return qwerActivity({ status: 'ok', lastSyncAt: now, positions: [{ id: 'event', postedAt: now, text }] }, bulletinChannel).snapshot.items[0];
 }
@@ -74,7 +74,7 @@ const mediaBase = 'https://www.qwer22.com/api/ao-ying/';
 const photoFile = 'a'.repeat(64) + '.jpg';
 const readItems = (key, field, rows) => qwerActivity({
   status: 'ok', channel: key, lastSyncAt: now, [field]: rows,
-}, channels.find(c => c.key === key)).snapshot.items;
+}, key === 'position' ? legacyPositionChannel : channels.find(c => c.key === key)).snapshot.items;
 const photoRow = { id: '42', postedAt: now, text: '', image: '/api/ao-ying/media?id=42' };
 for (const [key, field] of [['statements', 'messages'], ['mute', 'muteMessages'], ['position', 'positions']]) {
   const [item] = readItems(key, field, [photoRow]);
@@ -103,3 +103,37 @@ assert.equal(photoSignal.preview, '');
 assert.equal(photoSignal.pendingImages, 1);
 assert.equal(pending.pendingImages, 1);
 console.log('Activity photo, image-only, context and unavailable-media checks passed');
+
+const { binanceChanges } = await import('../lib/position-changes.ts');
+function report(id, size, side = '做空', count = size ? 1 : 0) {
+  const body = size ? `1. 币种：BTCUSDT 永续 | 全仓\n方向：${side}\n持仓量：${size} BTC` : '当前无持仓';
+  return { id, type: 'position', text: `熬鹰当前全部持仓\n持仓数量：${count}\n${body}\n更新时间：2025-01-01 10:00:0${id} UTC+8` };
+}
+const reports = [report(5, 0), report(4, 9), report(3, 10), report(2, 3), report(1, 0)];
+const pageOf = (positions, offset = 0, positionHasMore = false) => binanceChanges({ status: 'ok', lastSyncAt: now, positions, positionHasMore }, offset).snapshot;
+const timeline = pageOf(reports);
+assert.deepEqual(timeline.changes.map(e => [e.kind, e.before, e.after]), [['close', 9, 0], ['reduce', 10, 9], ['add', 3, 10], ['open', 0, 3]]);
+assert.equal(timeline.changes[0].at, Date.parse('2025-01-01T02:00:05Z'));
+const first = pageOf(reports.slice(0, 3), 0, true);
+assert.equal(first.nextCursor, 'snapshots:2');
+assert.deepEqual([...first.changes,...pageOf(reports.slice(2), 2).changes],timeline.changes);
+assert.equal(pageOf([report(2, 3), report(1, 3)]).changes.length, 0);
+assert.equal(pageOf([report(2, 3), report(1, 3, '做多')]).changes.length, 2);
+const broken = pageOf([report(3, 3), report(2, 0, '做多', 1), report(1, 0)]);
+assert.equal(broken.incomplete, true);
+assert.deepEqual(broken.changes, []);
+assert.equal(pageOf([report(1, 3), report(2, 0)]).changes.length, 0);
+console.log('Position change classification, completeness and overlapping pagination checks passed');
+
+const { signalPage, reportsPage } = await import('../lib/position-changes.ts');
+function trade(id, action, amounts) {
+  return { id, type: 'position', text: `熬鹰交易信号\n📈 注意，${action}\n币种：BTCUSDT 永续\n方向：做空 🟥\n${amounts}\n更新时间：2025-01-01 10:00:00 UTC+8` };
+}
+const signals = signalPage(reportsPage({ status: 'ok', lastSyncAt: now, positionHasMore: true, positions: [
+  report(5, 0), trade(4, '平仓', '平仓数量：5 BTC'), trade(3, '加仓（杠杆 5x -> 10x）', '原仓位：3 BTC\n现仓位：5 BTC'),
+  trade(2, '新开仓', '持仓量：3 BTC'), trade(1, '持仓更新', '原仓位：3 BTC\n现仓位：3 BTC'),
+] }), 200);
+assert.equal(signals.reading.snapshot.basis, 'signal');
+assert.deepEqual(signals.reading.snapshot.changes.map(c=>[c.kind,c.before,c.after]), [['close',5,0],['add',3,5],['open',0,3]]);
+assert.equal(signals.reading.snapshot.nextCursor, 'signals:205');
+assert.equal(signalPage(reportsPage({status:'ok',lastSyncAt:now,positions:[trade(4,'加仓','原仓位：3 BTC\n现仓位：2 BTC')]}),0).reading.snapshot.changes.length,0);

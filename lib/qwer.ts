@@ -1,4 +1,4 @@
-import type { Channel, Profile } from "./catalog.ts";
+import type { ActivitySource, Profile } from "./catalog.ts";
 import { decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
 
 function object(value: unknown): Record<string, unknown> {
@@ -134,7 +134,7 @@ const mediaOrigin = "https://www.qwer22.com";
 const sourcePrefix = /^https:\/\/(?:www\.)?qwer22\.com(?=\/)/i;
 const signalImage = /^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/;
 
-function activityImages(row: Record<string, unknown>, channel: Channel, id: string) {
+function activityImages(row: Record<string, unknown>, channel: ActivitySource, id: string) {
   const result = new Set<string>();
   if (channel.kind === "post") {
     for (const media of Array.isArray(row.media) ? row.media : []) {
@@ -180,7 +180,7 @@ function positionBulletin(value: unknown) {
   return count === null && margin === null && pnl === null && !holdings.length ? undefined : { count, margin, pnl, holdings };
 }
 
-export function qwerActivity(payload: unknown, channel: Channel, offset = 0): ActivityReading {
+export function qwerActivity(payload: unknown, channel: ActivitySource, offset = 0): ActivityReading {
   const body = object(payload);
   const key = channel.key;
   const messages = key === "statements" || key === "mute" || key === "position";
