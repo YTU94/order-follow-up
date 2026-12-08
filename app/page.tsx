@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
-  Layers, LayoutGrid, RefreshCw, Search, Sparkles, TrendingUp, Wallet, type LucideIcon,
+  Layers, LayoutGrid, Search, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
-import type { ActivitySnapshot, Feed, Position, Snapshot } from "../lib/model";
+import type { Feed, Position, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
+import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { ActivityView } from "./activity-view";
 
 const nav = [
   { key: "overview", label: "仓位概览", icon: LayoutGrid },
@@ -20,19 +22,9 @@ type View = typeof nav[number]["key"];
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
-const clock = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-});
-
 function valueText(value: number | null, format = number, signed = false) {
   if (value === null) return "—";
   return `${signed && value > 0 ? "+" : ""}${format.format(Object.is(value, -0) ? 0 : value)}`;
-}
-
-function timeText(value: number | string | null) {
-  if (value === null) return "—";
-  const time = new Date(value);
-  return Number.isFinite(time.getTime()) ? clock.format(time) : "—";
 }
 
 function sumOf(rows: Position[], key: "pnl" | "margin") {
@@ -42,24 +34,6 @@ function sumOf(rows: Position[], key: "pnl" | "margin") {
   }
   const value = rows.reduce((total, row) => total + (row[key] ?? 0), 0);
   return { value: Number.isFinite(value) ? value : null, currency };
-}
-
-function statusOf(state?: string) {
-  if (state === "fresh") return { tone: "green", text: "已同步" };
-  if (state === "stale") return { tone: "amber", text: "上次快照" };
-  if (state === "unavailable") return { tone: "amber", text: "数据暂不可用" };
-  if (state === "unsupported") return { tone: "neutral", text: "原页查看" };
-  return { tone: "blue", text: "正在读取" };
-}
-
-function Status({ tone, text }: { tone: string; text: string }) {
-  return <span className={`status ${tone}`}><span className="status-dot" />{text}</span>;
-}
-
-function Refresh({ busy, onClick }: { busy: boolean; onClick: () => void }) {
-  return <button type="button" className="button refresh" onClick={onClick} disabled={busy} aria-label="手动刷新">
-    <RefreshCw size={16} className={busy ? "spin" : undefined} />刷新
-  </button>;
 }
 
 function Metric({ icon: Icon, label, value, unit, tone, detail }: {
@@ -100,10 +74,6 @@ function PositionsTable({ rows, history, detected, estimated }: { rows: Position
   </div>;
 }
 
-function OriginLink({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>;
-}
-
 function Sources() {
   return <section className="source-view" aria-labelledby="source-title">
     <div className="section-heading"><h2 id="source-title">数据来源</h2></div>
@@ -121,37 +91,6 @@ function Sources() {
         <div className="source-links"><OriginLink href={xProfile}>熬鹰 X 主页</OriginLink><OriginLink href={`${originPage}#trader-signals`}>原站信号</OriginLink></div>
       </div><Status tone="blue" text="原帖索引" /></article>
     </div>
-  </section>;
-}
-
-function mergeActivity(previous: ActivitySnapshot, page: ActivitySnapshot): ActivitySnapshot {
-  const items = new Map(previous.items.map(item => [item.id, item]));
-  for (const item of page.items) items.set(item.id, item);
-  return { ...page, items: [...items.values()] };
-}
-
-function ActivityView({ channel }: { channel: Channel }) {
-  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity);
-  const snapshot = reading?.snapshot;
-  return <section className="source-view" aria-labelledby="activity-title">
-    <div className="section-heading"><h2 id="activity-title">公开动态</h2></div>
-    <nav className="activity-channels" aria-label="动态频道">
-      {channels.map(item => <a href={`#activity/${item.key}`} aria-current={channel.key === item.key ? "page" : undefined} key={item.key}>{item.name}</a>)}
-    </nav>
-    <section className="panel activity-panel" aria-label={channel.name}>
-      <div className="panel-heading"><div><h2>{channel.name}</h2><p>{snapshot ? `来源同步 ${timeText(snapshot.updatedAt)}` : "公开页面数据"}</p></div>
-        <div className="top-actions"><Status {...statusOf(reading?.state)} /><Refresh busy={busy} onClick={() => void load()} /></div></div>
-      {snapshot?.items.length ? <ul className="activity-list">{snapshot.items.map((item) =>
-        <li key={item.id}><div className="activity-byline"><strong>{item.author}</strong><time dateTime={new Date(item.postedAt).toISOString()}>{timeText(item.postedAt)}</time></div>
-          {item.preview && <p>{item.preview}</p>}
-          <OriginLink className="text-link" href={item.url}>{channel.key === "x" ? "查看原帖" : "查看原栏目"}</OriginLink>
-        </li>)}
-      </ul> : <div className="empty" role="status"><span className="empty-icon"><Activity size={24} /></span>
-        <h3>{snapshot ? "暂无可显示的更新" : reading ? "暂时无法读取此频道" : "正在读取频道"}</h3>
-        <OriginLink className="text-link" href={channel.source}>打开原页</OriginLink></div>}
-      {snapshot?.nextCursor && <div className="panel-bottom"><button className="button" type="button" disabled={busy} onClick={() => void load(snapshot.nextCursor)}>加载更早动态</button></div>}
-      {pagingError && <div className="stale-note" role="status">更早动态暂不可用，已保留当前结果。</div>}
-    </section>
   </section>;
 }
 
@@ -245,11 +184,11 @@ export default function Home() {
           {!unsupported && <Refresh busy={busy} onClick={() => void load()} />}</div>}
       </header>
 
-      <div className="content">
-        <section className="hero" aria-labelledby="title">
+      <div className={view === "activity" ? "content activity-content" : "content"}>
+        {view !== "activity" && <section className="hero" aria-labelledby="title">
           <div className="hero-copy"><h1 id="title">熬鹰仓位观察</h1><p>持仓方向、浮动盈亏与平仓历史，一处查看。</p></div>
           <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
-        </section>
+        </section>}
 
         {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">

@@ -33,14 +33,14 @@ export const profiles: readonly Profile[] = [
 ];
 
 export const channels = [
-  { key: "x", name: "X 动态", source: xProfile },
-  { key: "statements", name: "熬鹰发言", source: originPage + "#aoying-messages" },
-  { key: "position", name: "仓位播报", source: originPage + "?position=aoying-binance" },
-  { key: "mute", name: "禁言群消息", source: originPage + "#aoying-mute" },
-  { key: "shuqin", name: "舒琴实盘", source: originPage + "#trader-signals" },
-  { key: "sanma", name: "三马哥合约", source: originPage + "#trader-signals" },
-  { key: "yanchi", name: "颜驰策略", source: originPage + "#trader-signals" },
-  { key: "fengge", name: "比特币峰哥", source: originPage + "#trader-signals" },
+  { key: "x", kind: "post", name: "X 动态", source: xProfile },
+  { key: "statements", kind: "chat", name: "熬鹰发言", source: originPage + "#aoying-messages" },
+  { key: "mute", kind: "chat", name: "禁言群消息", source: originPage + "#aoying-mute" },
+  { key: "position", kind: "broadcast", name: "仓位播报", source: originPage + "?position=aoying-binance" },
+  { key: "shuqin", kind: "signal", name: "舒琴实盘", source: originPage + "#trader-signals" },
+  { key: "sanma", kind: "signal", name: "三马哥合约", source: originPage + "#trader-signals" },
+  { key: "yanchi", kind: "signal", name: "颜驰策略", source: originPage + "#trader-signals" },
+  { key: "fengge", kind: "signal", name: "比特币峰哥", source: originPage + "#trader-signals" },
 ] as const;
 
 export type Channel = typeof channels[number];

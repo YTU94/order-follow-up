@@ -7,6 +7,7 @@ export function useFeed<T>(url: string | null, interval: number, merge?: (previo
   const [pending, setPending] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
+  const pagedUrl = useRef<string | null>(null);
   const load = useCallback(async (cursor?: string) => {
     if (!url || request.current) return;
     const controller = new AbortController();
@@ -20,10 +21,13 @@ export function useFeed<T>(url: string | null, interval: number, merge?: (previo
       if (!response.ok) throw new Error("Source unavailable");
       const result: Packet<T> = await response.json();
       if ((!result.snapshot && result.state !== "unsupported") || (cursor && !result.snapshot)) throw new Error("Invalid feed response");
-      if (request.current === controller) setCache(previous => {
+      if (request.current !== controller) return;
+      pagedUrl.current = cursor ? url : null;
+      setCache(previous => {
         const existing = previous[url]?.snapshot;
         if (cursor && merge && existing && result.snapshot) {
-          return { ...previous, [url]: { ...result, snapshot: merge(existing, result.snapshot) } };
+          const state = previous[url].state === "stale" ? "stale" : result.state;
+          return { ...previous, [url]: { state, snapshot: merge(existing, result.snapshot) } };
         }
         return { ...previous, [url]: result };
       });
@@ -46,7 +50,7 @@ export function useFeed<T>(url: string | null, interval: number, merge?: (previo
 
   useEffect(() => {
     if (!url) return;
-    function visibleRead() { if (!document.hidden) void load(); }
+    function visibleRead() { if (!document.hidden && pagedUrl.current !== url) void load(); }
     void load();
     const timer = interval ? window.setInterval(visibleRead, interval) : undefined;
     if (interval) document.addEventListener("visibilitychange", visibleRead);

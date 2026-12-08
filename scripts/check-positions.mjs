@@ -53,3 +53,19 @@ const signal = qwerActivity({ status:'ok', channel:'sanma', observedAt:Date.now(
   { id:'signal1', at:Date.now(), author:'交易员', text:'BTC 合约笔记【转发来源 q w e r 2 3 . com，免费订阅】\n确认成交记录' },
 ] }, channels.find(channel=>channel.key==='sanma'));
 assert.equal(signal.snapshot.items[0].preview, 'BTC 合约笔记 确认成交记录');
+
+assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute', 'position']);
+assert.equal(channels.filter(channel => channel.kind === 'signal').length, 4);
+const bulletinChannel = channels.find(channel => channel.kind === 'broadcast');
+function bulletin(text) {
+  return qwerActivity({ status: 'ok', lastSyncAt: now, positions: [{ id: 'event', postedAt: now, text }] }, bulletinChannel).snapshot.items[0];
+}
+assert.deepEqual(bulletin('持仓数量：2\n1. 币种：BTCUSDT 永续 | 全仓 | 10x\n方向：做空 🟥\n保证金：8.22 USDT\n总保证金：88.10 USDT\n总浮动收益：-0.50 USDT').bulletin,
+  { count: 2, margin: '88.10 USDT', pnl: '-0.50 USDT', holdings: [{ symbol: 'BTCUSDT', side: '做空' }] });
+assert.deepEqual(bulletin('持仓数量：0').bulletin, { count: 0, margin: null, pnl: null, holdings: [] });
+assert.equal(bulletin('仓位调整通知').bulletin, undefined);
+assert.equal(bulletin('QQ群二维码'), undefined);
+const paragraphs = qwerActivity({ status: 'ok', lastSyncAt: now, posts: [
+  { postedAt: now, url: 'https://x.com/thankUcrypto/status/123456789', text: '首段\n\n次段\nQQ群二维码' }
+] }, channels[0]);
+assert.equal(paragraphs.snapshot.items[0].preview, '首段\n\n次段');

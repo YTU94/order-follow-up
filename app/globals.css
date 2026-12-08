@@ -226,20 +226,10 @@ tbody tr:hover { background: #fafbff; }
 
 .profiles { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); overflow-x: auto; padding: 3px 3px 8px; margin-inline: -3px; scrollbar-color: #c5cfea transparent; scrollbar-width: thin; }
 .metrics.with-performance { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.activity-channels { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 13px; }
-.activity-channels a { padding: 8px 11px; color: #405275; background: white; border: 1px solid var(--line); border-radius: 11px; font-size: .875rem; font-weight: 630; }
-.activity-channels a:hover, .activity-channels a[aria-current] { color: #293f96; background: #e9eeff; border-color: #b9c6f4; }
-.activity-list { list-style: none; margin: 0; padding: 0 20px 3px; }
-.activity-list li { padding: 17px 0; border-top: 1px solid var(--line); }
-.activity-byline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px 13px; color: #273656; }
-.activity-byline time { color: var(--muted); font-size: .813rem; }
-.activity-list p { margin: 6px 0; max-width: 68ch; overflow-wrap: anywhere; line-height: 1.6; }
 @media (max-width: 635px) {
   .navigation { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .navigation a { gap: 4px; font-size: .78rem; }
   .navigation svg { width: 13px; height: 13px; }
   .profiles { grid-auto-columns: minmax(108px, 1fr); }
   .metrics.with-performance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .activity-list { padding-inline: 13px; }
-  .activity-panel .top-actions { gap: 5px; flex-wrap: wrap; justify-content: end; }
 }

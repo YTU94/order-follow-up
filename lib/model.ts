@@ -27,7 +27,13 @@ export type Snapshot = {
   nextCursor?: string;
 };
 export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
-export type Activity = { id: string; author: string; preview: string; postedAt: number; url: string };
+export type Bulletin = {
+  holdings: { symbol: string; side: string }[];
+  count: number | null;
+  margin: string | null;
+  pnl: string | null;
+};
+export type Activity = { id: string; author: string; preview: string; postedAt: number; url: string; bulletin?: Bulletin };
 export type ActivitySnapshot = { items: Activity[]; updatedAt: string; nextCursor?: string };
 export type ActivityReading = { state: State; snapshot: ActivitySnapshot } | { state: "unavailable"; snapshot: null };
 

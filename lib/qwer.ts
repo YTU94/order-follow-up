@@ -119,12 +119,23 @@ function plain(value: unknown) {
   return typeof value === "string" ? value.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim() : "";
 }
 
-function activityText(value: unknown) {
+function activityText(value: unknown, paragraphs: boolean) {
   if (typeof value !== "string") return "";
   const cleaned = value.normalize("NFKC").replace(/[【\[]\s*(?:转发来源|轉發來源)[^】\]\r\n]{0,420}[】\]]/gu, " ");
   const lines = cleaned.split(/\r?\n/).filter(line => !promotions.test(line.replace(/[\s\p{Cf}]/gu, "")) &&
     !/^\s*(?:回复消息|回复内容)\s*[:：]\s*$/u.test(line));
-  return plain(lines.join(" "));
+  return paragraphs ? lines.map(plain).join("\n").replace(/\n{3,}/g, "\n\n").trim() : plain(lines.join(" "));
+}
+
+function positionBulletin(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  const lines = value.normalize("NFKC");
+  const count = decimal(/^持仓数量:[ \t]*(\d{1,4})[ \t]*$/m.exec(lines)?.[1]);
+  const margin = /^总保证金:[ \t]*([+-]?\d+(?:\.\d+)? [A-Z0-9]{2,12})[ \t]*$/m.exec(lines)?.[1] ?? null;
+  const pnl = /^总浮动收益:[ \t]*([+-]?\d+(?:\.\d+)? [A-Z0-9]{2,12})[ \t]*$/m.exec(lines)?.[1] ?? null;
+  const pairs = lines.matchAll(/^\d+\.[ \t]*币种:[ \t]*([A-Z0-9_-]{2,48})(?:[ \t][^\n]*)?\r?\n方向:[ \t]*(做多|做空)(?=\s|$)/gm);
+  const holdings = Array.from(pairs, match => ({ symbol: match[1], side: match[2] }));
+  return count === null && margin === null && pnl === null && !holdings.length ? undefined : { count, margin, pnl, holdings };
 }
 
 export function qwerActivity(payload: unknown, channel: Channel, offset = 0): ActivityReading {
@@ -146,14 +157,14 @@ export function qwerActivity(payload: unknown, channel: Channel, offset = 0): Ac
     const id = href?.[1] ?? row.id;
     if (postedAt === null || postedAt > Date.now() + 60_000 || (posts && !href) ||
         (typeof id !== "string" && typeof id !== "number") || String(id).length > 100 || usedIds.has(String(id))) continue;
-    const text = [...activityText(row.text)];
+    const text = [...activityText(row.text, posts)];
     if (!text.length && (!href || plain(row.text))) continue;
     const max = posts ? 88 : 68;
     const preview = text.slice(0, max).join("") + (text.length > max ? "…" : "");
     const claimedAuthor = plain(row.senderName ?? row.author);
     const author = posts ? "@thankUcrypto" : claimedAuthor && !promotions.test(claimedAuthor) ? claimedAuthor.slice(0, 40) : channel.name;
     const url = href ? `https://x.com/thankUcrypto/status/${href[1]}` : channel.source;
-    items.push({ id: String(id), author, preview, postedAt, url });
+    items.push({ id: String(id), author, preview, postedAt, url, bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
     usedIds.add(String(id));
   }
   const delayed = body.status !== "ok" || body.syncOnline === false || Date.now() - Date.parse(updatedAt) > 2 * 60 * 60_000;
