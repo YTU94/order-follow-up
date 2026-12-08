@@ -1,4 +1,4 @@
-import { decimal, isoTime, timeMs, type ChangesPage, type Holding, type PositionChange } from "./model.ts";
+import { decimal, isoTime, timeMs, type ChangesPage, type Holding, type Position, type PositionChange, type Reading, type State } from "./model.ts";
 
 export type HoldingsReport = { id: string; at: number; holdings: Holding[] };
 
@@ -63,8 +63,28 @@ export function reportsPage(raw: unknown): ReportsPage {
   return data;
 }
 
-function reportState(data: ReportsPage) {
+function reportState(data: ReportsPage): State {
   return data.status !== "ok" || data.syncOnline === false || Date.now() - Date.parse(data.lastSyncAt) > 7_200_000 ? "stale" : "fresh";
+}
+
+function tradeSignal(id: unknown, text: string): PositionChange | null | undefined {
+  const action = /注意[,，][ \t]*(新开仓|开仓|加仓|减仓|平仓)(?=[\s(]|$)/.exec(text)?.[1];
+  if (!action) return undefined;
+  const kind = action === "平仓" ? "close" : action === "加仓" ? "add" : action === "减仓" ? "reduce" : "open";
+  const instrument = /^币种:[ \t]*([A-Z0-9_-]{2,48})(?=\s|$)/m.exec(text)?.[1];
+  const direction = /^方向:[ \t]*(做多|做空|平多|平空)(?=\s|$)/m.exec(text)?.[1];
+  const oldSize = /^(?:原仓位|平仓数量):[ \t]*(\d+(?:\.\d+)?)[ \t]+([A-Za-z0-9_-]{1,32})[ \t]*$/m.exec(text);
+  const newSize = /^(?:现仓位|持仓量):[ \t]*(\d+(?:\.\d+)?)[ \t]+([A-Za-z0-9_-]{1,32})[ \t]*$/m.exec(text);
+  const at = observationTime(text);
+  const before = kind === "open" ? 0 : decimal(oldSize?.[1]);
+  const after = kind === "close" ? 0 : decimal(newSize?.[1]);
+  const unit = oldSize?.[2] ?? newSize?.[2];
+  if (!at || !instrument || !direction || !unit || !/^\d{1,24}$/.test(String(id)) ||
+      before === null || after === null || before === after || (oldSize && newSize && oldSize[2] !== newSize[2]) ||
+      (kind === "add" && before >= after) || (kind === "reduce" && before <= after)) {
+    return null;
+  }
+  return { id: "signal:" + id, at, instrument, side: direction.endsWith("多") ? "long" : "short", kind, before, after, unit };
 }
 
 export function signalPage(data: ReportsPage, offset: number) {
@@ -74,30 +94,64 @@ export function signalPage(data: ReportsPage, offset: number) {
     used++;
     if (row?.type !== "position" || typeof row.text !== "string" || !row.text.startsWith("熬鹰交易信号")) continue;
     found = true;
-    const text = row.text.normalize("NFKC");
-    const action = /注意[,，][ \t]*(新开仓|开仓|加仓|减仓|平仓)(?=[\s(]|$)/.exec(text)?.[1];
-    if (!action) continue;
-    const kind = action === "平仓" ? "close" : action === "加仓" ? "add" : action === "减仓" ? "reduce" : "open";
-    const instrument = /^币种:[ \t]*([A-Z0-9_-]{2,48})(?=\s|$)/m.exec(text)?.[1];
-    const direction = /^方向:[ \t]*(做多|做空|平多|平空)(?=\s|$)/m.exec(text)?.[1];
-    const oldSize = /^(?:原仓位|平仓数量):[ \t]*(\d+(?:\.\d+)?)[ \t]+([A-Za-z0-9_-]{1,32})[ \t]*$/m.exec(text);
-    const newSize = /^(?:现仓位|持仓量):[ \t]*(\d+(?:\.\d+)?)[ \t]+([A-Za-z0-9_-]{1,32})[ \t]*$/m.exec(text);
-    const at = observationTime(text);
-    const before = kind === "open" ? 0 : decimal(oldSize?.[1]);
-    const after = kind === "close" ? 0 : decimal(newSize?.[1]);
-    const unit = oldSize?.[2] ?? newSize?.[2];
-    if (!at || !instrument || !direction || !unit || !/^\d{1,24}$/.test(String(row.id)) ||
-        before === null || after === null || before === after || (oldSize && newSize && oldSize[2] !== newSize[2]) ||
-        (kind === "add" && before >= after) || (kind === "reduce" && before <= after)) {
-      incomplete = true;
-      continue;
-    }
-    changes.push({ id: "signal:" + row.id, at, instrument, side: direction.endsWith("多") ? "long" : "short", kind, before, after, unit });
+    const signal = tradeSignal(row.id, row.text.normalize("NFKC"));
+    if (signal === null) incomplete = true;
+    if (signal) changes.push(signal);
     if (changes.length === 15) break;
   }
   const more = used > 0 && (used < data.positions.length || data.positionHasMore);
   const snapshot: ChangesPage = { basis: "signal", changes, incomplete, nextCursor: more ? "signals:" + (offset + used) : undefined };
   return { found, reading: { state: reportState(data), snapshot } };
+}
+
+export function closedSignalsPage(data: ReportsPage, offset: number) {
+  const positions = new Map<string, Position>();
+  for (const row of data.positions) {
+    if (row?.type !== "position" || typeof row.text !== "string" || !row.text.startsWith("熬鹰交易信号")) continue;
+    const text = row.text.normalize("NFKC").replace(/\r/g, "");
+    const signal = tradeSignal(row.id, text);
+    if (signal?.kind !== "close") continue;
+    const entry = /^开仓均价:[ \t]*(\d+(?:\.\d+)?)\s+([A-Z0-9]+)$/m.exec(text);
+    const mark = /^标记价格:[ \t]*(\d+(?:\.\d+)?)\s+([A-Z0-9]+)$/m.exec(text);
+    const pnl = /^已实现盈亏:[ \t]*([+-]?\d+(?:\.\d+)?)\s+([A-Z0-9]+)(?:[ \t]*\(([+-]?\d+(?:\.\d+)?)%\))?$/m.exec(text);
+    const roi = decimal(pnl?.[3]);
+    positions.set(signal.id, {
+      id: signal.id, instrument: signal.instrument, side: signal.side, quantity: signal.before, unit: signal.unit,
+      entry: decimal(entry?.[1]), price: decimal(mark?.[1]), currency: pnl?.[2] ?? "", pnl: decimal(pnl?.[1]),
+      roi: roi === null ? null : roi / 100, leverage: decimal(/^币种:[^\n]*\|[ \t]*(\d+(?:\.\d+)?)x[ \t]*$/m.exec(text)?.[1]),
+      openedAt: null, closedAt: signal.at, margin: null,
+    });
+  }
+  if (typeof data.positionHasMore !== "boolean" || (data.positionHasMore && !data.positions.length)) throw new Error("Incomplete history page");
+  return { state: reportState(data), snapshot: {
+    source: "qwer22 平仓信号" as const, updatedAt: data.lastSyncAt, positions: [...positions.values()],
+    nextCursor: data.positionHasMore ? "signals:" + (offset + data.positions.length) : undefined,
+  } };
+}
+
+export async function closedSignalsHistory(offset: number, read: (offset: number) => Promise<ReportsPage>): Promise<Reading> {
+  const positions = new Map<string, Position>();
+  const deadline = Date.now() + 8000;
+  let state: State = "fresh";
+  let updatedAt = "";
+  // The source groups complete holdings before trade signals and interleaves closes with other trades.
+  for (let page = 0; ; page++) {
+    let data: ReportsPage;
+    try {
+      data = await read(offset);
+    } catch (error) {
+      if (!positions.size) throw error;
+      return { state: "stale", snapshot: { source: "qwer22 平仓信号", updatedAt, positions: [...positions.values()], nextCursor: "signals:" + offset } };
+    }
+    const result = closedSignalsPage(data, offset);
+    if (result.state === "stale") state = "stale";
+    if (!updatedAt) updatedAt = result.snapshot.updatedAt;
+    for (const row of result.snapshot.positions) positions.set(row.id, row);
+    if (!result.snapshot.nextCursor || positions.size >= 15 || page >= 9 || Date.now() >= deadline) {
+      return { state, snapshot: { ...result.snapshot, updatedAt, positions: [...positions.values()] } };
+    }
+    offset += data.positions.length;
+  }
 }
 
 export function binanceChanges(raw: unknown, offset: number) {

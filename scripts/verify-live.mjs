@@ -12,7 +12,7 @@ assert.equal((await get('/api/positions?account=anything&feed=current')).status,
 assert.equal((await get('/api/activity?channel=anything')).status, 400);
 const checks = [
   ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
-  ...profiles.filter(p => p.archiveKey).map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
+  ...profiles.filter(p => p.archiveKey || p.key === 'aoying-binance').map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
   ...channels.map(c => ['activity',c.key,`/api/activity?channel=${c.key}`]),
 ];
 for (let i=0;i<checks.length;i+=4) {

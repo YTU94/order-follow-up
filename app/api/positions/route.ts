@@ -14,7 +14,8 @@ export async function GET(request: Request) {
     return Response.json(reading, { status: reading.snapshot ? 200 : 503, headers: { "Cache-Control": "no-store" } });
   }
   if (!profile || (feed !== "current" && feed !== "history") ||
-      (cursor && (feed !== "history" || !/^(?:okx:\d{1,32}|qwer:[A-Za-z0-9_+=.:/-]{1,300})$/.test(cursor) ||
+      (cursor && (feed !== "history" || !/^(?:signals:\d{1,6}|okx:\d{1,32}|qwer:[A-Za-z0-9_+=.:/-]{1,300})$/.test(cursor) ||
+        (cursor.startsWith("signals:") && profile.key !== "aoying-binance") ||
         (cursor.startsWith("okx:") && !profile.okxCode) || (cursor.startsWith("qwer:") && !profile.archiveKey)))) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }

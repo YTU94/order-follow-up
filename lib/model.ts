@@ -17,7 +17,7 @@ export type Position = {
   closedAt: number | null;
 };
 export type Performance = { rate: number; days: number; updatedAt: string; state: State };
-export type Source = "OKX 公开接口" | "qwer22 公开快照" | "qwer22 平仓监测";
+export type Source = "OKX 公开接口" | "qwer22 公开快照" | "qwer22 平仓监测" | "qwer22 平仓信号";
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];

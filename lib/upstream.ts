@@ -1,4 +1,4 @@
-import { binanceChanges, reportsPage, signalPage } from "./position-changes";
+import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes";
 import type { ActivitySource, Profile } from "./catalog";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model";
 import { okxPaths, positionsFromOkx } from "./okx";
@@ -77,6 +77,10 @@ async function performance(profile: Profile): Promise<Performance | undefined> {
 }
 
 async function readPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
+  if (profile.key === "aoying-binance" && feed === "history") {
+    const offset = Number(cursor?.slice("signals:".length) ?? 0);
+    return closedSignalsHistory(offset, start => binancePage(start, 100).catch(() => binancePage(start, 100, "https://qwer22.com/api/ao-ying/")));
+  }
   if (cursor?.startsWith("qwer:")) return fromQwer(profile, feed, cursor.slice(5));
   if (cursor?.startsWith("okx:") && profile.okxCode) return fromOkx(profile.okxCode, feed, cursor.slice(4));
   if (feed === "current" || profile.archiveKey) {
@@ -122,9 +126,9 @@ export async function activityFeed(channel: ActivitySource, offset: number): Pro
   }
 }
 
-async function binancePage(offset: number, size: number) {
+async function binancePage(offset: number, size: number, origin = original) {
   const query = new URLSearchParams({ limit: "1", offset: "0", positionLimit: String(size), positionOffset: String(offset), muteLimit: "1", muteOffset: "0" });
-  return reportsPage(await json(original + "messages?" + query, 60, 3500));
+  return reportsPage(await json(origin + "messages?" + query, 60, 3500));
 }
 
 async function binanceChangeFeed(cursor?: string) {

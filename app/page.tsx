@@ -48,15 +48,17 @@ function Metric({ icon: Icon, label, value, unit, tone, detail }: {
   </section>;
 }
 
-function PositionsTable({ rows, history, detected, estimated }: { rows: Position[]; history: boolean; detected: boolean; estimated?: boolean }) {
-  const priceLabel = detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格";
+function PositionsTable({ rows, history, source, estimated }: { rows: Position[]; history: boolean; source: Snapshot["source"]; estimated?: boolean }) {
+  const detected = source === "qwer22 平仓监测";
+  const signal = source === "qwer22 平仓信号";
+  const priceLabel = signal ? "平仓时标记价" : detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格";
   const pnlLabel = detected ? "平仓前浮盈" : history ? "已实现盈亏" : estimated ? "浮盈估算" : "未实现盈亏";
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? "历史仓位表" : "当前仓位表"}>
     <table>
       <thead><tr>
         <th scope="col">合约</th><th scope="col">方向</th><th scope="col">数量</th><th scope="col">开仓均价</th>
         <th scope="col">{priceLabel}</th><th scope="col">{pnlLabel}</th>
-        <th scope="col">{detected ? "平仓检测时间" : history ? "平仓时间" : "开仓时间"}</th>
+        <th scope="col">{signal ? "平仓信号时间" : detected ? "平仓检测时间" : history ? "平仓时间" : "开仓时间"}</th>
       </tr></thead>
       <tbody>{rows.map((row) => {
         const coin = row.instrument.replace(/-?(USDT|USDC)(-SWAP)?$/, "");
@@ -164,8 +166,9 @@ export default function Home() {
     setLimit(15);
   }
 
-  const periods = detected ? [7, 30] : [7, 30, 90];
-  const period = detected ? Math.min(days, 30) : days;
+  const signalHistory = history && selected.key === "aoying-binance";
+  const periods = detected || signalHistory ? [7, 30] : [7, 30, 90];
+  const period = Math.min(days, periods[periods.length - 1]);
   const daysAgo = Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) &&
@@ -175,7 +178,7 @@ export default function Home() {
   const pnl = sumOf(rows, "pnl");
   const label = nav.find((entry) => entry.key === view)?.label;
   const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
-    rows.length === 0 ? (history ? "暂无公开平仓记录" : reading?.state === "fresh" ? "当前空仓" : "上次快照为空仓") : "没有符合条件的记录";
+    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "fresh" ? "当前空仓" : "上次快照为空仓") : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
@@ -232,7 +235,7 @@ export default function Home() {
           <div className="workspace">
             <section className="panel positions-panel" aria-labelledby="positions-title">
               <div className="panel-heading"><div><h2 id="positions-title">{history ? "已平仓记录" : "当前仓位"}</h2>
-                <p>{selected.name} · {selected.platform} · {detected ? "平仓监测记录" : "永续合约"}</p></div>
+                <p>{selected.name} · {selected.platform} · {signalHistory ? "平仓信号 · 来源保留近 7 天" : detected ? "平仓监测记录" : "永续合约"}</p></div>
                 {snapshot && <span className="count">{filtered.length} 笔</span>}</div>
               {!unsupported && <div className="filters">
                 {history && <div className="segments" role="group" aria-label="平仓时间范围">{periods.map(day =>
@@ -243,11 +246,10 @@ export default function Home() {
                   <option value="all">全部方向</option><option value="long">做多</option><option value="short">做空</option>
                 </select><ChevronDown size={15} aria-hidden="true" /></label>
               </div>}
-              {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} detected={detected} estimated={snapshot.estimated} /> :
+              {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} source={snapshot.source} estimated={snapshot.estimated} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{empty}</h3>
                   <p>{snapshot && rows.length ? "可以更换搜索词、方向或时间范围。" : unsupported ? "可从来源页面查看该账户。" : !snapshot && reading ? "可以重试或打开来源页面。" : ""}</p>
-                  {unsupported ? selected.key === "aoying-binance" && history ? <a className="button" href="#overview">查看概览中的仓位变动</a> :
-                    <OriginLink href={selected.url} className="button">查看平台账户</OriginLink> : !snapshot && reading &&
+                  {unsupported ? <OriginLink href={selected.url} className="button">查看平台账户</OriginLink> : !snapshot && reading &&
                     <button className="button" type="button" onClick={() => void load()} disabled={busy}>重试</button>}
                 </div>}
               {(moreVisible || more) && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => {

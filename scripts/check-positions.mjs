@@ -137,3 +137,33 @@ assert.equal(signals.reading.snapshot.basis, 'signal');
 assert.deepEqual(signals.reading.snapshot.changes.map(c=>[c.kind,c.before,c.after]), [['close',5,0],['add',3,5],['open',0,3]]);
 assert.equal(signals.reading.snapshot.nextCursor, 'signals:205');
 assert.equal(signalPage(reportsPage({status:'ok',lastSyncAt:now,positions:[trade(4,'加仓','原仓位：3 BTC\n现仓位：2 BTC')]}),0).reading.snapshot.changes.length,0);
+
+const { closedSignalsPage, closedSignalsHistory } = await import('../lib/position-changes.ts');
+const close = trade(42, '平仓', '平仓数量：5 BTC\n开仓均价：100 USDT\n标记价格：99 USDT\n已实现盈亏：-8.50 USDT (-2.5%)');
+const settledPage = (positions, more = false) => closedSignalsPage(
+  reportsPage({ status:'ok', lastSyncAt:now, positions, positionHasMore:more }), 100).snapshot;
+const closed = settledPage([report(5, 0), trade(44,'减仓','原仓位：3 BTC\n现仓位：2 BTC'), close, close], true);
+assert.equal(closed.positions.length, 1);
+assert.equal(closed.nextCursor, 'signals:104');
+assert.deepEqual(closed.positions[0], { id:'signal:42', instrument:'BTCUSDT', side:'short', quantity:5, unit:'BTC',
+  entry:100, price:99, currency:'USDT', pnl:-8.5, roi:-.025, leverage:null, openedAt:null, closedAt:Date.parse('2025-01-01T02:00:00Z'), margin:null });
+const missing = settledPage([trade(43,'平仓','平仓数量：3 BTC\n浮动盈亏：20 USDT')]);
+assert.equal(missing.positions[0].pnl, null);
+assert.equal(missing.positions[0].price, null);
+assert.equal(missing.nextCursor, undefined);
+assert.equal(settledPage([trade(43,'平仓','平仓数量：0 BTC')]).positions.length, 0);
+assert.throws(() => settledPage([], true));
+const sourcePage = (positions, positionHasMore) => reportsPage({status:'ok',lastSyncAt:now,positions,positionHasMore});
+const replay = [sourcePage([report(5,0)],true), sourcePage([close],true), sourcePage([close],false)];
+const full = await closedSignalsHistory(0, async offset => replay[offset]);
+assert.equal(full.snapshot.positions.length,1);
+assert.equal(full.snapshot.nextCursor,undefined);
+const partial = await closedSignalsHistory(1, async offset => {
+  if (offset === 2) throw Error('temporarily offline');
+  return replay[offset];
+});
+assert.equal(partial.state,'stale');
+assert.equal(partial.snapshot.nextCursor,'signals:2');
+assert.equal(partial.snapshot.positions.length,1);
+await assert.rejects(closedSignalsHistory(0, async () => { throw Error('offline'); }));
+console.log('Binance closed history, source fields, pagination and deduplication checks passed');
