@@ -40,6 +40,8 @@ if (process.argv.includes("--db")) {
   const callback=data=>processUpdate({update_id:++updateId,callback_query:{id:"fixture",from,data,message:{chat:privateChat}}});
   try {
     assert.match((await command("/start")).reply.text,/欢迎/);
+    await sql`INSERT INTO trader_subscriptions(chat_id,target_id) VALUES (${chat},'road10m')`;
+    assert.match((await command("/list")).reply.text,/没有订阅/);
     assert.match((await command("/start sub_aoying")).reply.text,/5%/);
     assert.equal((await callback("threshold_aoying_10")).reply.method,"answerCallbackQuery");
     assert.match((await command("/start sub_aoying")).reply.text,/10%/);

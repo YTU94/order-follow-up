@@ -2,6 +2,7 @@ import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
 
 export const siteUrl = "https://aoying-position-watch.vercel.app";
 export const siteName = "熬鹰仓位观察";
+export const siteDescription = "持仓方向、浮动盈亏与平仓历史，一处查看";
 export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
 export type View = "overview" | "history" | "activity" | "sources";
 

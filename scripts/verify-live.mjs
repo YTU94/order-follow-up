@@ -5,14 +5,40 @@ const base = new URL(process.argv[2] ?? 'http://localhost:3000');
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
+async function checkShareImages(html, path) {
+  assert.match(html, /name="twitter:card" content="summary_large_image"/);
+  const images = await Promise.all(['og', 'twitter'].map(async (kind) => {
+    const tag = new RegExp(`<meta (?:property|name)="${kind}:image" content="([^"]+)"`);
+    const url = new URL(html.match(tag)?.[1]);
+    assert.ok(['http:', 'https:'].includes(url.protocol));
+    const imageName = kind === 'og' ? 'opengraph-image' : 'twitter-image';
+    const expected = path.startsWith('/strategy/') ? '/cards' + path : path.replace(/\/$/, '') + '/' + imageName;
+    assert.ok(url.pathname.startsWith(expected));
+    const response = await get(url.pathname + url.search);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await response.arrayBuffer());
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
+    return png;
+  }));
+  assert.ok(images[0].equals(images[1]));
+  return images[0];
+}
 const homepage = await get('/');
 assert.equal(homepage.status, 200);
-assert.match(await homepage.text(), /熬鹰仓位观察/);
+const homeHtml = await homepage.text();
+assert.match(homeHtml, /熬鹰仓位观察/);
+const homeImage = await checkShareImages(homeHtml, '/');
 assert.equal((await get('/api/positions?account=anything&feed=current')).status, 400);
 assert.equal((await get('/api/activity?channel=anything')).status, 400);
 const sitemap = await (await get('/sitemap.xml')).text();
 assert.ok(sitemap.includes('/activity/statements</loc>') && sitemap.includes('/sources</loc>'));
-assert.ok(!sitemap.includes('#') && !sitemap.includes('/history?account=road10m'));
+assert.ok(!sitemap.includes('#'));
+for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu']) {
+  assert.ok(!sitemap.includes('account=' + removed) && !sitemap.includes('/trader/' + removed));
+}
 assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/[^\s]+\/sitemap\.xml/);
 assert.ok((await (await get('/llms.txt')).text()).includes('/sources'));
 for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx']) {
@@ -30,14 +56,9 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.ok(html.includes('content="https://aoying-position-watch.vercel.app/cards' + path + '"'));
   assert.ok(html.includes('href="https://aoying-position-watch.vercel.app' + path + '"'));
   assert.match(html, /<h1>[^<]+<\/h1>/);
-  const image = await get("/cards" + path);
-  assert.equal(image.headers.get("content-type"), "image/png");
-  const png = Buffer.from(await image.arrayBuffer());
-  assert.equal(png.readUInt32BE(16), 1200);
-  assert.equal(png.readUInt32BE(20), 630);
+  assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }
 assert.equal((await get("/watch/not-tracked")).status, 404);
 assert.equal((await get("/cards/watch/not-tracked")).status, 404);

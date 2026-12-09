@@ -1,14 +1,16 @@
+import { getCache } from "@vercel/functions";
 import { storedFeed } from "./archive";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance";
 import { cache } from "react";
 import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes";
-import type { ActivitySource, Profile } from "./catalog";
+import { xChannel, type ActivitySource, type Profile } from "./catalog";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model";
 import { okxPaths, positionsFromOkx } from "./okx";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
+const xActivityCacheKey = "aoying-position-watch/activity/x";
 
 function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
@@ -153,10 +155,11 @@ async function collectActivity(channel: ActivitySource, offset: number): Promise
   const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
     const url = key === "x" ? `${xPosts}?limit=30&offset=${offset}` : original + resource;
-    const payload = await json(url, 90).catch(error => {
+    const revalidate = key === "x" && offset === 0 ? 0 : 90;
+    const payload = await json(url, revalidate).catch(error => {
       if (!(error instanceof UpstreamHttpError) || error.status < 500) throw error;
       if (key === "position") return json(original + messagesPath(key, offset, 1), 90);
-      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, 90);
+      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, revalidate);
       throw error;
     });
     return qwerActivity(payload, channel, offset);
@@ -166,9 +169,33 @@ async function collectActivity(channel: ActivitySource, offset: number): Promise
   }
 }
 
-export function activityFeed(channel: ActivitySource, offset: number) {
-  const load = () => collectActivity(channel, offset);
-  return offset ? load() : storedFeed("activity/" + channel.key, 110, load);
+async function cachedXActivity() {
+  try {
+    return await getCache().get(xActivityCacheKey) as ActivityReading | null;
+  } catch {
+    return null;
+  }
+}
+
+export async function refreshXActivity() {
+  const incoming = await collectActivity(xChannel, 0);
+  const previous = incoming.snapshot ? null : await cachedXActivity();
+  const reading: ActivityReading = previous?.snapshot ? { snapshot: previous.snapshot, state: "stale" } : incoming;
+  if (reading.snapshot) await getCache().set(xActivityCacheKey, reading, { ttl: 180 });
+  return reading;
+}
+
+export function archiveActivity(channel: ActivitySource) {
+  return storedFeed("activity/" + channel.key, 110, () => collectActivity(channel, 0));
+}
+
+export async function activityFeed(channel: ActivitySource, offset: number) {
+  if (offset) return collectActivity(channel, offset);
+  if (channel.key === "x") {
+    const cached = await cachedXActivity();
+    if (cached) return cached;
+  }
+  return archiveActivity(channel);
 }
 
 async function binancePage(offset: number, size: number, origin = original) {

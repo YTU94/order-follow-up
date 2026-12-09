@@ -1,6 +1,7 @@
 import { wakeDeliveries } from "./schedule.ts";
 import { db } from "../db.ts";
 import { messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
+import { subscriptionTargetIds } from "./targets.ts";
 
 type Result = { ok: boolean; error_code?: number; parameters?: { retry_after?: number } };
 type Sender = (chat: string, event: Alert) => Promise<Result>;
@@ -25,7 +26,7 @@ export async function deliverAlerts(send: Sender = sendAlert) {
           AND abs((d.event->>'changePct')::numeric)>=s.min_change_pct
           AND (s.last_notified_at IS NULL OR d.occurred_at>=s.last_notified_at+make_interval(mins=>s.cooldown_minutes))
         ORDER BY d.occurred_at DESC,d.id LIMIT 1
-      ) d WHERE s.lease_until IS NULL OR s.lease_until<now()
+      ) d WHERE s.target_id=ANY(${subscriptionTargetIds}::text[]) AND (s.lease_until IS NULL OR s.lease_until<now())
       ORDER BY d.id LIMIT 12 FOR UPDATE OF s SKIP LOCKED
     ), reserved AS (
       UPDATE trader_subscriptions s SET lease=${lease},lease_until=now()+interval '90 seconds'

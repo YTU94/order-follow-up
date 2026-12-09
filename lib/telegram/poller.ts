@@ -4,7 +4,7 @@ import { traderSlug } from "../topics";
 import { positionFeed } from "../upstream";
 import { observationEvents, quantities, type Observation } from "./events";
 import { flushAlerts } from "./notifier";
-import { targetById } from "./targets";
+import { subscriptionTargetIds, targetById } from "./targets";
 
 async function observe(profile: Profile) {
   const reading = await positionFeed(profile, "current");
@@ -26,7 +26,8 @@ async function observe(profile: Profile) {
 }
 
 export async function pollSubscribers(batchId: string) {
-  const rows = await db()`SELECT DISTINCT s.target_id FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id) WHERE u.is_active`;
+  const rows = await db()`SELECT DISTINCT s.target_id FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
+    WHERE u.is_active AND s.target_id=ANY(${subscriptionTargetIds}::text[])`;
   if (!rows.length) return { active: false, sent: 0 };
   const ids = new Set(rows.map(row => String(row.target_id)));
   const all = [...ids].some(id => targetById(id)?.kind === "watch");

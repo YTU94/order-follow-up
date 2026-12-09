@@ -181,6 +181,7 @@ console.log('Polling preserves paginated rows and cursors and resets on a comple
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
 const { pageHref, resolveSection, hasHistory } = await import("../lib/site.ts");
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "liuyuan_private"]);
 for (const profile of siteProfiles) {
   for (const view of ["overview", "history"]) {
     const url = new URL(pageHref(view, profile.key), "https://example.com");
@@ -196,7 +197,7 @@ assert.equal(pageHref("activity", undefined, "x"), "/activity");
 assert.equal(resolveSection(["activity", "unknown"]), null);
 assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
-assert.equal(hasHistory(siteProfiles.find(p => p.key === "road10m")), false);
+assert.equal(hasHistory({ ...primary, key: "unarchived" }), false);
 console.log("Canonical account URLs, activity links and invalid routes checked.");
 
 const { findTopic, topicPath, topicProfiles, topics, matchesTopic } = await import("../lib/topics.ts");

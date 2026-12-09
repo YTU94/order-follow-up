@@ -1,5 +1,5 @@
 import { db } from "../db.ts";
-import { appLink, targetById, targetLink } from "./targets.ts";
+import { appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
 type User = { id?: number; username?: string; is_bot?: boolean };
@@ -37,7 +37,8 @@ export async function processUpdate(update: Update) {
   if (cmd === "threshold") queries.push(sql`UPDATE trader_subscriptions SET min_change_pct=${threshold} WHERE chat_id=${id} AND target_id=${targetId}
     AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
   queries.push(sql`INSERT INTO telegram_updates(update_id) VALUES(${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`,
-    sql`SELECT target_id,min_change_pct,cooldown_minutes FROM trader_subscriptions WHERE chat_id=${id} ORDER BY created_at`);
+    sql`SELECT target_id,min_change_pct,cooldown_minutes FROM trader_subscriptions
+      WHERE chat_id=${id} AND target_id=ANY(${subscriptionTargetIds}::text[]) ORDER BY created_at`);
   const results = await sql.transaction(queries);
   const rows = results.at(-1)!;
   const wake = cmd === "sub" ? rows.some(row => row.target_id === targetId) : (cmd === "start" || cmd === "list") && rows.length > 0;

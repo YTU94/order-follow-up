@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { findTopic, topicPath, topicText } from "../../lib/topics";
+import { findTopic } from "../../lib/topics";
+import { topicMetadata } from "../../lib/topic-route";
 import { readTopic } from "../../lib/topic-data";
 import { TopicView } from "../topic-view";
 import Dashboard from "../dashboard";
@@ -31,21 +32,16 @@ async function readRoute({ params, searchParams }: RouteProps) {
   return { view, profile, channel, positions, title, description, canonical, initialQuery };
 }
 
-export async function generateMetadata(props: RouteProps): Promise<Metadata> {
+export async function generateMetadata(props: RouteProps, parent: ResolvingMetadata): Promise<Metadata> {
   const topic = findTopic((await props.params).section ?? []);
-  if (topic) {
-    const { title, description } = topicText(topic);
-    const path = topicPath(topic), url = siteUrl + path, image = siteUrl + "/cards" + path;
-    return { description, alternates: { canonical: url }, openGraph: { type: "website", locale: "zh_CN", siteName, url, title, description,
-      images: [{ url: image, width: 1200, height: 630, type: "image/png", alt: title }] },
-      twitter: { card: "summary_large_image", title, description, images: [image] } };
-  }
+  if (topic) return topicMetadata(topic);
   const { view, profile, title, description, canonical } = await readRoute(props);
+  const { openGraph, twitter } = await parent;
   return {
     description, alternates: { canonical },
     robots: view === "history" && !hasHistory(profile) ? { index: false, follow: true } : undefined,
-    openGraph: { type: "website", locale: "zh_CN", siteName, url: canonical, title, description },
-    twitter: { card: "summary", title, description },
+    openGraph: { type: "website", locale: "zh_CN", siteName, url: canonical, title, description, images: openGraph?.images },
+    twitter: { card: "summary_large_image", title, description, images: twitter?.images },
   };
 }
 
