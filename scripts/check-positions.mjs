@@ -198,9 +198,64 @@ assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join
 assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
-const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { pageHref, resolveSection, hasHistory } = await import("../lib/site.ts");
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "liuyuan_private"]);
+const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyuanSource } = await import("../lib/catalog.ts");
+const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
+const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
+const tgPost = (id, lines) => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
+  '<b>【鎏渊（公域）币安实盘】</b><br/><br/>' + lines.join("<br/>") +
+  '</div><time datetime="2025-01-01T02:01:00+00:00"></time></div>';
+const tgSnapshot = [
+  'ETHUSDT · 空', '【持仓量】 1,200 ETH · 【持仓均价】 1,532.13 USDT',
+  '【浮动收益】 +23,788.05 USDT（99.81%）', '【实际杠杆】 44x · 【强平价格】 暂无数据',
+];
+const tgTime = "2025/01/01 10:00:00（北京时间）";
+const telegramPage = '<a data-before="20"></a>' + tgPost(20, [
+  '🔴 平仓 · SNDKUSDT 永续 · 平多', '【平仓量】 12,000.31 SNDK · 已全部平仓', '【本次平仓均价】 89.00 USDT',
+  '【平仓前持仓均价】 87.29 USDT', '【本次已实现盈亏】 +20,507.43 USDT', tgTime,
+]) + tgPost(21, ['🟢 开仓 · ETHUSDT 永续 · 做空', '【开仓量】 1,100 ETH', tgTime]) +
+  tgPost(22, ['📈 加仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,100 ETH → 【现仓位】 1,200 ETH', tgTime,
+    '【持仓快照】 2025/01/01 10:00:10（北京时间）', '当前持仓 · 1 个', ...tgSnapshot]) +
+  tgPost(23, ['📉 减仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,200 ETH', tgTime, '当前持仓 · 2 个', ...tgSnapshot]);
+delete process.env.DATABASE_URL;
+try {
+  globalThis.fetch = async (requested) => {
+    const url = new URL(requested);
+    assert.equal(url.origin + url.pathname, liuyuanChannelUrl);
+    const before = url.searchParams.get("before");
+    const page = before === "20" ? tgPost(19, [
+      '📉 减仓 · BTCUSDT 永续 · 做空', '【原仓位】 35 BTC → 【现仓位】 25 BTC', tgTime,
+    ]) : telegramPage;
+    return new Response(page, { headers: { "content-type": "text/html" } });
+  };
+  const current = await positionFeed(liuyuan, 'current');
+  assert.equal(current.state, 'stale');
+  assert.equal(current.snapshot.source, liuyuanSource);
+  assert.equal(current.snapshot.updatedAt, '2025-01-01T02:00:10.000Z');
+  assert.deepEqual(current.snapshot.positions.map(row => [row.instrument, row.side, row.quantity, row.entry, row.price, row.leverage]),
+    [['ETHUSDT', 'short', 1200, 1532.13, null, 44]]);
+  assert.equal(current.snapshot.performance, undefined);
+  assert.equal(feedKeys.position(liuyuan, 'current'), 'positions/liuyuan/current/telegram');
+  assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
+  const history = (await positionFeed(liuyuan, 'history')).snapshot;
+  assert.equal(history.source, liuyuanSource);
+  assert.deepEqual(history.positions.map(row => [row.quantity, row.price, row.pnl, row.closedAt]),
+    [[12000.31, 89, 20507.43, Date.parse('2025-01-01T02:00:00Z')]]);
+  const changes = (await changeFeed(liuyuan)).snapshot;
+  assert.deepEqual(changes.changes.map(row => [row.kind, row.before, row.after]),
+    [['add', 1100, 1200], ['open', 0, 1100], ['close', 12000.31, 0]]);
+  assert.equal(changes.incomplete, true);
+  assert.equal(changes.nextCursor, 'tg:20');
+  const older = (await changeFeed(liuyuan, changes.nextCursor)).snapshot;
+  assert.deepEqual(older.changes.map(row => [row.kind, row.before, row.after]), [['reduce', 35, 25]]);
+  assert.equal(older.nextCursor, undefined);
+} finally {
+  globalThis.fetch = originalFetch;
+  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
+}
+console.log("Liuyuan Telegram holdings, signals, history and pagination checked.");
+
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao"]);
 for (const profile of siteProfiles) {
   for (const view of ["overview", "history"]) {
     const url = new URL(pageHref(view, profile.key), "https://example.com");

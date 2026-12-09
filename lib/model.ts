@@ -1,3 +1,5 @@
+import type { liuyuanSource } from "./catalog.ts";
+
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
 export type Position = {
@@ -17,7 +19,7 @@ export type Position = {
   closedAt: number | null;
 };
 export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
-export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号";
+export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | typeof liuyuanSource;
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];

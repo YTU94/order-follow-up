@@ -4,7 +4,7 @@ import { pollSubscribers } from "../../../../lib/telegram/poller";
 import { wakePoll, wakeXPoll } from "../../../../lib/telegram/schedule";
 import { trimArchive } from "../../../../lib/archive";
 import { recordArchive, recordPoll } from "../../../../lib/production-health";
-import { hasHistory } from "../../../../lib/site";
+import { hasChanges, hasHistory } from "../../../../lib/site";
 import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream";
 
 export const maxDuration = 60;
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
           : [history];
       }),
       ...channels.map(c => ({ key: feedKeys.activity(c), reading: archiveActivity(c) })),
-      ...profiles.filter(p => p.key === "aoying-binance").map(p => ({ key: feedKeys.change(p), reading: changeFeed(p) })),
+      ...profiles.filter(p => p.key !== "aoying-okx" && hasChanges(p)).map(p => ({ key: feedKeys.change(p), reading: changeFeed(p) })),
     ];
     const results = await Promise.allSettled(feeds.map(feed => feed.reading));
     await trimArchive();

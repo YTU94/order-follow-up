@@ -30,7 +30,11 @@ export function resolveSection([section, subject, ...extra]: string[]) {
 }
 
 export function hasHistory(profile: Profile) {
-  return profile.key === defaultProfile.key || Boolean(profile.archiveKey || profile.okxCode);
+  return profile.source === "telegram" || profile.key === defaultProfile.key || Boolean(profile.archiveKey || profile.okxCode);
+}
+
+export function hasChanges(profile: Profile) {
+  return profile.source === "telegram" || profile.key === "aoying-binance" || profile.key === "aoying-okx";
 }
 
 export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {

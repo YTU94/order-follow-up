@@ -1,0 +1,147 @@
+import { cache } from "react";
+import { liuyuanChannel, liuyuanChannelUrl, liuyuanSource } from "./catalog.ts";
+import { decimal, isoTime, timeMs, type ChangesPage, type Feed, type Position, type PositionChange, type Reading, type State } from "./model.ts";
+
+export const telegramCursor = /^tg:[1-9]\d{0,9}$/;
+const channelPost = new RegExp('data-post="' + liuyuanChannel + '/([1-9]\\d{0,9})"');
+const publicHeader = "【鎏渊(公域)币安实盘】";
+const kinds = { 开仓: "open", 加仓: "add", 减仓: "reduce", 平仓: "close" } as const;
+type Report = { id: string; text: string; postedAt: string };
+
+function fields(text: string) {
+  const entries = [...text.matchAll(/【([^】\n]+)】[ \t]*([^【\n]*)/g)];
+  return new Map(entries.map(([, key, value]) => [key, value.trim()]));
+}
+
+function amount(text = "") {
+  const match = /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)[ \t]+([A-Z0-9]{1,32}|张)(?=\s|[·(]|$)/.exec(text);
+  const value = decimal(match?.[1]?.replaceAll(",", ""));
+  return match && value !== null ? { value, unit: match[2] } : null;
+}
+
+function money(text: string | undefined, currency: string) {
+  const number = amount(text);
+  return number?.unit === currency ? number.value : null;
+}
+
+function roi(text: string | undefined) {
+  const percentage = decimal(text?.match(/\(([+-]?[\d,.]+)%\)/)?.[1]?.replaceAll(",", ""));
+  return percentage === null ? null : percentage / 100;
+}
+
+function beijingTime(text = "") {
+  const match = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})\s*\(北京时间\)$/m.exec(text);
+  return match ? timeMs(match[1] + "-" + match[2] + "-" + match[3] + "T" + match[4] + "+08:00") : null;
+}
+
+const readPage = cache(async (cursor?: string) => {
+  const url = new URL(liuyuanChannelUrl);
+  if (cursor) url.searchParams.set("before", cursor.slice(3));
+  const response = await fetch(url, {
+    headers: { Accept: "text/html" },
+    redirect: "error",
+    signal: AbortSignal.timeout(7000),
+    next: { revalidate: 55 },
+  });
+  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("Telegram preview unavailable");
+  const html = await response.text();
+  const parts = html.split(channelPost);
+  if (parts.length === 1) throw new Error("Telegram preview has no channel posts");
+  const reports = new Map<string, Report>();
+  for (let i = 1; i < parts.length; i += 2) {
+    const id = parts[i], item = parts[i + 1];
+    const body = /class="tgme_widget_message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(item)?.[1];
+    const postedAt = /<time datetime="([^"]+)"/.exec(item)?.[1];
+    if (!body || !postedAt) continue;
+    const text = body.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;|&#160;/g, " ").normalize("NFKC").trim();
+    if (text.startsWith(publicHeader + "\n")) reports.set(id, { id, text, postedAt });
+  }
+  const older = /<a\b[^>]*\bdata-before="([1-9]\d{0,9})"/.exec(html)?.[1];
+  const nextCursor = older && (!cursor || Number(older) < Number(cursor.slice(3))) ? "tg:" + older : undefined;
+  return { reports: [...reports.values()].sort((a, b) => Number(b.id) - Number(a.id)), nextCursor };
+});
+
+function holdings(report: Report) {
+  const count = /^(?:当前持仓\s*·\s*(\d+)\s*个|【持仓数量】\s*(\d+))[ \t]*$/m.exec(report.text);
+  if (!count) return null;
+  const rows = report.text.slice(count.index + count[0].length).split(
+    /^([A-Z0-9_-]{1,32}(?:USDT|USDC))(?: 永续)?\s*·\s*(?:做)?(多|空)(?:\s*·\s*(?:全仓|逐仓))?[ \t]*$/m,
+  );
+  if ((rows.length - 1) / 3 !== Number(count[1] ?? count[2])) return null;
+  const positions = new Map<string, Position>();
+  for (let i = 1; i < rows.length; i += 3) {
+    const instrument = rows[i], side = rows[i + 1] === "多" ? "long" : "short";
+    const data = fields(rows[i + 2]);
+    const quantity = amount(data.get("持仓量"));
+    const id = instrument + ":" + side;
+    if (!quantity || quantity.value <= 0 || positions.has(id)) return null;
+    const currency = instrument.slice(-4), pnl = data.get("浮动收益");
+    const leverage = decimal(data.get("实际杠杆")?.match(/^(\d+(?:\.\d+)?)x\b/i)?.[1]);
+    positions.set(id, {
+      id, instrument, side, currency, unit: quantity.unit, leverage, quantity: quantity.value,
+      entry: money(data.get("持仓均价"), currency), price: money(data.get("标记价格"), currency),
+      margin: null, pnl: money(pnl, currency), roi: roi(pnl), openedAt: null, closedAt: null,
+    });
+  }
+  const timestamp = fields(report.text).get("持仓快照");
+  const at = timestamp === undefined ? timeMs(report.postedAt) : beijingTime(timestamp);
+  if (at === null || at > Date.now() + 60_000) return null;
+  return { updatedAt: isoTime(at), positions: [...positions.values()], source: liuyuanSource };
+}
+
+function trade(report: Report) {
+  const header = /^(?:\S+\s+)?(开仓|加仓|减仓|平仓)\s*·\s*([A-Z0-9_-]{1,32}(?:USDT|USDC)) 永续\s*·\s*(?:做|平)(多|空)[ \t]*$/m.exec(report.text);
+  if (!header) return undefined;
+  const end = report.text.search(/^当前持仓\s*·|^【持仓快照】/m);
+  const info = end < 0 ? report.text : report.text.slice(0, end);
+  const at = beijingTime(info);
+  const data = fields(info);
+  const kind = kinds[header[1] as keyof typeof kinds];
+  const previous = amount(data.get(kind === "close" ? "平仓量" : "原仓位"));
+  const current = amount(data.get(kind === "open" ? "开仓量" : "现仓位"));
+  const before = kind === "open" ? 0 : previous?.value;
+  const after = kind === "close" ? 0 : current?.value;
+  const unit = (previous ?? current)?.unit;
+  if (at === null || at > Date.now() + 60_000 || before === undefined || after === undefined ||
+      !unit || (previous && current && previous.unit !== current.unit) || before < 0 || after < 0 ||
+      (kind === "open" && after === 0) || (kind === "close" && (before === 0 || !data.get("平仓量")?.includes("已全部平仓"))) ||
+      (kind === "add" && (before === 0 || after <= before)) || (kind === "reduce" && (after === 0 || after >= before))) return null;
+  const change: PositionChange = {
+    id: "tg:" + report.id, instrument: header[2], side: header[3] === "多" ? "long" : "short", kind, before, after, unit, at,
+  };
+  return { change, data };
+}
+
+export async function liuyuanPositions(feed: Feed, cursor?: string): Promise<Reading> {
+  const { reports, nextCursor } = await readPage(cursor);
+  if (feed === "current") {
+    for (const [index, report] of reports.entries()) {
+      const snapshot = holdings(report);
+      if (!snapshot) continue;
+      const old = Date.now() - Date.parse(snapshot.updatedAt) > 4 * 60_000;
+      return { state: index !== 0 || old ? "stale" : "fresh", snapshot };
+    }
+    throw new Error("Telegram preview has no complete holdings snapshot");
+  }
+  const positions: Position[] = [];
+  for (const report of reports) {
+    const parsed = trade(report);
+    if (parsed?.change.kind !== "close") continue;
+    const { change, data } = parsed;
+    const currency = change.instrument.slice(-4), pnl = data.get("本次已实现盈亏");
+    positions.push({
+      id: change.id, instrument: change.instrument, side: change.side, currency, unit: change.unit, quantity: change.before,
+      entry: money(data.get("平仓前持仓均价"), currency), price: money(data.get("本次平仓均价"), currency),
+      pnl: money(pnl, currency), roi: roi(pnl), leverage: null, margin: null, openedAt: null, closedAt: change.at,
+    });
+  }
+  return { state: "fresh", snapshot: { source: liuyuanSource, updatedAt: new Date().toISOString(), positions, nextCursor } };
+}
+
+export async function liuyuanChanges(cursor?: string): Promise<{ state: State; snapshot: ChangesPage }> {
+  const { reports, nextCursor } = await readPage(cursor);
+  const trades = reports.map(trade);
+  return { state: "fresh", snapshot: { source: liuyuanSource, basis: "signal", nextCursor,
+    changes: trades.flatMap(item => item ? [item.change] : []), incomplete: trades.some(item => item === null) } };
+}

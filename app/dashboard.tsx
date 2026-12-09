@@ -7,14 +7,14 @@ import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
 import { number, money, percent, valueText } from "../lib/numbers";
-import { defaultProfile, pageHref, pageTitle, type View } from "../lib/site";
+import { defaultProfile, hasChanges, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
   Layers, LayoutGrid, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
-import { channels, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
+import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -63,6 +63,10 @@ function Sources() {
       <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("熬鹰币安的仓位变动来自原始交易信号。信号暂缺时显示相邻完整快照的净变化。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。")}</p>
         <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
+      <article><span className="icon-tile blue"><Send size={18} /></span><div>
+        <h3>{liuyuanSource}</h3><p>{t("鎏渊（公域）的持仓、仓位变动和已平仓记录来自该频道的公开播报。")}</p>
+        <div className="source-links"><OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink></div>
+      </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
         <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
         <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink></div>
@@ -91,7 +95,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
-  const showChanges = view === "overview" && (selected.key === "aoying-binance" || selected.key === "aoying-okx");
+  const showChanges = view === "overview" && hasChanges(selected);
   const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 60_000, mergeChanges);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
@@ -216,7 +220,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               }}>{moreVisible ? t("加载更多") : t("加载更早记录")}</button></div>}
               {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
               {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
-              {showChanges && <PositionChanges key={selected.key} binance={selected.key === "aoying-binance"} current={reading?.state === "fresh" ? snapshot : null}
+              {showChanges && <PositionChanges key={selected.key} profile={selected} current={reading?.state === "fresh" ? snapshot : null}
                 page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
             </section>
 
@@ -227,7 +231,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
                   <div><dt>{t("最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
                   {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
                 </dl>
-                <OriginLink className="text-link" href={selected.url}>{t("查看平台账户")}</OriginLink>
+                <OriginLink className="text-link" href={selected.url}>{t(selected.source === "telegram" ? "查看 Telegram 频道" : "查看平台账户")}</OriginLink>
               </section>
               <section className="panel companion-card activity-card">
                 <div className="companion-heading"><span className="icon-tile blue"><Activity size={17} /></span><h2>{t("公开动态")}</h2></div>

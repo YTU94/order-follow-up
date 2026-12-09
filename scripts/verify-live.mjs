@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { profiles, channels } from '../lib/catalog.ts';
+import { profiles, channels, liuyuanSource } from '../lib/catalog.ts';
+import { hasHistory } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
 const failures = [];
@@ -32,11 +33,15 @@ const homeHtml = await homepage.text();
 assert.match(homeHtml, /熬鹰仓位观察/);
 const homeImage = await checkShareImages(homeHtml, '/');
 assert.equal((await get('/api/positions?account=anything&feed=current')).status, 400);
+assert.equal((await get('/api/positions?account=liuyuan_private&feed=current')).status, 400);
+const legacyLiuyuan = await get('/history?account=liuyuan_private&symbol=BTCUSDT');
+assert.equal(legacyLiuyuan.status, 308);
+assert.equal(new URL(legacyLiuyuan.headers.get('location'), base).href, new URL('/history?account=liuyuan&symbol=BTCUSDT', base).href);
 assert.equal((await get('/api/activity?channel=anything')).status, 400);
 const sitemap = await (await get('/sitemap.xml')).text();
 assert.ok(sitemap.includes('/activity/statements</loc>') && sitemap.includes('/sources</loc>'));
 assert.ok(!sitemap.includes('#'));
-for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu']) {
+for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu', 'liuyuan_private']) {
   assert.ok(!sitemap.includes('account=' + removed) && !sitemap.includes('/trader/' + removed));
 }
 assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/[^\s]+\/sitemap\.xml/);
@@ -70,7 +75,7 @@ for (const path of [
 }
 const checks = [
   ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
-  ...profiles.filter(p => p.archiveKey || p.key === 'aoying-binance').map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
+  ...profiles.filter(hasHistory).map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
   ...channels.map(c => ['activity',c.key,`/api/activity?channel=${c.key}`]),
 ];
 for (let i=0;i<checks.length;i+=4) {
@@ -87,6 +92,7 @@ for (let i=0;i<checks.length;i+=4) {
         assert.ok(rows.every(item => (item.images ?? []).every(url => /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/.test(url))));
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
+        if (key === 'liuyuan') assert.equal(data.snapshot.source, liuyuanSource);
       }
       summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };
       if (group === 'activity') {

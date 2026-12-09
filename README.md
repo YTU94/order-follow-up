@@ -1,6 +1,6 @@
 # 熬鹰仓位观察
 
-Gemini 风格的只读仓位看板。可筛选 6 个原站关注账户，查看公开仓位、收益率、平仓历史以及七个动态频道。交易所账户和社媒原帖均有来源链接。
+Gemini 风格的只读仓位看板。可筛选 5 个关注账户，查看公开仓位、收益率、平仓历史以及七个动态频道。交易所账户和社媒原帖均有来源链接。
 
 ## 数据来源与存储
 
@@ -9,6 +9,7 @@ Gemini 风格的只读仓位看板。可筛选 6 个原站关注账户，查看�
 | OKX | 优先读取官方 `public-current-subpositions`、`public-subpositions-history`。带单数据与独立监测的范围不同。官方栏目为空时可补充已公开的监测记录，合约字段被隐去时不推断标的。[OKX 文档](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) |
 | 币安 | 先确认组合 ID、公开属性和 `positionShow`。持仓公开时读取官网组合持仓，公开组合直接读取官网 30 天 ROI。官网数据接口可能变更，失败时仍可使用已发布的收益或仓位快照。[熬鹰公开组合](https://www.binance.com/en/copy-trading/lead-details/5075281354358777856) |
 | 熬鹰币安平仓和异动 | 使用作者公开信号，缺少信号时标明连续快照的净变化。其他账户的监测平仓保留检测时间、标记价格和浮盈。监测数据与交易所结算数据分开标记。[补充来源](https://qwer22.com/ao-ying) |
+| 鎏渊（公域） | 从 [Telegram @liuyuan777](https://t.me/s/liuyuan777) 的公开预览读取持仓快照、仓位变动和全平记录，采用频道播报的时间和字段。 |
 | X、群消息、交易员信号 | 现阶段以公开索引补充正文、上下文和原图链接。X 可改用作者时间线及媒体扩展，需要有读取权限的 X API 应用。群内容可接入管理员授权的原始渠道；例如 Telegram Bot 在授权频道收到新增消息。作者授权的结构化导出也可用于历史回填。[X 时间线](https://docs.x.com/x-api/users/get-posts) · [Telegram Bot 消息范围](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get) |
 
 生产项目连接 Neon Postgres 免费实例。服务端用 `DATABASE_URL` 读取 `watch_feed` 的规范化首屏数据。持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。到期后按需刷新，上游故障时保留上一份成功快照并标记延迟。游标分页继续读取对应来源。
