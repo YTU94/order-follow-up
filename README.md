@@ -41,7 +41,7 @@ node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
 
 Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检查，再构建 Next.js。构建成功后切换生产域名。仓库不需要存放 Vercel Token。
 
-生产部署成功后，`Production health` 会核对生产入口正在服务本次提交，并等待 X 和有活跃订阅的 Telegram 各完成连续两轮轮询。X 有可用的延迟快照时显示 `stale`，Telegram 无活跃订阅时显示 `idle`。Actions 支持手动运行 `polls` 和 `archive` 检查。
+每次推送 `main` 后，`Production health` 会等待生产入口切到本次提交，并检查 X 和有活跃订阅的 Telegram 各完成连续两轮轮询。X 有可用的延迟快照时显示 `stale`，Telegram 无活跃订阅时显示 `idle`。Actions 支持手动运行 `polls` 和 `archive` 检查。
 
 轮换 `CRON_SECRET` 后，可用当前生产密钥鉴权，向 `/api/cron/collect` 发送 `POST` 请求，正文为 `{"seed":true}`。收到 HTTP 202 后，在 Actions 重新运行 `polls`，确认新部署已经续拍。
 
