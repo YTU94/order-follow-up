@@ -6,7 +6,6 @@ const assets = ["BTC", "ETH", "NVDA"];
 export type Topic = { kind: "watch" | "trader" | "strategy"; slug: string; name: string };
 export function traderSlug(profile: Profile) {
   if (profile.name === "熬鹰") return "aoying";
-  if (profile.key === "liuyuan_private") return "liuyuan";
   return profile.key;
 }
 

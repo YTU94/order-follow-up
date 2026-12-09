@@ -18,17 +18,22 @@ async function readRoute({ params, searchParams }: RouteProps) {
   const [{ section = [] }, { account, symbol }] = await Promise.all([params, searchParams]);
   const route = resolveSection(section);
   if (!route) notFound();
-  const profile = profiles.find(item => item.key === account) ?? defaultProfile;
   const { view, channel } = route;
-  if (section[1] === "x") permanentRedirect(pageHref(view, profile.key));
   const positions = view === "overview" || view === "history";
+  const initialQuery = positions && typeof symbol === "string" && /^[A-Z0-9_-]{2,48}$/.test(symbol) ? symbol : "";
+  if (account === "liuyuan_private") {
+    const destination = new URL(pageHref(view, "liuyuan", channel.key), siteUrl);
+    if (initialQuery) destination.searchParams.set("symbol", initialQuery);
+    permanentRedirect(destination.pathname + destination.search);
+  }
+  const profile = profiles.find(item => item.key === account) ?? defaultProfile;
+  if (section[1] === "x") permanentRedirect(pageHref(view, profile.key));
   const canonical = siteUrl + pageHref(view, positions ? profile.key : defaultProfile.key, channel.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" ? `查看${profile.name}在${profile.platform}的公开合约持仓、方向、数量和浮动盈亏，附数据来源与最近同步时间。` :
     view === "history" ? `按日期、合约和方向查看${profile.name}在${profile.platform}的公开平仓记录，核对平仓时间、价格与数据口径。` :
     view === "activity" ? `浏览${channel.name}的${channel.kind === "post" ? "X 原帖" : channel.kind === "signal" ? "交易员信号" : "公开消息"}，按北京时间查看摘录、配图和来源。` :
     "了解公开仓位、平仓信号、收益和动态的来源，区分交易所结算记录、检测快照与估算数据。";
-  const initialQuery = positions && typeof symbol === "string" && /^[A-Z0-9_-]{2,48}$/.test(symbol) ? symbol : "";
   return { view, profile, channel, positions, title, description, canonical, initialQuery };
 }
 
