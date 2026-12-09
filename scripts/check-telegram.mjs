@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { neonConfig } from "@neondatabase/serverless";
 import { deepLink, targetById, appLink } from "../lib/telegram/targets.ts";
 import { parseAction, processUpdate } from "../lib/telegram/webhook.ts";
 import { messageFor, observationEvents, prepareEvent, quantities } from "../lib/telegram/events.ts";
@@ -58,9 +59,45 @@ if (process.argv.includes("--db")) {
     await db()`UPDATE trader_subscriptions SET last_notified_at=now()-interval '16 minutes' WHERE chat_id=${chat}`;
     await enqueue(40,"blocked");await deliverAlerts(async()=>({ok:false,error_code:403}));
     assert.equal((await db()`SELECT is_active FROM telegram_subscribers WHERE chat_id=${chat}`)[0].is_active,false);
-    await command("/start");assert.match((await callback("unsub_aoying")).reply.text,/取消/);
+    await command("/start");
+
+    await enqueue(40, "lost-result");
+    const originalFetch = neonConfig.fetchFunction;
+    const fetchDb = originalFetch ?? globalThis.fetch;
+    neonConfig.fetchFunction = async (url, options) => {
+      const { queries } = JSON.parse(options.body);
+      if (queries?.some(({ query }) => query.includes("UPDATE telegram_deliveries SET finished"))) {
+        throw new Error("fixture result write failed");
+      }
+      return fetchDb(url, options);
+    };
+    try {
+      await assert.rejects(deliverAlerts(sender), /fixture result write failed/);
+    } finally {
+      neonConfig.fetchFunction = originalFetch;
+    }
+    await sql`UPDATE trader_subscriptions SET lease_until=now()-interval '1 second' WHERE chat_id=${chat}`;
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 0, sent: 0 });
+    assert.equal(accepted.filter(event => event === "lost-result").length, 1);
+
+    await enqueue(40, "lost-response");
+    await deliverAlerts(async () => { throw new Error("fixture Telegram timeout"); });
+    const parked = await sql`SELECT event_key FROM telegram_deliveries WHERE NOT finished AND due_at='infinity'
+      AND event_key IN ('lost-result','lost-response') ORDER BY event_key`;
+    assert.deepEqual(parked.map(row => row.event_key), ["lost-response", "lost-result"]);
+
+    await enqueue(40, "rate-limited");
+    await deliverAlerts(async () => ({ ok: false, error_code: 429, parameters: { retry_after: 45 } }));
+    const [retry] = await sql`SELECT due_at > now() AND isfinite(due_at) AS scheduled
+      FROM telegram_deliveries WHERE event_key='rate-limited'`;
+    assert.equal(retry.scheduled, true);
+    await sql`UPDATE telegram_deliveries SET due_at=now() WHERE event_key='rate-limited'`;
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1 });
+    assert.equal(accepted.at(-1), "rate-limited");
+
+    assert.match((await callback("unsub_aoying")).reply.text,/取消/);
     assert.match((await command("/list")).reply.text,/没有/);
-    console.log("Database verified subscription, list, repeat start, threshold, concurrent send, cooldown, 403 and unsubscribe.");
+    console.log("Database verified subscriptions, concurrent sends, cooldown, 403, ambiguous outcomes and rate-limit retries.");
   } finally {
     await db()`DELETE FROM telegram_subscribers WHERE chat_id=${chat}`;
     await db()`DELETE FROM telegram_updates WHERE update_id BETWEEN 101 AND ${updateId}`;

@@ -188,16 +188,41 @@ async function cachedXActivity() {
   }
 }
 
-export async function refreshXActivity() {
+async function loadXActivity(previous?: ActivityReading): Promise<ActivityReading> {
   const incoming = await collectActivity(xChannel, 0);
-  const previous = incoming.snapshot ? null : await cachedXActivity();
-  const reading: ActivityReading = previous?.snapshot ? { snapshot: previous.snapshot, state: "stale" } : incoming;
-  if (reading.snapshot) await getCache().set(xActivityCacheKey, reading, { ttl: 180 });
-  return reading;
+  const cached = await cachedXActivity();
+  if (cached?.snapshot && (!previous?.snapshot || cached.snapshot.updatedAt > previous.snapshot.updatedAt)) {
+    previous = cached;
+  }
+  if (!previous?.snapshot) return incoming;
+  if (incoming.state !== "fresh" || incoming.snapshot.updatedAt < previous.snapshot.updatedAt) {
+    return { snapshot: previous.snapshot, state: "stale" };
+  }
+  if (incoming.snapshot.updatedAt === previous.snapshot.updatedAt) {
+    return { snapshot: previous.snapshot, state: "fresh" };
+  }
+  return incoming;
+}
+
+async function cacheSavedXActivity(reading: ActivityReading) {
+  if (!reading.snapshot) return;
+  try {
+    const cached = await cachedXActivity();
+    if (!cached?.snapshot || reading.snapshot.updatedAt >= cached.snapshot.updatedAt) {
+      await getCache().set(xActivityCacheKey, reading, { ttl: 180 });
+    }
+  } catch {
+    console.warn("Could not cache the saved X activity");
+  }
+}
+
+export function refreshXActivity() {
+  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, cacheSavedXActivity);
 }
 
 export function archiveActivity(channel: ActivitySource) {
-  return storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0));
+  return channel.key === "x" ? refreshXActivity() :
+    storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0));
 }
 
 export async function activityFeed(channel: ActivitySource, offset: number) {
@@ -217,7 +242,7 @@ async function binancePage(offset: number, size: number, origin = original) {
 async function binanceChangeFeed(cursor?: string) {
   const [mode, index] = cursor?.split(":") ?? [];
   const offset = Number(index ?? "0");
-  if (mode === "signals") return signalPage(await binancePage(offset, 30), offset).reading;
+  if (mode === "signals") return signalPage(await binancePage(offset, 30), offset);
   const fallback = async () => {
     const data = await binancePage(offset, 12).catch(() => json(original + messagesPath("position", offset), 60, 3500));
     return binanceChanges(data, offset);
@@ -228,16 +253,23 @@ async function binanceChangeFeed(cursor?: string) {
   const head = await binancePage(0, 100).catch(() => null);
   if (!head) return fallback();
   let page = head, start = 0;
+  let incomplete = false;
   while (true) {
     const signals = signalPage(page, start);
-    if (signals.found) return signals.reading;
+    incomplete ||= signals.snapshot.incomplete === true;
+    if (signals.snapshot.changes.length) {
+      signals.snapshot.incomplete = incomplete;
+      return signals;
+    }
     if (!page.positionHasMore || !page.positions.length || Date.now() >= deadline) break;
     start += page.positions.length;
     const next = await binancePage(start, 100).catch(() => null);
     if (!next) break;
     page = next;
   }
-  return binanceChanges(head, 0);
+  const snapshots = binanceChanges(head, 0);
+  snapshots.snapshot.incomplete ||= incomplete;
+  return snapshots;
 }
 
 async function collectChanges(profile: Profile, cursor?: string) {

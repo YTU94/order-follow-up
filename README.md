@@ -13,9 +13,9 @@ Gemini 风格的只读仓位看板。可筛选 6 个原站关注账户，查看�
 
 生产项目连接 Neon Postgres 免费实例。服务端用 `DATABASE_URL` 读取 `watch_feed` 的规范化首屏数据。持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。到期后按需刷新，上游故障时保留上一份成功快照并标记延迟。游标分页继续读取对应来源。
 
-X 动态通过 Vercel Queues 约每两分钟采集一次公开索引，最新结果由 Vercel Runtime Cache 提供给页面。即使没有访问页面或 Telegram 订阅，已启动的 X 轮询也会继续。每日归档和 Telegram 轮询都可恢复中断的 X 任务。帖子何时可见仍取决于公开索引收录时间。
+X 动态通过 Vercel Queues 约每两分钟采集一次公开索引。首屏快照先保存到 Neon，再写入 Vercel Runtime Cache。运行时缓存失效时，页面可从 Neon 读取最近快照。即使没有访问页面或 Telegram 订阅，已启动的 X 轮询也会继续。每日归档和 Telegram 轮询都可恢复中断的 X 任务。帖子何时可见仍取决于公开索引收录时间。
 
-Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。每条数据流每天首次取得的有效快照保存到 `watch_daily`，按 UTC 日期保留 90 天。归档覆盖首次采集之后的每日样本，不能还原两次采集间的每笔交易。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
+Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。`watch_daily` 每天为每条数据流保留首份新鲜快照。先取得延迟快照时会暂存，等当天首份新鲜快照到达后替换。归档覆盖首次采集之后的每日样本，按 UTC 日期保留 90 天。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
 
 GitHub Actions 的 `Production health` 每天北京时间 10:17 检查当天的归档结果。漏跑、缺少快照、存在不可用数据流或所有数据流均延迟时，任务会失败并使用 GitHub Actions 的失败通知。任务日志显示新鲜、延迟、不可用和已入档的条数。通知方式在 [GitHub 通知设置](https://github.com/settings/notifications) 管理。
 
@@ -33,7 +33,7 @@ node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
 
 `npm run check` 检查来源解析、数据口径与广告过滤。`verify-live.mjs` 检查运行中的站点，并输出每个接口的状态和条数；此检查需要访问真实上游。
 
-本地不配置数据库时可以直接调试数据源。数据库集成验收可在配置 `DATABASE_URL` 并执行迁移后运行 `node --experimental-strip-types scripts/check-archive.mjs`。
+本地不配置数据库时可以直接调试数据源。数据库集成验收可在配置 `DATABASE_URL` 并执行迁移后运行 `node --experimental-strip-types scripts/check-archive.mjs`。将独立已迁移的空测试库地址设为 `ARCHIVE_TEST_DATABASE_URL`，同一命令会额外验证 X 首屏持久化和缓存回退。
 
 ## GitHub 自动发布
 
@@ -79,4 +79,6 @@ node --env-file=.env.local scripts/register-telegram.mjs
 node --env-file=.env.local scripts/register-telegram.mjs --check
 ```
 
-数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推和退订。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。
+发送前会持久化投递尝试。Telegram 明确返回可重试的错误时按退避补投。请求超时或发送结果无法写回时，该条投递保留在数据库供排查，自动补投暂停，因此这类异常可能漏发。
+
+数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推、结果不明和限流补投。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。

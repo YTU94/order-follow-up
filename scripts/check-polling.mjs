@@ -88,6 +88,12 @@ test("Telegram renews its tick beyond message retention and resumes collection w
       if (!databaseAvailable) throw new Error("fixture database outage");
       return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }], rows: active ? [["btc_xingchen"]] : [] });
     }
+    if (query.trimStart().startsWith("WITH claim AS")) {
+      return Response.json({ fields: [{ name: "owner", dataTypeID: 16 }], rows: [["t"]] });
+    }
+    if (query.trimStart().startsWith("WITH saved AS")) {
+      return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
+    }
     if (query.includes("INSERT INTO telegram_observations")) observed.push(params[0]);
     return Response.json({ fields: [], rows: [] });
   };

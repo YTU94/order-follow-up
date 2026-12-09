@@ -32,24 +32,46 @@ export async function deliverAlerts(send: Sender = sendAlert) {
       UPDATE trader_subscriptions s SET lease=${lease},lease_until=now()+interval '90 seconds'
       FROM candidates c WHERE s.id=c.id RETURNING s.id,s.chat_id,c.delivery
     ) SELECT r.*,d.event FROM reserved r JOIN telegram_deliveries d ON d.id=r.delivery`;
+  if (claimed.length && send === sendAlert && !process.env.TELEGRAM_BOT_TOKEN) {
+    throw new Error("Telegram token not configured");
+  }
   let sent = 0;
   // Keep a batch below Telegram's broadcast rate; a failed chat never blocks another subscriber.
-  for (let i=0; i<claimed.length; i+=4) await Promise.all(claimed.slice(i,i+4).map(async row => {
-    let result: Result;
-    try { result = await send(String(row.chat_id), row.event as Alert); }
-    catch { result = { ok: false }; }
-    const blocked = result.error_code === 403, terminal = result.ok || blocked || result.error_code === 400;
-    const retry = Math.max(15, Math.min(86400, Number(result.parameters?.retry_after) || 60));
-    const sql = db();
-    await sql.transaction([
-      sql`UPDATE telegram_subscribers SET is_active=false, updated_at=now() WHERE chat_id=${row.chat_id} AND ${blocked}`,
-      sql`UPDATE telegram_deliveries SET finished=${terminal},due_at=now()+make_interval(secs=>${retry}::int)
-          WHERE id=${row.delivery} AND EXISTS (SELECT 1 FROM trader_subscriptions WHERE id=${row.id} AND lease=${lease})`,
-      sql`UPDATE trader_subscriptions SET last_notified_at=CASE WHEN ${result.ok} THEN now() ELSE last_notified_at END,
-          lease=NULL,lease_until=NULL WHERE id=${row.id} AND lease=${lease}`,
-    ]);
-    if (result.ok) sent++;
-  }));
+  for (let i = 0; i < claimed.length; i += 4) {
+    const batch = claimed.slice(i, i + 4);
+    // Park the attempt before sending. Only a confirmed rejection can make it eligible again.
+    const started = await db()`UPDATE telegram_deliveries d SET due_at='infinity'
+      FROM trader_subscriptions s WHERE d.subscription_id=s.id AND d.id=ANY(${batch.map(row => row.delivery)}::bigint[])
+        AND s.lease=${lease} AND s.lease_until>now() AND NOT d.finished AND d.due_at<=now()
+      RETURNING d.id`;
+    const startedIds = new Set(started.map(row => row.id));
+    const outcomes = await Promise.allSettled(batch.filter(row => startedIds.has(row.delivery)).map(async row => {
+      const result = await send(String(row.chat_id), row.event as Alert).catch(() => undefined);
+      const delivered = result?.ok === true;
+      const rejected = result?.ok === false && Number.isInteger(result.error_code);
+      const blocked = rejected && result.error_code === 403;
+      const terminal = delivered || blocked || (rejected && result.error_code === 400);
+      const retry = Math.max(15, Math.min(86400, Number(result?.parameters?.retry_after) || 60));
+      if (!delivered && !rejected) console.warn("Telegram delivery outcome unknown", { delivery: row.delivery });
+      const sql = db();
+      try {
+        await sql.transaction([
+          sql`UPDATE telegram_subscribers SET is_active=false, updated_at=now() WHERE chat_id=${row.chat_id} AND ${blocked}`,
+          sql`UPDATE telegram_deliveries SET finished=${terminal},
+              due_at=CASE WHEN ${rejected && !terminal} THEN now()+make_interval(secs=>${retry}::int) ELSE due_at END
+              WHERE id=${row.delivery} AND EXISTS (SELECT 1 FROM trader_subscriptions WHERE id=${row.id} AND lease=${lease})`,
+          sql`UPDATE trader_subscriptions SET last_notified_at=CASE WHEN ${delivered} THEN now() ELSE last_notified_at END,
+              lease=NULL,lease_until=NULL WHERE id=${row.id} AND lease=${lease}`,
+        ]);
+      } catch (error) {
+        console.warn("Could not save Telegram delivery result", { delivery: row.delivery });
+        throw error;
+      }
+      if (delivered) sent++;
+    }));
+    const failed = outcomes.find(outcome => outcome.status === "rejected");
+    if (failed) throw failed.reason;
+  }
   return { claimed: claimed.length, sent };
 }
 

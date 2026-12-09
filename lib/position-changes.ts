@@ -67,9 +67,9 @@ function reportState(data: ReportsPage): State {
   return data.status !== "ok" || data.syncOnline === false || Date.now() - Date.parse(data.lastSyncAt) > 7_200_000 ? "stale" : "fresh";
 }
 
-function tradeSignal(id: unknown, text: string): PositionChange | null | undefined {
+function tradeSignal(id: unknown, text: string): PositionChange | null {
   const action = /注意[,，][ \t]*(新开仓|开仓|加仓|减仓|平仓)(?=[\s(]|$)/.exec(text)?.[1];
-  if (!action) return undefined;
+  if (!action) return null;
   const kind = action === "平仓" ? "close" : action === "加仓" ? "add" : action === "减仓" ? "reduce" : "open";
   const instrument = /^币种:[ \t]*([A-Z0-9_-]{2,48})(?=\s|$)/m.exec(text)?.[1];
   const direction = /^方向:[ \t]*(做多|做空|平多|平空)(?=\s|$)/m.exec(text)?.[1];
@@ -89,19 +89,18 @@ function tradeSignal(id: unknown, text: string): PositionChange | null | undefin
 
 export function signalPage(data: ReportsPage, offset: number) {
   const changes: PositionChange[] = [];
-  let found = false, incomplete = false, used = 0;
+  let incomplete = false, used = 0;
   for (const row of data.positions) {
     used++;
     if (row?.type !== "position" || typeof row.text !== "string" || !row.text.startsWith("熬鹰交易信号")) continue;
-    found = true;
     const signal = tradeSignal(row.id, row.text.normalize("NFKC"));
-    if (signal === null) incomplete = true;
     if (signal) changes.push(signal);
+    else incomplete = true;
     if (changes.length === 15) break;
   }
   const more = used > 0 && (used < data.positions.length || data.positionHasMore);
   const snapshot: ChangesPage = { basis: "signal", changes, incomplete, nextCursor: more ? "signals:" + (offset + used) : undefined };
-  return { found, reading: { state: reportState(data), snapshot } };
+  return { state: reportState(data), snapshot };
 }
 
 export function closedSignalsPage(data: ReportsPage, offset: number) {

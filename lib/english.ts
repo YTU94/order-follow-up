@@ -198,7 +198,7 @@ export const english: Readonly<Record<string, string>> = {
   "没有符合筛选条件的变动": "No changes match your filters",
   "当前记录不足以确认变动": "Insufficient data to confirm a change",
   "当前记录中暂无仓位变动": "No changes in the available records",
-  "部分快照不完整，仅显示可确认的变动。": "Some snapshots are incomplete. Only confirmed changes are shown.",
+  "部分来源记录不完整，仅显示可确认的变动。": "Some source records are incomplete. Only confirmed changes are shown.",
   "来源同步有延迟，显示上次快照。": "Source update delayed. Showing the last snapshot.",
   "更早变动读取失败，已保留当前记录。": "Older changes are unavailable. Loaded changes are still shown.",
   "加载更早变动": "Load older changes",

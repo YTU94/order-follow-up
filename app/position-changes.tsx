@@ -61,7 +61,7 @@ export function PositionChanges({ binance, current, page, state, busy, load, pag
           timeLabel: t(binance && page?.basis === "signal" ? "信号时间" : "观测时间"), at: row.at, href: reportHref(binance ? "aoying-binance" : "aoying-okx", row.instrument, "changes") }} /></div>
     </li>)}</ul> : <p className="changes-message" role="status">{!page ? state ? t("仓位变动暂时无法读取") : t("正在读取仓位变动") :
       all.length ? t("没有符合筛选条件的变动") : page.incomplete ? t("当前记录不足以确认变动") : t("当前记录中暂无仓位变动")}</p>}
-    {page?.incomplete && rows.length > 0 && <p className="changes-message">{t("部分快照不完整，仅显示可确认的变动。")}</p>}
+    {page?.incomplete && rows.length > 0 && <p className="changes-message">{t("部分来源记录不完整，仅显示可确认的变动。")}</p>}
     {state === "stale" && <p className="changes-message">{t("来源同步有延迟，显示上次快照。")}</p>}
     {pagingError && <p className="changes-message" role="status">{t("更早变动读取失败，已保留当前记录。")}</p>}
     {(page?.nextCursor || state === "unavailable") && <button type="button" className="button" disabled={busy} onClick={() => load(page?.nextCursor)}>

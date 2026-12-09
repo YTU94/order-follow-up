@@ -133,10 +133,29 @@ const signals = signalPage(reportsPage({ status: 'ok', lastSyncAt: now, position
   report(5, 0), trade(4, '平仓', '平仓数量：5 BTC'), trade(3, '加仓（杠杆 5x -> 10x）', '原仓位：3 BTC\n现仓位：5 BTC'),
   trade(2, '新开仓', '持仓量：3 BTC'), trade(1, '持仓更新', '原仓位：3 BTC\n现仓位：3 BTC'),
 ] }), 200);
-assert.equal(signals.reading.snapshot.basis, 'signal');
-assert.deepEqual(signals.reading.snapshot.changes.map(c=>[c.kind,c.before,c.after]), [['close',5,0],['add',3,5],['open',0,3]]);
-assert.equal(signals.reading.snapshot.nextCursor, 'signals:205');
-assert.equal(signalPage(reportsPage({status:'ok',lastSyncAt:now,positions:[trade(4,'加仓','原仓位：3 BTC\n现仓位：2 BTC')]}),0).reading.snapshot.changes.length,0);
+assert.equal(signals.snapshot.basis, 'signal');
+assert.deepEqual(signals.snapshot.changes.map(c=>[c.kind,c.before,c.after]), [['close',5,0],['add',3,5],['open',0,3]]);
+assert.equal(signals.snapshot.nextCursor, 'signals:205');
+assert.equal(signals.snapshot.incomplete, true);
+assert.equal(signalPage(reportsPage({status:'ok',lastSyncAt:now,positions:[trade(4,'加仓','原仓位：3 BTC\n现仓位：2 BTC')]}),0).snapshot.changes.length,0);
+
+const { changeFeed } = await import('../lib/upstream.ts');
+const originalFetch = globalThis.fetch;
+const databaseUrl = process.env.DATABASE_URL;
+delete process.env.DATABASE_URL;
+try {
+  globalThis.fetch = async () => Response.json({
+    status: 'ok', lastSyncAt: now, positionHasMore: false,
+    positions: [report(3, 3), report(2, 1), { id: 1, type: 'position', text: '熬鹰交易信号\n格式已变更' }],
+  });
+  const { snapshot } = await changeFeed(primary);
+  assert.equal(snapshot.basis, 'snapshots');
+  assert.equal(snapshot.incomplete, true);
+  assert.deepEqual(snapshot.changes.map(change => change.kind), ['add']);
+} finally {
+  globalThis.fetch = originalFetch;
+  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
+}
 
 const { closedSignalsPage, closedSignalsHistory } = await import('../lib/position-changes.ts');
 const close = trade(42, '平仓', '平仓数量：5 BTC\n开仓均价：100 USDT\n标记价格：99 USDT\n已实现盈亏：-8.50 USDT (-2.5%)');

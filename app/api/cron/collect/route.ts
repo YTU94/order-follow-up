@@ -49,9 +49,15 @@ export async function GET(request: Request) {
     await seedXPoll();
     const feeds = [
       ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
-      ...profiles.filter(hasHistory).map(p => ({ key: feedKeys.position(p, "history"), reading: positionFeed(p, "history") })),
+      ...profiles.filter(hasHistory).flatMap(p => {
+        const reading = positionFeed(p, "history");
+        const history = { key: feedKeys.position(p, "history"), reading };
+        return p.key === "aoying-okx"
+          ? [history, { key: feedKeys.change(p), reading: reading.then(() => changeFeed(p)) }]
+          : [history];
+      }),
       ...channels.map(c => ({ key: feedKeys.activity(c), reading: archiveActivity(c) })),
-      ...profiles.filter(p => p.key.startsWith("aoying-")).map(p => ({ key: feedKeys.change(p), reading: changeFeed(p) })),
+      ...profiles.filter(p => p.key === "aoying-binance").map(p => ({ key: feedKeys.change(p), reading: changeFeed(p) })),
     ];
     const results = await Promise.allSettled(feeds.map(feed => feed.reading));
     await trimArchive();
