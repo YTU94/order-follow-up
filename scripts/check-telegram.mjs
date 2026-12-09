@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { deepLink, targetById, appLink } from "../lib/telegram/targets.ts";
+import { parseAction, processUpdate } from "../lib/telegram/webhook.ts";
+import { messageFor, observationEvents, prepareEvent, quantities } from "../lib/telegram/events.ts";
+import { profiles } from "../lib/catalog.ts";
+import { db } from "../lib/db.ts";
+import { deliverAlerts } from "../lib/telegram/notifier.ts";
+
+process.env.NEXT_PUBLIC_APP_URL ||= "https://example.com";
+const target = targetById("aoying");
+assert.equal(deepLink(target.slug, "positionWatchUp_bot"), "https://t.me/positionWatchUp_bot?start=sub_aoying");
+assert.equal(parseAction("threshold_btc_xingchen_20",true).threshold,20);
+assert.equal(parseAction("threshold_btc_99",true).cmd,"help");
+assert.equal(targetById("long"),undefined);
+assert.throws(()=>appLink("//example.org/other"));
+const profile=profiles.find(p=>p.key==="aoying-binance"), stamp = Date.now();
+const obs=(n,at)=>({source:"public",at:new Date(at).toISOString(),holdings:n?[{instrument:"BTCUSDT",side:"long",unit:"BTC",quantity:n}]:[]});
+const prev=obs(100,stamp-120000), next=obs(80,stamp);
+assert.deepEqual(observationEvents(profile,undefined,next),[]);
+assert.deepEqual(observationEvents(profile,{...prev,source:"other"},next),[]);
+const changes=observationEvents(profile,prev,next); assert.deepEqual(changes.map(e=>e.targetId),["aoying","btc"]);
+assert.equal(changes[0].changePct,-20);
+assert.equal(observationEvents(profile,obs(0,stamp-3000),next)[0].changePct,100);
+assert.equal(observationEvents(profile,prev,obs(0,stamp))[0].changePct,-100);
+assert.equal(quantities({positions:[{quantity:null}]}),null);
+const escaped=messageFor({...changes[0],summary:"<unsafe> &"});assert.ok(escaped.text.includes("&lt;unsafe&gt; &amp;"));
+assert.ok(escaped.reply_markup.inline_keyboard[0][0].url.endsWith("/trader/aoying"));
+assert.deepEqual(await processUpdate({update_id:2,message:{chat:{id:2,type:"group"},from:{id:3},text:"/start"}}),{});
+console.log("Telegram targets, quantity changes, first observation, HTML and private chat checks passed.");
+
+if (process.argv.includes("--db")) {
+  if (!process.env.TELEGRAM_TEST_DATABASE_URL) throw Error("Supply an isolated migrated TELEGRAM_TEST_DATABASE_URL");
+  process.env.DATABASE_URL=process.env.TELEGRAM_TEST_DATABASE_URL;
+  const sql=db();
+  const [{n}]=await sql`SELECT count(*)::int AS n FROM telegram_subscribers`;
+  assert.equal(n,0,"Use an empty test database, never a live subscriber database");
+  const chat=7000021, from={id:chat,username:"test"}, privateChat={id:chat,type:"private"};
+  let updateId=100;
+  const command=text=>processUpdate({update_id:++updateId,message:{chat:privateChat,from,text}});
+  const callback=data=>processUpdate({update_id:++updateId,callback_query:{id:"fixture",from,data,message:{chat:privateChat}}});
+  try {
+    assert.match((await command("/start")).reply.text,/欢迎/);
+    assert.match((await command("/start sub_aoying")).reply.text,/5%/);
+    assert.equal((await callback("threshold_aoying_10")).reply.method,"answerCallbackQuery");
+    assert.match((await command("/start sub_aoying")).reply.text,/10%/);
+    assert.match((await command("/list")).reply.reply_markup.inline_keyboard[0][0].text,/10%/);
+    const enqueue=async(pct,id)=>{
+      const e=prepareEvent({...changes[0],changePct:pct,eventId:id,at:new Date().toISOString()});
+      await db()`SELECT telegram_enqueue(${JSON.stringify([e])}::jsonb)`;
+    };
+    const accepted=[];
+    const sender=async(chat,event)=>{accepted.push(event.eventKey);return {ok:true};};
+    await enqueue(9,"under");await deliverAlerts(sender);assert.deepEqual(accepted,[]);
+    await enqueue(-10,"edge");await Promise.all([deliverAlerts(sender),deliverAlerts(sender)]);assert.deepEqual(accepted,["edge"]);
+    await enqueue(90,"cooldown");await deliverAlerts(sender);assert.deepEqual(accepted,["edge"]);
+    await db()`UPDATE trader_subscriptions SET last_notified_at=now()-interval '16 minutes' WHERE chat_id=${chat}`;
+    await enqueue(40,"blocked");await deliverAlerts(async()=>({ok:false,error_code:403}));
+    assert.equal((await db()`SELECT is_active FROM telegram_subscribers WHERE chat_id=${chat}`)[0].is_active,false);
+    await command("/start");assert.match((await callback("unsub_aoying")).reply.text,/取消/);
+    assert.match((await command("/list")).reply.text,/没有/);
+    console.log("Database verified subscription, list, repeat start, threshold, concurrent send, cooldown, 403 and unsubscribe.");
+  } finally {
+    await db()`DELETE FROM telegram_subscribers WHERE chat_id=${chat}`;
+    await db()`DELETE FROM telegram_updates WHERE update_id BETWEEN 101 AND ${updateId}`;
+  }
+}

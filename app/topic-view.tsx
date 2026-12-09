@@ -9,6 +9,7 @@ import { topicText, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
 import { Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionsTable } from "./positions-table";
+import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 
 export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAccounts }) {
@@ -22,11 +23,18 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [router]);
   const { title, description } = topicText(topic, t, language === "en");
+  const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
+  const sides = (["long", "short", null] as const).map(side => ({
+    side, count: positions.filter(p => p.side === side).length, label: t(side === "long" ? "多仓" : side === "short" ? "空仓" : "方向未披露"),
+  })).filter(item => item.count);
   return <main id="content" className="topic-page">
     <title>{title + " | " + t(siteName)}</title>
     <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link></nav>
       <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div></header>
-    <section className="topic-intro"><h1>{title}</h1><p>{description}</p></section>
+    <section className="topic-intro"><h1>{title}</h1><p>{description}</p>{topic.kind !== "strategy" && <SubscribeLink targetId={topic.slug} />}</section>
+    {sides.length > 0 && <figure className="side-chart"><figcaption>{t("公开持仓方向分布")}</figcaption>
+      <div className="side-chart-bar" aria-hidden="true">{sides.map(s => <i key={s.label} data-side={s.side} style={{ flexGrow: s.count }} />)}</div>
+      <div className="side-chart-legend">{sides.map(s => <span key={s.label}>{s.label} · {s.count} {t("笔")}</span>)}</div></figure>}
     {(["current", "history"] as const).map(feed => {
       const history = feed === "history";
       const available = accounts.filter(account => account[feed]?.snapshot);

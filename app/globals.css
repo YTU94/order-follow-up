@@ -311,3 +311,14 @@ tbody tr:hover { background: #fafbff; }
 .report-preview { display: block; width: 100%; border-radius: 10px; margin: 15px 0; }
 .report-actions { justify-content: flex-start; }
 .report-dialog p { margin-top: 12px; }
+
+.subscribe-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; margin-top: 15px; border-radius: 12px; background: #304b9c; color: white; font-size: .89rem; font-weight: 650; }
+.subscribe-link:hover { background: #223b84; }
+
+.side-chart { margin: 18px 0 0; padding: 14px 0; }
+.side-chart figcaption { font-weight: 650; }
+.side-chart-bar { display: flex; gap: 2px; height: 10px; margin: 10px 0 6px; overflow: hidden; border-radius: 5px; }
+.side-chart-bar i { background: #8a94a9; }
+.side-chart-bar i[data-side=long] { background: #30836b; }
+.side-chart-bar i[data-side=short] { background: #b45c68; }
+.side-chart-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .8rem; color: var(--muted); }

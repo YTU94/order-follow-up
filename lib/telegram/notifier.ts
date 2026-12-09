@@ -1,0 +1,65 @@
+import { wakeDeliveries } from "./schedule.ts";
+import { db } from "../db.ts";
+import { messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
+
+type Result = { ok: boolean; error_code?: number; parameters?: { retry_after?: number } };
+type Sender = (chat: string, event: Alert) => Promise<Result>;
+const sendAlert: Sender = async (chat, event) => {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("Telegram token not configured");
+  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, ...messageFor(event) }),
+    signal: AbortSignal.timeout(8000), cache: "no-store" });
+  return response.json();
+};
+
+export async function deliverAlerts(send: Sender = sendAlert) {
+  const lease = crypto.randomUUID();
+  const claimed = await db()`
+    WITH candidates AS (
+      SELECT s.id, d.id AS delivery FROM trader_subscriptions s
+      JOIN telegram_subscribers u ON u.chat_id=s.chat_id AND u.is_active
+      CROSS JOIN LATERAL (
+        SELECT d.id FROM telegram_deliveries d WHERE d.subscription_id=s.id AND NOT d.finished
+          AND d.due_at<=now() AND d.occurred_at >= now()-interval '30 minutes'
+          AND abs((d.event->>'changePct')::numeric)>=s.min_change_pct
+          AND (s.last_notified_at IS NULL OR d.occurred_at>=s.last_notified_at+make_interval(mins=>s.cooldown_minutes))
+        ORDER BY d.occurred_at DESC,d.id LIMIT 1
+      ) d WHERE s.lease_until IS NULL OR s.lease_until<now()
+      ORDER BY d.id LIMIT 12 FOR UPDATE OF s SKIP LOCKED
+    ), reserved AS (
+      UPDATE trader_subscriptions s SET lease=${lease},lease_until=now()+interval '90 seconds'
+      FROM candidates c WHERE s.id=c.id RETURNING s.id,s.chat_id,c.delivery
+    ) SELECT r.*,d.event FROM reserved r JOIN telegram_deliveries d ON d.id=r.delivery`;
+  let sent = 0;
+  // Keep a batch below Telegram's broadcast rate; a failed chat never blocks another subscriber.
+  for (let i=0; i<claimed.length; i+=4) await Promise.all(claimed.slice(i,i+4).map(async row => {
+    let result: Result;
+    try { result = await send(String(row.chat_id), row.event as Alert); }
+    catch { result = { ok: false }; }
+    const blocked = result.error_code === 403, terminal = result.ok || blocked || result.error_code === 400;
+    const retry = Math.max(15, Math.min(86400, Number(result.parameters?.retry_after) || 60));
+    const sql = db();
+    await sql.transaction([
+      sql`UPDATE telegram_subscribers SET is_active=false, updated_at=now() WHERE chat_id=${row.chat_id} AND ${blocked}`,
+      sql`UPDATE telegram_deliveries SET finished=${terminal},due_at=now()+make_interval(secs=>${retry}::int)
+          WHERE id=${row.delivery} AND EXISTS (SELECT 1 FROM trader_subscriptions WHERE id=${row.id} AND lease=${lease})`,
+      sql`UPDATE trader_subscriptions SET last_notified_at=CASE WHEN ${result.ok} THEN now() ELSE last_notified_at END,
+          lease=NULL,lease_until=NULL WHERE id=${row.id} AND lease=${lease}`,
+    ]);
+    if (result.ok) sent++;
+  }));
+  return { claimed: claimed.length, sent };
+}
+
+export async function notifyPositionChange(event: PositionEvent) {
+  const data = prepareEvent(event);
+  await db()`SELECT telegram_enqueue(${JSON.stringify([data])}::jsonb)`;
+  return flushAlerts(data.eventKey);
+}
+
+export async function flushAlerts(batchId: string) {
+  const result = await deliverAlerts();
+  if (result.claimed === 12) await wakeDeliveries(batchId);
+  return result;
+}

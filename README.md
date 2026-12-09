@@ -44,3 +44,29 @@ Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检�
 `/watch/btc`、`/trader/aoying` 和 `/strategy/short` 分别按标的、交易员和仓位方向汇总公开快照。专题的历史范围是每个支持账户最近一页，账户看板保留翻页。专题分享链接提供 1200 × 630 的 Open Graph 预览图。
 
 在账户收益、持仓、平仓或仓位变动旁点击“生成战报”可预览并保存 PNG。图片保留当前所见数值、数据口径、来源和北京时间，二维码回到对应账户。支持系统分享或图片剪贴板的浏览器会提供对应按钮。扫码链接带有 `utm_source=position_card` 和 `utm_medium=qr`。
+
+## Telegram 持仓订阅
+
+交易员和标的专题提供「订阅实时异动」。在 Telegram 点击 Start 后，Bot 会确认监控对象、5% 数量变动阈值和 15 分钟冷却。可用按钮调整到 10% 或 20%，用 /list 查看和取消订阅。推送按钮返回同一专题。首次观察、数据源切换和超过 30 分钟的采样间隔只更新基线。开仓按 +100%、平仓按 −100%、加减仓按相对上次持仓数量计算；相邻快照之间的净变动可能合并多次交易。
+
+| Vercel Production 环境变量 | 用途 |
+| --- | --- |
+| TELEGRAM_BOT_TOKEN | BotFather 签发的服务端令牌，设为 Sensitive |
+| TELEGRAM_WEBHOOK_SECRET | 独立随机密钥，设为 Sensitive，可用 openssl rand -hex 32 生成 |
+| NEXT_PUBLIC_TELEGRAM_BOT_USERNAME | positionWatchUp_bot，省略 @ |
+| NEXT_PUBLIC_APP_URL | https://aoying-position-watch.vercel.app |
+
+1. 复用项目的 Neon DATABASE_URL。对新库先执行 db/001-feeds.sql，再执行以下迁移。现有已迁移的生产库可直接更新。
+2. 在 Vercel 为 Production 设置上表变量并部署 main。公网域名必须允许 Telegram 访问 /api/telegram/webhook。首次订阅会唤醒 Vercel Queues，之后有活跃订阅时约每两分钟检查一次，最后一个订阅取消后停止。每日归档任务也会唤醒检查。采集和投递受上游可见性、队列和套餐额度影响。
+3. 在本地使用只对本人可读的 .env.local 保存对应环境变量，运行以下命令注册生产 Webhook。一个 Bot 只有一个 Webhook，测试环境请单独使用测试 Bot。
+
+```sh
+psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f db/002-telegram.sql
+npm ci
+npm run check
+npm run build
+node --env-file=.env.local scripts/register-telegram.mjs
+node --env-file=.env.local scripts/register-telegram.mjs --check
+```
+
+数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推和退订。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。

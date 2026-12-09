@@ -1,10 +1,6 @@
-import { neon } from "@neondatabase/serverless";
+import { db } from "./db.ts";
 
 type Packet = { state: string; snapshot: unknown };
-function db() {
-  return neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store", signal: AbortSignal.timeout(4500) } });
-}
-
 function stale<T extends Packet>(packet: T): T {
   return packet.snapshot ? { ...packet, state: "stale" } : packet;
 }

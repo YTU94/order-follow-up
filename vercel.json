@@ -1,3 +1,18 @@
 {
-  "crons": [{ "path": "/api/cron/collect", "schedule": "31 1 * * *" }]
+  "crons": [
+    {
+      "path": "/api/cron/collect",
+      "schedule": "31 1 * * *"
+    }
+  ],
+  "functions": {
+    "app/api/telegram/poll/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "telegram-position-poll"
+        }
+      ]
+    }
+  }
 }

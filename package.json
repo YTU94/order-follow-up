@@ -8,11 +8,12 @@
     "dev": "next dev",
     "build": "npm run check && next build",
     "start": "next start",
-    "check": "node --experimental-strip-types scripts/check-positions.mjs"
+    "check": "node --experimental-strip-types scripts/check-positions.mjs && node --experimental-strip-types scripts/check-telegram.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
     "@vercel/analytics": "2.0.1",
+    "@vercel/queue": "0.11.1",
     "lucide-react": "1.31.0",
     "next": "16.3.4",
     "react": "19.2.6",

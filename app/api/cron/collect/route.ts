@@ -1,4 +1,6 @@
 import { channels, profiles } from "../../../../lib/catalog";
+import { db } from "../../../../lib/db";
+import { wakePoll } from "../../../../lib/telegram/schedule";
 import { trimArchive } from "../../../../lib/archive";
 import { hasHistory } from "../../../../lib/site";
 import { activityFeed, positionFeed, changeFeed } from "../../../../lib/upstream";
@@ -17,6 +19,10 @@ export async function GET(request: Request) {
   ];
   const results = await Promise.all(reads);
   await trimArchive();
+  const sql = db();
+  await sql.transaction([sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
+    sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`]);
+  if (process.env.TELEGRAM_BOT_TOKEN) await wakePoll();
   const unavailable = results.filter(r => r.state === "unavailable").length;
   return Response.json({ feeds: results.length, unavailable }, { status: unavailable === results.length ? 503 : 200 });
 }

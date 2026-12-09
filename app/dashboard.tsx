@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { PositionsTable } from "./positions-table";
+import { traderSlug } from "../lib/topics";
+import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
 import { number, money, percent, valueText } from "../lib/numbers";
@@ -156,7 +158,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
         {view !== "activity" && <section className="hero" aria-labelledby="title">
-          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p></div>
+          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p>{isPosition && <SubscribeLink targetId={traderSlug(selected)} />}</div>
           <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
         </section>}
 

@@ -80,6 +80,8 @@ export const english: Readonly<Record<string, string>> = {
   "查看熬鹰及关注账户的公开仓位、平仓历史、收益和交易员动态。": "Track public positions, closed trades, returns and updates from Aoying and other traders.",
   "仓位概览": "Overview",
   "历史记录": "History",
+  "公开持仓方向分布": "Reported positions by side",
+  "方向未披露": "Side undisclosed",
   "数据来源": "Sources",
   "公开数据的来源、更新时间与统计口径。": "Sources, update times and methodology for public data.",
   "监测平仓记录": "Monitored closes",
