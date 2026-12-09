@@ -16,8 +16,8 @@ export type Position = {
   openedAt: number | null;
   closedAt: number | null;
 };
-export type Performance = { rate: number; days: number; updatedAt: string; state: State };
-export type Source = "OKX 公开接口" | "qwer22 公开快照" | "qwer22 平仓监测" | "qwer22 平仓信号";
+export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
+export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号";
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];
@@ -72,7 +72,7 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   after: number;
   at: number;
 };
-export type ChangesPage = { changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };
+export type ChangesPage = { source?: Source; changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };
 
 export function assetOf(symbol: string) {
   return symbol.replace(/-?(USDT|USDC)(-SWAP)?$/, "");

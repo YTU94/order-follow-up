@@ -13,8 +13,8 @@ import { ReportButton } from "./report-button";
 export function PositionsTable({ rows, history, snapshot, profile, stale }: { rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean }) {
   const { source, estimated } = snapshot;
   const { t, language } = useLanguage();
-  const detected = source === "qwer22 平仓监测";
-  const signal = source === "qwer22 平仓信号";
+  const detected = source === "监测平仓记录";
+  const signal = source === "公开平仓信号";
   const priceLabel = signal ? "平仓时标记价" : detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格";
   const pnlLabel = detected ? "平仓前浮盈" : history ? "已实现盈亏" : estimated ? "浮盈估算" : "未实现盈亏";
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>

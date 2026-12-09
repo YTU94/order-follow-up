@@ -1,4 +1,4 @@
-import { channels, originPage, okxDocs } from "../../lib/catalog";
+import { channels, okxDocs } from "../../lib/catalog";
 import { topics, topicPath } from "../../lib/topics";
 import { pageHref, siteName, siteUrl } from "../../lib/site";
 
@@ -17,7 +17,7 @@ export function GET() {
     "## Public activity", "",
     ...channels.map(channel => `- [${channel.name}](${siteUrl}${pageHref("activity", undefined, channel.key)})`), "",
     "## References", "",
-    `- [Source dashboard](${originPage})`, `- [OKX public copy trading API](${okxDocs})`,
+    `- [OKX public copy trading API](${okxDocs})`,
     `- [Sitemap](${siteUrl}/sitemap.xml)`, "",
   ].join("\n");
   return new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8" } });

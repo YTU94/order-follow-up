@@ -72,7 +72,7 @@ export function qwerPositions(payload: unknown, profile: Profile): Reading {
   const metrics = row.metrics as Record<string, unknown> | undefined;
   const embedded = (row.performance ?? metrics?.month) as Record<string, unknown> | undefined;
   const performance = embedded && performanceReading(embedded.rate, embedded.periodDays ?? embedded.windowDays, embedded.observedAt, stale);
-  return { state: stale ? "stale" : "fresh", snapshot: { updatedAt, positions, source: "qwer22 公开快照", estimated, performance } };
+  return { state: stale ? "stale" : "fresh", snapshot: { updatedAt, positions, source: "公开监测快照", estimated, performance } };
 }
 
 export function qwerHistory(payload: unknown, key: string): Reading {
@@ -89,7 +89,7 @@ export function qwerHistory(payload: unknown, key: string): Reading {
     seen.add(row.event_id);
   }
   const nextCursor = typeof body.nextCursor === "string" && /^[A-Za-z0-9_+=.:/-]{1,300}$/.test(body.nextCursor) ? body.nextCursor : undefined;
-  return { state: "fresh", snapshot: { updatedAt: new Date().toISOString(), positions, source: "qwer22 平仓监测", nextCursor } };
+  return { state: "fresh", snapshot: { updatedAt: new Date().toISOString(), positions, source: "监测平仓记录", nextCursor } };
 }
 
 function performanceReading(value: unknown, window: unknown, time: unknown, stale: boolean): Performance | undefined {

@@ -11,6 +11,7 @@
     "check": "node --experimental-strip-types scripts/check-positions.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
     "@vercel/analytics": "2.0.1",
     "lucide-react": "1.31.0",
     "next": "16.3.4",

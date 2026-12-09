@@ -51,16 +51,19 @@ function Sources() {
     <div className="section-heading"><h2 id="source-title">{t("数据来源")}</h2></div>
     <div className="panel source-matrix">
       <article><span className="icon-tile violet"><Database size={18} /></span><div>
-        <h3>{t("OKX 公开带单接口")}</h3><p>{t("用于补充交易所公开持仓与已结算平仓记录。每次读取均显示实际返回数据的来源。")}</p>
+        <h3>{t("OKX 公开带单接口")}</h3><p>{t("优先读取 OKX 官方带单持仓与已结算记录。带单栏目为空时，另行发布的监测记录会标明口径。")}</p>
         <div className="source-links"><OriginLink href={okxDocs}>{t("接口文档")}</OriginLink></div>
       </div><Status tone="blue" text={t("交易所直连")} /></article>
       <article><span className="icon-tile blue"><Layers size={18} /></span><div>
-        <h3>{t("qwer22 仓位与收益")}</h3><p>{t("熬鹰币安的仓位变动来自原始交易信号。信号暂缺时显示相邻完整快照的净变化。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。")}</p>
-        <div className="source-links"><OriginLink href={originPage}>{t("查看原站")}</OriginLink></div>
+        <h3>{t("币安公开组合")}</h3><p>{t("直接读取公开组合的 30 天收益。持仓仅在交易员开启公开展示时从币安读取。")}</p>
+        <div className="source-links"><OriginLink href={defaultProfile.url}>{t("查看平台账户")}</OriginLink></div>
+      </div><Status tone="blue" text={t("交易所直连")} /></article>
+      <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("熬鹰币安的仓位变动来自原始交易信号。信号暂缺时显示相邻完整快照的净变化。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。")}</p>
+        <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
         <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
-        <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink><OriginLink href={`${originPage}#trader-signals`}>{t("原站信号")}</OriginLink></div>
+        <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink></div>
       </div><Status tone="blue" text={t("原帖索引")} /></article>
     </div>
   </section>;
@@ -92,7 +95,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
-  const detected = snapshot?.source === "qwer22 平仓监测";
+  const detected = snapshot?.source === "监测平仓记录";
   const unsupported = reading?.state === "unsupported";
 
   useEffect(() => {
@@ -121,7 +124,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const label = nav.find((entry) => entry.key === view)?.label;
   const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
-    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "fresh" ? "当前空仓" : "上次快照为空仓") : "没有符合条件的记录";
+    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "fresh" ? (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓") : "上次快照为空仓") : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
@@ -141,7 +144,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
         <OriginLink href="https://x.com/y_jianking"><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("关注我的 X")}<small>@y_jianking</small></span></OriginLink>
         <OriginLink href="https://t.me/linyi017"><span className="owner-icon" aria-hidden="true"><Send size={15} /></span><span>{t("Telegram 联系我")}<small>@linyi017</small></span></OriginLink>
       </nav>
-      <OriginLink className="side-footer" href={originPage}><Database size={14} /><span>{t("参考站点 qwer22.com")}</span></OriginLink>
+      <Link className="side-footer" href="/sources"><Database size={14} /><span>{t("数据来源与口径")}</span></Link>
     </aside>
 
     <main id="content" className="main" tabIndex={-1}>
@@ -180,7 +183,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
             </Metric>
             {performance && <Metric icon={TrendingUp} label={returnLabel} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`}>
               <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
-                detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t("qwer22 账户收益"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),
+                detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t(performance.source ?? "公开收益快照"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),
                 tone: performance.rate > 0 ? "gain" : performance.rate < 0 ? "loss" : undefined }} />
             </Metric>}
           </div>}

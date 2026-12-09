@@ -36,7 +36,7 @@ assert.equal(backup.snapshot.positions[0].pnl, 20);
 assert.equal(backup.snapshot.positions[0].unit, 'BTC');
 assert.throws(()=>qwerPositions({ binanceAccount:{...native, nativePositionsComplete:false} }, primary));
 const archived = qwerHistory({ source:'liuyuan', records:[{ event_type:'CLOSE', event_id:'12', detected_at:Date.now(), position:ordinary }], nextCursor:'123456' }, 'liuyuan');
-assert.equal(archived.snapshot.source, 'qwer22 平仓监测');
+assert.equal(archived.snapshot.source, '监测平仓记录');
 assert.equal(archived.snapshot.nextCursor, '123456');
 assert.equal(archived.snapshot.positions[0].pnl, null);
 assert.equal(qwerPerformance({leaders:{liuyuan:{status:'ok',rate:6.1,periodDays:30,updatedAt:now}}}, 'liuyuan').rate, .061);
@@ -214,3 +214,20 @@ console.log("Topic paths, exact asset matching, direction and account groups che
 const { reportHref } = await import("../lib/site.ts");
 assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/history?account=liuyuan&symbol=BTC-USDT-SWAP#positions-title");
 assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/?symbol=NVDAUSDT#changes");
+
+const { binanceVisibility, binancePositions, binancePerformance } = await import("../lib/binance.ts");
+const publicBody = data => ({ code: "000000", data });
+const publicProfile = { leadPortfolioId: "123", portfolioType: "PUBLIC", positionShow: true };
+assert.equal(binanceVisibility(publicBody(publicProfile), "123").positions, true);
+assert.equal(binanceVisibility(publicBody({ ...publicProfile, positionShow: false }), "123").positions, false);
+assert.equal(binanceVisibility(publicBody({ ...publicProfile, portfolioType: "PRIVATE" }), "123").positions, false);
+assert.throws(() => binanceVisibility(publicBody(publicProfile), "456"));
+const direct = binancePositions(publicBody([{ positionAmount: "0" }, { positionAmount: "-2", symbol: "BTCUSDT", positionSide: "BOTH",
+  entryPrice: "100", markPrice: "90", unrealizedProfit: "20", collateral: "USDT", leverage: 10 }]), now);
+assert.equal(direct.snapshot.positions.length, 1);
+assert.deepEqual([direct.snapshot.positions[0].side, direct.snapshot.positions[0].quantity, direct.snapshot.positions[0].pnl], ["short", 2, 20]);
+assert.throws(() => binancePositions(publicBody([{ positionAmount: null }]), now));
+assert.throws(() => binancePositions({code: "error", data: []}, now));
+assert.equal(binancePerformance(publicBody({ timeRange: "30D", roi: -7.5 }), now).rate, -0.075);
+assert.throws(() => binancePerformance(publicBody({ timeRange: "7D", roi: 3 }), now));
+console.log("Binance visibility, portfolio identity, zero contracts and ROI units verified.");

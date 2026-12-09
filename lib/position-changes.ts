@@ -124,7 +124,7 @@ export function closedSignalsPage(data: ReportsPage, offset: number) {
   }
   if (typeof data.positionHasMore !== "boolean" || (data.positionHasMore && !data.positions.length)) throw new Error("Incomplete history page");
   return { state: reportState(data), snapshot: {
-    source: "qwer22 平仓信号" as const, updatedAt: data.lastSyncAt, positions: [...positions.values()],
+    source: "公开平仓信号" as const, updatedAt: data.lastSyncAt, positions: [...positions.values()],
     nextCursor: data.positionHasMore ? "signals:" + (offset + data.positions.length) : undefined,
   } };
 }
@@ -141,7 +141,7 @@ export async function closedSignalsHistory(offset: number, read: (offset: number
       data = await read(offset);
     } catch (error) {
       if (!positions.size) throw error;
-      return { state: "stale", snapshot: { source: "qwer22 平仓信号", updatedAt, positions: [...positions.values()], nextCursor: "signals:" + offset } };
+      return { state: "stale", snapshot: { source: "公开平仓信号", updatedAt, positions: [...positions.values()], nextCursor: "signals:" + offset } };
     }
     const result = closedSignalsPage(data, offset);
     if (result.state === "stale") state = "stale";

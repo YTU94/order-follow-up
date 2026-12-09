@@ -2,18 +2,18 @@
 
 Gemini 风格的只读仓位看板。可筛选 11 个原站关注账户，查看公开仓位、收益率、平仓历史以及七个动态频道。交易所账户和社媒原帖均有来源链接。
 
-## 数据溯源
+## 数据来源与存储
 
-| 内容 | 来源 | 数据口径 |
-| --- | --- | --- |
-| OKX 持仓及平仓 | [OKX 公开带单 API](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) 的 `public-current-subpositions` 与 `public-subpositions-history` | 熬鹰 `10D55B51A3A16F9D`、予与vkx `8938B1A2B45A3C71`。页面优先保留原站展示口径，OKX 官方接口补充持仓与已结算记录。 |
-| 币安与监控账户持仓 | `leader-positions`、`public-position-watch`、`messages` 中的仓位快照，`binance-account-display` 提供熬鹰币安备用快照 | 由原页面公开请求返回。熬鹰币安的保证金和浮盈标明按公开字段估算。 |
-| 收益 | `performance-returns` | 使用原站对应交易员的历史区间和更新时间，保留延迟状态。 |
-| 熬鹰仓位变动 | 币安优先使用 `messages.positions` 中的原始交易信号，暂缺时对比相邻完整快照，OKX 使用本次浏览的持仓快照和 `leader-history` 平仓记录 | 概览按账户展示仓位量净变化及观测时间。币安相邻页面保留一条重叠记录，数量缺失或列表不完整时跳过该次比较。 |
-| 平仓历史 | 熬鹰币安读取 `messages.positions` 中明确的平仓信号，其他监测账户读取 `leader-history` | 币安来源保留近 7 天的信号，展示所报标记价和已实现盈亏。30 天监测账户展示平仓前标记价和浮盈。 |
-| X 动态、发言、禁言群消息和交易员信号 | `x-posts`、`messages`、`trader-signals` | 保留短摘录、发言上下文与配图。X 使用 x-media，发言使用 media，信号图按 trader-signal-media 文件名读取。纯图消息也进入时间线。 |
+| 内容 | 生产读取顺序及口径 |
+| --- | --- |
+| OKX | 优先读取官方 `public-current-subpositions`、`public-subpositions-history`。带单数据与独立监测的范围不同。官方栏目为空时可补充已公开的监测记录，合约字段被隐去时不推断标的。[OKX 文档](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) |
+| 币安 | 先确认组合 ID、公开属性和 `positionShow`。持仓公开时读取官网组合持仓，公开组合直接读取官网 30 天 ROI。官网数据接口可能变更，失败时仍可使用已发布的收益或仓位快照。[熬鹰公开组合](https://www.binance.com/en/copy-trading/lead-details/5075281354358777856) |
+| 熬鹰币安平仓和异动 | 使用作者公开信号，缺少信号时标明连续快照的净变化。其他账户的监测平仓保留检测时间、标记价格和浮盈。监测数据与交易所结算数据分开标记。[补充来源](https://qwer22.com/ao-ying) |
+| X、群消息、交易员信号 | 现阶段以公开索引补充正文、上下文和原图链接。X 可改用作者时间线及媒体扩展，需要有读取权限的 X API 应用。群内容可接入管理员授权的原始渠道；例如 Telegram Bot 在授权频道收到新增消息。作者授权的结构化导出也可用于历史回填。[X 时间线](https://docs.x.com/x-api/users/get-posts) · [Telegram Bot 消息范围](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get) |
 
-原站页面使用 `/api/ao-ying/` 发布上述 JSON。消息以声明的 `www.qwer22.com` 读取，X 动态使用已验证的 `qwer22.com` 公开响应。[参考页面](https://qwer22.com/ao-ying) 和 [爬取规则](https://qwer22.com/robots.txt) 可用于复核。应用只调用已验证的固定只读资源，使用 45 至 180 秒的共享缓存与分页请求。页面可见时，持仓与仓位变动每 60 秒刷新，历史与公开动态每 2 分钟刷新。返回标签页会立即请求最新数据。快照缺失、延迟及未提供的历史均有独立状态。
+生产项目连接 Neon Postgres 免费实例。服务端用 `DATABASE_URL` 读取 `watch_feed` 的规范化首屏数据。持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。到期后按需刷新，上游故障时保留上一份成功快照并标记延迟。游标分页继续读取对应来源。
+
+Vercel Cron 每天北京时间 09:31 调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。每条数据流每天首次取得的有效快照保存到 `watch_daily`，按 UTC 日期保留 90 天。归档覆盖首次采集之后的每日样本，不能还原两次采集间的每笔交易。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
 
 ## 运行和验证
 
@@ -29,7 +29,7 @@ node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
 
 `npm run check` 检查来源解析、数据口径与广告过滤。`verify-live.mjs` 检查运行中的站点，并输出每个接口的状态和条数；此检查需要访问真实上游。
 
-Vercel 选择 Next.js 项目即可构建。本项目无密钥、数据库或定时任务配置。
+本地不配置数据库时可以直接调试数据源。数据库集成验收可在配置 `DATABASE_URL` 并执行迁移后运行 `node --experimental-strip-types scripts/check-archive.mjs`。
 
 ## GitHub 自动发布
 
