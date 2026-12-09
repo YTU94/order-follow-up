@@ -1,10 +1,11 @@
-import { db } from "../db";
-import { profiles, type Profile } from "../catalog";
-import { traderSlug } from "../topics";
-import { positionFeed } from "../upstream";
-import { observationEvents, quantities, type Observation } from "./events";
-import { flushAlerts } from "./notifier";
-import { subscriptionTargetIds, targetById } from "./targets";
+import { db } from "../db.ts";
+import { profiles, type Profile } from "../catalog.ts";
+import { traderSlug } from "../topics.ts";
+import { positionFeed } from "../upstream.ts";
+import { observationEvents, quantities, type Observation } from "./events.ts";
+import { flushAlerts } from "./notifier.ts";
+import { wakePoll } from "./schedule.ts";
+import { subscriptionTargetIds, targetById } from "./targets.ts";
 
 async function observe(profile: Profile) {
   const reading = await positionFeed(profile, "current");
@@ -26,8 +27,14 @@ async function observe(profile: Profile) {
 }
 
 export async function pollSubscribers(batchId: string) {
-  const rows = await db()`SELECT DISTINCT s.target_id FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
-    WHERE u.is_active AND s.target_id=ANY(${subscriptionTargetIds}::text[])`;
+  let rows;
+  try {
+    rows = await db()`SELECT DISTINCT s.target_id FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
+      WHERE u.is_active AND s.target_id=ANY(${subscriptionTargetIds}::text[])`;
+  } finally {
+    // Keep the next tick queued when subscription status is temporarily unknown.
+    if (!rows || rows.length > 0) await wakePoll();
+  }
   if (!rows.length) return { active: false, sent: 0 };
   const ids = new Set(rows.map(row => String(row.target_id)));
   const all = [...ids].some(id => targetById(id)?.kind === "watch");

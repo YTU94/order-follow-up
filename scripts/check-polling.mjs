@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { neonConfig } from "@neondatabase/serverless";
+import { profiles } from "../lib/catalog.ts";
+import { observationEvents, quantities } from "../lib/telegram/events.ts";
+import { positionFeed } from "../lib/upstream.ts";
+
+const start = Date.UTC(2026, 0, 1);
+
+function exchangeFixture(url, quantity) {
+  if (url.pathname.endsWith("/detail")) {
+    return { code: "000000", data: { leadPortfolioId: url.searchParams.get("portfolioId"), portfolioType: "PUBLIC", positionShow: true } };
+  }
+  if (url.pathname.endsWith("/performance")) {
+    return { code: "000000", data: { timeRange: "30D", roi: 1 } };
+  }
+  if (url.pathname.endsWith("/public-current-subpositions")) {
+    return { code: "0", data: [{ instId: "BTC-USDT-SWAP", subPosId: "1", posSide: "long", subPos: quantity }] };
+  }
+  if (url.pathname.endsWith("/lead-data/positions")) {
+    return { code: "000000", data: [{ symbol: "BTCUSDT", positionSide: "LONG", positionAmount: quantity }] };
+  }
+  assert.fail("Unexpected fixture URL " + url);
+}
+
+test("official position caches cannot extend the Telegram observation baseline during an outage", async t => {
+  delete process.env.DATABASE_URL;
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(console, "warn", () => {});
+  const accountProfiles = profiles.filter(p => p.key === "aoying-okx" || p.key === "aoying-binance");
+  const cache = new Map();
+  let quantity = 1;
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    const cacheable = options.next?.revalidate > 0;
+    // Next can return the old successful response when revalidation fails.
+    if (cacheable && cache.has(url.href)) return Response.json(cache.get(url.href));
+    if (quantity === null || !["www.okx.com", "www.binance.com"].includes(url.hostname)) {
+      return new Response(null, { status: 503 });
+    }
+    const body = exchangeFixture(url, quantity);
+    if (cacheable) cache.set(url.href, body);
+    return Response.json(body);
+  });
+
+  const read = () => Promise.all(accountProfiles.map(profile => positionFeed(profile, "current")));
+  const observation = snapshot => ({ at: snapshot.updatedAt, source: snapshot.source, holdings: quantities(snapshot) });
+  const first = await read();
+  assert.deepEqual(first.map(r => r.snapshot?.positions[0].quantity), [1, 1]);
+  assert.ok(first.every(r => r.state === "fresh" && Date.parse(r.snapshot.updatedAt) === start));
+
+  quantity = null;
+  t.mock.timers.tick(31 * 60_000);
+  assert.deepEqual((await read()).map(r => r.state), ["unavailable", "unavailable"]);
+
+  quantity = 2;
+  t.mock.timers.tick(120_000);
+  const recovered = await read();
+  assert.deepEqual(recovered.map(r => r.snapshot?.positions[0].quantity), [2, 2]);
+  for (const [index, reading] of recovered.entries()) {
+    assert.equal(reading.state, "fresh");
+    assert.equal(Date.parse(reading.snapshot.updatedAt), Date.now());
+    assert.deepEqual(observationEvents(accountProfiles[index], observation(first[index].snapshot), observation(reading.snapshot)), []);
+  }
+});
+
+test("Telegram renews its tick beyond message retention and resumes collection when Neon recovers", async t => {
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const queued = [];
+  t.mock.module("@vercel/queue", { namedExports: { QueueClient: class {
+    async send(topic, message, options) {
+      assert.equal(topic, "telegram-position-poll");
+      assert.deepEqual(message, { poll: true });
+      queued.push(options);
+    }
+  } } });
+  const { pollSubscribers } = await import("../lib/telegram/poller.ts");
+  const originalFetch = neonConfig.fetchFunction;
+  t.after(() => { neonConfig.fetchFunction = originalFetch; });
+
+  let databaseAvailable = false;
+  let active = true;
+  const observed = [];
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    const { query, params } = JSON.parse(body);
+    if (query.startsWith("SELECT DISTINCT s.target_id")) {
+      if (!databaseAvailable) throw new Error("fixture database outage");
+      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }], rows: active ? [["btc_xingchen"]] : [] });
+    }
+    if (query.includes("INSERT INTO telegram_observations")) observed.push(params[0]);
+    return Response.json({ fields: [], rows: [] });
+  };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(queued.length, 1, "Schedule the next tick before fetching positions");
+    return Response.json(exchangeFixture(new URL(input), 1));
+  });
+
+  const nextTick = () => {
+    assert.equal(queued.length, 1);
+    const options = queued.shift();
+    assert.equal(options.retentionSeconds, 3600);
+    assert.equal(options.idempotencyKey, "tick-" + (Math.floor(Date.now() / 120_000) + 1));
+    assert.equal(options.delaySeconds, 120);
+    t.mock.timers.tick(options.delaySeconds * 1000);
+    return options.idempotencyKey;
+  };
+
+  let batchId = "initial";
+  for (let slot = 0; slot < 31; slot++) {
+    await assert.rejects(pollSubscribers(batchId), /fixture database outage/);
+    batchId = nextTick();
+  }
+  assert.ok(Date.now() - start > 3_600_000);
+  assert.deepEqual(observed, []);
+
+  databaseAvailable = true;
+  assert.deepEqual(await pollSubscribers(batchId), { active: true, sent: 0 });
+  assert.deepEqual(observed, ["btc_xingchen"]);
+  batchId = nextTick();
+
+  active = false;
+  assert.deepEqual(await pollSubscribers(batchId), { active: false, sent: 0 });
+  assert.deepEqual(queued, []);
+});

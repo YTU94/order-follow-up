@@ -29,7 +29,6 @@ export async function POST(request: Request) {
     return Response.json({ state });
   }
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
-  if (result.active) await wakePoll();
   console.info("Telegram polling completed", result);
   return Response.json(result);
 }

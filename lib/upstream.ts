@@ -1,12 +1,12 @@
 import { getCache } from "@vercel/functions";
-import { storedFeed } from "./archive";
-import { binancePerformance, binancePositions, binanceVisibility } from "./binance";
+import { storedFeed } from "./archive.ts";
+import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
-import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes";
-import { xChannel, type ActivitySource, type Profile } from "./catalog";
-import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model";
-import { okxPaths, positionsFromOkx } from "./okx";
-import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer";
+import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
+import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
+import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model.ts";
+import { okxPaths, positionsFromOkx } from "./okx.ts";
+import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
@@ -24,7 +24,12 @@ function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, pos
 }
 
 class UpstreamHttpError extends Error {
-  constructor(readonly status: number) { super(`HTTP ${status}`); }
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
 }
 
 const json = cache(async (url: string, seconds: number, timeout = 7000): Promise<unknown> => {
@@ -43,7 +48,7 @@ const json = cache(async (url: string, seconds: number, timeout = 7000): Promise
 async function fromOkx(code: string, feed: Feed, cursor?: string): Promise<Reading> {
   const query = new URLSearchParams({ instType: "SWAP", uniqueCode: code, limit: "100" });
   if (cursor) query.set("after", cursor);
-  const raw = await json(`https://www.okx.com/api/v5/copytrading/${okxPaths[feed]}?${query}`, feed === "current" ? 45 : 180, 3500);
+  const raw = await json(`https://www.okx.com/api/v5/copytrading/${okxPaths[feed]}?${query}`, feed === "current" ? 0 : 180, 3500);
   const positions = positionsFromOkx(raw, feed, code);
   const nextCursor = feed === "history" && positions.length === 100 ? `okx:${positions.at(-1)?.id}` : undefined;
   return { state: "fresh", snapshot: { source: "OKX 公开接口", updatedAt: new Date().toISOString(), positions, nextCursor } };
@@ -118,7 +123,7 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
     const id = portfolioId(profile);
     try {
       if ((await visibility(id)).positions) {
-        const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 50, 3500);
+        const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
         return binancePositions(payload, new Date().toISOString());
       }
     } catch { /* Keep the independently published monitoring feed available. */ }
@@ -147,6 +152,7 @@ async function collectPositions(profile: Profile, feed: Feed, cursor?: string): 
 
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
   const load = () => collectPositions(profile, feed, cursor);
+  // Cache official current positions here so their original observation time survives cache hits.
   return cursor ? load() : storedFeed("positions/" + profile.key + "/" + feed, feed === "current" ? 55 : 120, load);
 }
 
