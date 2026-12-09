@@ -1,5 +1,5 @@
 import type { ActivitySource, Profile } from "./catalog.ts";
-import { decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
+import { assetOf, decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected source object");
@@ -15,10 +15,6 @@ const symbolFormat = /^[A-Z0-9_-]{2,48}$/;
 const currencyFormat = /^[A-Z0-9]{2,12}$/;
 const nativePortfolio = "5075281354358777856";
 export const positionAgeMs = 4 * 60_000;
-
-function assetOf(symbol: string) {
-  return symbol.replace(/-?(USDT|USDC)(-SWAP)?$/, "");
-}
 
 function position(item: unknown, id?: string, positionTime: number | null = null, estimated = false): Position {
   const row = object(item);

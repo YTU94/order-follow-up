@@ -1,4 +1,5 @@
 import { Analytics } from "@vercel/analytics/next";
+import { ReportProvider } from "./report-button";
 import { LanguageProvider } from "./language";
 import "./globals.css";
 
@@ -6,7 +7,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="zh-CN">
       <body>
-        <LanguageProvider>{children}</LanguageProvider>
+        <LanguageProvider><ReportProvider>{children}</ReportProvider></LanguageProvider>
         <Analytics />
       </body>
     </html>

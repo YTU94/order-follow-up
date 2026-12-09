@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes";
 import type { ActivitySource, Profile } from "./catalog";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model";
@@ -22,7 +23,7 @@ class UpstreamHttpError extends Error {
   constructor(readonly status: number) { super(`HTTP ${status}`); }
 }
 
-async function json(url: string, seconds: number, timeout = 7000): Promise<unknown> {
+const json = cache(async (url: string, seconds: number, timeout = 7000): Promise<unknown> => {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     redirect: "manual",
@@ -33,7 +34,7 @@ async function json(url: string, seconds: number, timeout = 7000): Promise<unkno
     throw new UpstreamHttpError(response.status);
   }
   return response.json();
-}
+});
 
 async function fromOkx(code: string, feed: Feed, cursor?: string): Promise<Reading> {
   const query = new URLSearchParams({ instType: "SWAP", uniqueCode: code, limit: "100" });

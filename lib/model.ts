@@ -73,3 +73,7 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   at: number;
 };
 export type ChangesPage = { changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };
+
+export function assetOf(symbol: string) {
+  return symbol.replace(/-?(USDT|USDC)(-SWAP)?$/, "");
+}

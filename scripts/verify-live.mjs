@@ -25,6 +25,22 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
 assert.equal((await get('/activity/unknown-channel')).status, 404);
+for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
+  assert.ok(sitemap.includes(path + "</loc>"));
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.ok(html.includes('content="https://aoying-position-watch.vercel.app/cards' + path + '"'));
+  assert.ok(html.includes('href="https://aoying-position-watch.vercel.app' + path + '"'));
+  assert.match(html, /<h1>[^<]+<\/h1>/);
+  const image = await get("/cards" + path);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+}
+assert.equal((await get("/watch/not-tracked")).status, 404);
+assert.equal((await get("/cards/watch/not-tracked")).status, 404);
 const checks = [
   ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
   ...profiles.filter(p => p.archiveKey || p.key === 'aoying-binance').map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),

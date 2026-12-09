@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { PositionsTable } from "./positions-table";
+import { TopicLinks } from "./topic-links";
+import { ReportButton } from "./report-button";
+import { number, money, percent, valueText } from "../lib/numbers";
 import { defaultProfile, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
@@ -22,14 +26,6 @@ const nav = [
   { key: "sources", label: "数据来源", icon: Database },
 ] as const;
 
-const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
-const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
-function valueText(value: number | null, format = number, signed = false) {
-  if (value === null) return "—";
-  return `${signed && value > 0 ? "+" : ""}${format.format(Object.is(value, -0) ? 0 : value)}`;
-}
-
 function sumOf(rows: Position[], key: "pnl" | "margin") {
   const currency = rows[0]?.currency;
   if (rows.length === 0 || !currency || rows.some((row) => row.currency !== currency || row[key] === null)) {
@@ -39,45 +35,14 @@ function sumOf(rows: Position[], key: "pnl" | "margin") {
   return { value: Number.isFinite(value) ? value : null, currency };
 }
 
-function Metric({ icon: Icon, label, value, unit, tone, detail }: {
-  icon: LucideIcon; label: string; value: string; unit?: string; tone: string; detail: string;
+function Metric({ icon: Icon, label, value, unit, tone, detail, children }: {
+  icon: LucideIcon; label: string; value: string; unit?: string; tone: string; detail: string; children?: React.ReactNode;
 }) {
   return <section className="metric">
     <div className="metric-label"><span className={`icon-tile ${tone}`}><Icon size={17} /></span><h2>{label}</h2></div>
     <div className="metric-number">{value}{unit && <span>{unit}</span>}</div>
-    <p>{detail}</p>
+    <p>{detail}</p>{children}
   </section>;
-}
-
-function PositionsTable({ rows, history, source, estimated }: { rows: Position[]; history: boolean; source: Snapshot["source"]; estimated?: boolean }) {
-  const { t, language } = useLanguage();
-  const detected = source === "qwer22 平仓监测";
-  const signal = source === "qwer22 平仓信号";
-  const priceLabel = signal ? "平仓时标记价" : detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格";
-  const pnlLabel = detected ? "平仓前浮盈" : history ? "已实现盈亏" : estimated ? "浮盈估算" : "未实现盈亏";
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
-    <table>
-      <thead><tr>
-        <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th><th scope="col">{t("数量")}</th><th scope="col">{t("开仓均价")}</th>
-        <th scope="col">{t(priceLabel)}</th><th scope="col">{t(pnlLabel)}</th>
-        <th scope="col">{signal ? t("平仓信号时间") : detected ? t("平仓检测时间") : history ? t("平仓时间") : t("开仓时间")}</th>
-      </tr></thead>
-      <tbody>{rows.map((row) => {
-        const coin = row.instrument.replace(/-?(USDT|USDC)(-SWAP)?$/, "");
-        const profit = row.pnl === null ? "" : row.pnl > 0 ? "positive" : row.pnl < 0 ? "negative" : "";
-        return <tr key={row.id}>
-          <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <span><strong>{coin}</strong><small>{row.instrument}</small></span></span></th>
-          <td><span className={`direction ${row.side ?? ""}`}>{row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}</span>
-            {row.leverage !== null && <small className="cell-meta">{valueText(row.leverage)}×</small>}</td>
-          <td>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td>{valueText(row.entry)}</td><td>{valueText(row.price)}</td>
-          <td><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
-            {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
-          <td className="time-cell">{timeText(history ? row.closedAt : row.openedAt, language)}</td>
-        </tr>;
-      })}</tbody>
-    </table>
-  </div>;
 }
 
 function Sources() {
@@ -108,11 +73,11 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   return { ...page, positions: [...known.values()] };
 }
 
-export default function Dashboard({ view, selected, channel, position, activity }: {
-  view: View; selected: Profile; channel: Channel; position?: Reading; activity?: ActivityReading;
+export default function Dashboard({ view, selected, channel, position, activity, initialQuery }: {
+  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading;
 }) {
   const { t, language } = useLanguage();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
   const [limit, setLimit] = useState(15);
@@ -149,10 +114,11 @@ export default function Dashboard({ view, selected, channel, position, activity 
   const daysAgo = Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) &&
-    (direction === "all" || row.side === direction) && row.instrument.includes(term))
+    (direction === "all" || row.side === direction) && (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term)))
     .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? 0));
   const margin = sumOf(rows, "margin");
   const pnl = sumOf(rows, "pnl");
+  const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const label = nav.find((entry) => entry.key === view)?.label;
   const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
     rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "fresh" ? "当前空仓" : "上次快照为空仓") : "没有符合条件的记录";
@@ -206,8 +172,17 @@ export default function Dashboard({ view, selected, channel, position, activity 
           {!history && <div className={`metrics${performance ? " with-performance" : ""}`}>
             <Metric icon={Layers} label={t("当前公开仓位")} value={snapshot ? number.format(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t("合约仓位")} />
             <Metric icon={Wallet} label={t("持仓保证金")} value={valueText(margin.value, money)} unit={margin.currency} tone="blue" detail={snapshot?.estimated ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
-            <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={valueText(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")} />
-            {performance && <Metric icon={TrendingUp} label={performance.days === 0 ? t("累计收益率") : language === "en" ? `${performance.days}-day return` : `${performance.days} 天收益率`} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`} />}
+            <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={valueText(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
+              {snapshot && pnl.value !== null && <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
+                label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),
+                source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
+                href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
+            </Metric>
+            {performance && <Metric icon={TrendingUp} label={returnLabel} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`}>
+              <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
+                detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t("qwer22 账户收益"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),
+                tone: performance.rate > 0 ? "gain" : performance.rate < 0 ? "loss" : undefined }} />
+            </Metric>}
           </div>}
 
           <div className="workspace">
@@ -224,7 +199,7 @@ export default function Dashboard({ view, selected, channel, position, activity 
                   <option value="all">{t("全部方向")}</option><option value="long">{t("做多")}</option><option value="short">{t("做空")}</option>
                 </select><ChevronDown size={15} aria-hidden="true" /></label>
               </div>}
-              {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} source={snapshot.source} estimated={snapshot.estimated} /> :
+              {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected} stale={reading?.state === "stale"} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
                   <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>
                   {unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
@@ -256,6 +231,7 @@ export default function Dashboard({ view, selected, channel, position, activity 
             </aside>
           </div>
         </>}
+        {view === "overview" && <TopicLinks />}
         <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><Link prefetch={false} href={pageHref("sources", selected.key)}>{t("数据来源")}</Link></footer>
       </div>
     </main>

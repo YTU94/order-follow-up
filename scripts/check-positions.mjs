@@ -198,3 +198,19 @@ assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
 assert.equal(hasHistory(siteProfiles.find(p => p.key === "road10m")), false);
 console.log("Canonical account URLs, activity links and invalid routes checked.");
+
+const { findTopic, topicPath, topicProfiles, topics, matchesTopic } = await import("../lib/topics.ts");
+assert.equal(new Set(topics.map(topicPath)).size, topics.length);
+for (const topic of topics) assert.equal(findTopic(topicPath(topic).slice(1).split("/")), topic);
+const btcTopic = findTopic(["watch", "btc"]);
+assert.ok(["BTCUSDT", "BTC-USDT-SWAP", "BTCUSDC"].every(instrument => matchesTopic(btcTopic, { instrument, side: null })));
+assert.equal(matchesTopic(btcTopic, { instrument: "WBTCUSDT", side: "long" }), false);
+assert.equal(matchesTopic(findTopic(["strategy", "short"]), { instrument: "ETHUSDT", side: null }), false);
+assert.deepEqual(topicProfiles(findTopic(["trader", "aoying"])).map(p => p.key).sort(), ["aoying-binance", "aoying-okx"]);
+assert.equal(findTopic(["watch", "btc", "extra"]), undefined);
+assert.equal(findTopic(["trader", "unknown"]), undefined);
+console.log("Topic paths, exact asset matching, direction and account groups checked.");
+
+const { reportHref } = await import("../lib/site.ts");
+assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/history?account=liuyuan&symbol=BTC-USDT-SWAP#positions-title");
+assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/?symbol=NVDAUSDT#changes");

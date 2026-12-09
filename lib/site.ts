@@ -10,6 +10,12 @@ export function pageHref(view: View, account = defaultProfile.key, channel: Chan
   return account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
 }
 
+export function reportHref(account: string, instrument: string, section: "current" | "history" | "changes") {
+  const url = new URL(pageHref(section === "history" ? "history" : "overview", account), siteUrl);
+  url.searchParams.set("symbol", instrument);
+  return url.pathname + url.search + (section === "changes" ? "#changes" : "#positions-title");
+}
+
 export function resolveSection([section, subject, ...extra]: string[]) {
   if (extra.length) return null;
   if (section === "activity") {
