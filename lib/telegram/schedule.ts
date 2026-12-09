@@ -1,6 +1,6 @@
 import { QueueClient } from "@vercel/queue";
 
-const queue = new QueueClient({ region: "iad1", deploymentId: null });
+const queue = new QueueClient({ region: "iad1" });
 export async function wakePoll(updateId?: number) {
   const now = Date.now(), slot = Math.floor(now/120000)+1;
   await queue.send("telegram-position-poll", { poll: true }, {
