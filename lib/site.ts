@@ -1,0 +1,33 @@
+import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
+
+export const siteUrl = "https://aoying-position-watch.vercel.app";
+export const siteName = "熬鹰仓位观察";
+export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
+export type View = "overview" | "history" | "activity" | "sources";
+
+export function pageHref(view: View, account = defaultProfile.key, channel: Channel["key"] = "x") {
+  const path = view === "overview" ? "/" : view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
+  return account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
+}
+
+export function resolveSection([section, subject, ...extra]: string[]) {
+  if (extra.length) return null;
+  if (section === "activity") {
+    const channel = channels.find(item => item.key === (subject ?? "x"));
+    return channel ? { view: "activity" as const, channel } : null;
+  }
+  if (!subject && (!section || section === "history" || section === "sources")) {
+    return { view: (section ?? "overview") as View, channel: channels[0] };
+  }
+  return null;
+}
+
+export function hasHistory(profile: Profile) {
+  return profile.key === defaultProfile.key || Boolean(profile.archiveKey || profile.okxCode);
+}
+
+export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {
+  const section = view === "activity" ? `${t(channel.kind === "signal" ? "交易员信号" : "熬鹰")} · ${t(channel.name)}` :
+    view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t(view === "history" ? "已平仓记录" : "仓位概览")}`;
+  return `${section} | ${t(siteName)}`;
+}

@@ -10,6 +10,21 @@ assert.equal(homepage.status, 200);
 assert.match(await homepage.text(), /熬鹰仓位观察/);
 assert.equal((await get('/api/positions?account=anything&feed=current')).status, 400);
 assert.equal((await get('/api/activity?channel=anything')).status, 400);
+const sitemap = await (await get('/sitemap.xml')).text();
+assert.ok(sitemap.includes('/activity/statements</loc>') && sitemap.includes('/sources</loc>'));
+assert.ok(!sitemap.includes('#') && !sitemap.includes('/history?account=road10m'));
+assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/[^\s]+\/sitemap\.xml/);
+assert.ok((await (await get('/llms.txt')).text()).includes('/sources'));
+for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx']) {
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+  assert.equal(canonical, 'https://aoying-position-watch.vercel.app' + path);
+  assert.match(html, /<script type="application\/ld\+json">/);
+  assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
+}
+assert.equal((await get('/activity/unknown-channel')).status, 404);
 const checks = [
   ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
   ...profiles.filter(p => p.archiveKey || p.key === 'aoying-binance').map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),

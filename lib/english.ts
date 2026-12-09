@@ -49,6 +49,7 @@ export const english: Readonly<Record<string, string>> = {
   "仓位概览": "Overview",
   "历史记录": "History",
   "数据来源": "Sources",
+  "公开数据的来源、更新时间与统计口径。": "Sources, update times and methodology for public data.",
   "qwer22 平仓监测": "qwer22 close monitoring",
   "qwer22 平仓信号": "qwer22 close signals",
   "qwer22 公开快照": "qwer22 public snapshot",

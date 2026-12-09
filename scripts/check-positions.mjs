@@ -178,3 +178,23 @@ assert.deepEqual(refreshed.snapshot.ids, [4, 3, 1, 2]);
 assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join), packet([], undefined));
 assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
+
+const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
+const { pageHref, resolveSection, hasHistory } = await import("../lib/site.ts");
+for (const profile of siteProfiles) {
+  for (const view of ["overview", "history"]) {
+    const url = new URL(pageHref(view, profile.key), "https://example.com");
+    assert.equal(url.searchParams.get("account") ?? "aoying-binance", profile.key);
+    assert.equal(resolveSection(url.pathname.split("/").filter(Boolean)).view, view);
+  }
+}
+for (const channel of siteChannels) {
+  const url = pageHref("activity", undefined, channel.key);
+  assert.equal(resolveSection(url.split("/").filter(Boolean)).channel.key, channel.key);
+}
+assert.equal(pageHref("activity", undefined, "x"), "/activity");
+assert.equal(resolveSection(["activity", "unknown"]), null);
+assert.equal(resolveSection(["history", "extra"]), null);
+assert.equal(resolveSection(["activity", "mute", "extra"]), null);
+assert.equal(hasHistory(siteProfiles.find(p => p.key === "road10m")), false);
+console.log("Canonical account URLs, activity links and invalid routes checked.");

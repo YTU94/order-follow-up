@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { applyFeedPage, type Packet } from "./feed-page";
 
-export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T) {
-  const [cache, setCache] = useState<Record<string, Packet<T>>>({});
+export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T, initial?: Packet<T>) {
+  const [cache, setCache] = useState<Record<string, Packet<T>>>(() => url && initial ? { [url]: initial } : {});
   const [pending, setPending] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -42,7 +42,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
   useEffect(() => {
     if (!url) return;
     function visibleRead() { if (!document.hidden) void load(); }
-    visibleRead();
+    if (!initial || initial.state === "unavailable" || initial.state === "stale") visibleRead();
     const timer = interval ? window.setInterval(visibleRead, interval) : undefined;
     if (interval) document.addEventListener("visibilitychange", visibleRead);
     return () => {
@@ -51,7 +51,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
       request.current?.abort();
       request.current = null;
     };
-  }, [interval, load, url]);
+  }, [initial, interval, load, url]);
 
   return { reading: (url && cache[url]) || null, busy: Boolean(url && url === pending), pagingError: Boolean(url && url === pageError), load };
 }

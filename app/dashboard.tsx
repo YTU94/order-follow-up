@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { defaultProfile, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import {
@@ -7,7 +9,7 @@ import {
   Layers, LayoutGrid, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
-import type { ChangesPage, Feed, Position, Snapshot } from "../lib/model";
+import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
@@ -19,8 +21,6 @@ const nav = [
   { key: "activity", label: "公开动态", icon: Activity },
   { key: "sources", label: "数据来源", icon: Database },
 ] as const;
-type View = typeof nav[number]["key"];
-const aoyingBinance = profiles.find(profile => profile.key === "aoying-binance")!;
 
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -108,11 +108,10 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   return { ...page, positions: [...known.values()] };
 }
 
-export default function Home() {
+export default function Dashboard({ view, selected, channel, position, activity }: {
+  view: View; selected: Profile; channel: Channel; position?: Reading; activity?: ActivityReading;
+}) {
   const { t, language } = useLanguage();
-  const [view, setView] = useState<View>("overview");
-  const [selected, setSelected] = useState<Profile>(aoyingBinance);
-  const [channel, setChannel] = useState<Channel>(channels[0]);
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
@@ -121,7 +120,7 @@ export default function Home() {
   const isPosition = view === "overview" || history;
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
-  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory);
+  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
   const showChanges = view === "overview" && (selected.key === "aoying-binance" || selected.key === "aoying-okx");
   const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 60_000, mergeChanges);
   const snapshot = reading?.snapshot ?? null;
@@ -132,43 +131,17 @@ export default function Home() {
   const unsupported = reading?.state === "unsupported";
 
   useEffect(() => {
-    const account = new URLSearchParams(window.location.search).get("account");
-    const target = profiles.find(profile => profile.key === account);
-    if (target) setSelected(target);
-    function readLocation() {
-      if (window.location.hash === "#content") return;
+    function openLegacyLink() {
       const [section, subject] = window.location.hash.slice(1).split("/");
-      if (section === "activity" && subject === "position") {
-        const url = new URL(window.location.href);
-        url.searchParams.set("account", aoyingBinance.key);
-        url.hash = "overview";
-        window.history.replaceState(null, "", url);
-        setSelected(aoyingBinance);
-        setView("overview");
-        setQuery("");
-        setDirection("all");
-        setLimit(15);
-        return;
-      }
-      const targetView = nav.find(item => item.key === section);
-      setView(targetView?.key ?? "overview");
-      setChannel(channels.find(item => item.key === subject) ?? channels[0]);
-      setLimit(15);
+      if (!nav.some(item => item.key === section)) return;
+      const destination = section === "activity" && subject === "position" ? pageHref("overview", defaultProfile.key) :
+        pageHref(section as View, selected.key, channels.find(item => item.key === subject)?.key);
+      window.location.replace(destination);
     }
-    readLocation();
-    window.addEventListener("hashchange", readLocation);
-    return () => window.removeEventListener("hashchange", readLocation);
-  }, []);
-
-  function selectProfile(profile: Profile) {
-    const location = new URL(window.location.href);
-    location.searchParams.set("account", profile.key);
-    window.history.replaceState(null, "", location);
-    setSelected(profile);
-    setQuery("");
-    setDirection("all");
-    setLimit(15);
-  }
+    openLegacyLink();
+    window.addEventListener("hashchange", openLegacyLink);
+    return () => window.removeEventListener("hashchange", openLegacyLink);
+  }, [selected.key]);
 
   const signalHistory = history && selected.key === "aoying-binance";
   const periods = detected || signalHistory ? [7, 30] : [7, 30, 90];
@@ -187,15 +160,16 @@ export default function Home() {
   const moreVisible = filtered.length > limit;
 
   return <div className="app-shell">
+    <title>{pageTitle(view, selected, channel, t)}</title>
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
     <aside className="sidebar">
-      <a href="#overview" className="brand" aria-label={t("仓位观察首页")}>
+      <Link prefetch={false} href={pageHref("overview", selected.key)} className="brand" aria-label={t("仓位观察首页")}>
         <span className="brand-mark"><Sparkles size={22} strokeWidth={1.8} /></span><span>{t("仓位观察")}<small>{t("交易员监控台")}</small></span>
-      </a>
+      </Link>
       <nav className="navigation" aria-label={t("主导航")}>
-        {nav.map(({ key, label: title, icon: Icon }) => <a key={key} href={`#${key}`} aria-current={view === key ? "page" : undefined}>
+        {nav.map(({ key, label: title, icon: Icon }) => <Link prefetch={false} key={key} href={pageHref(key, selected.key)} aria-current={view === key ? "page" : undefined}>
           <Icon size={19} strokeWidth={1.85} />{t(title)}
-        </a>)}
+        </Link>)}
       </nav>
       <nav className="owner-links" aria-label={t("站长联系方式")}>
         <OriginLink href="https://x.com/y_jianking"><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("关注我的 X")}<small>@y_jianking</small></span></OriginLink>
@@ -213,19 +187,19 @@ export default function Home() {
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
         {view !== "activity" && <section className="hero" aria-labelledby="title">
-          <div className="hero-copy"><h1 id="title">{t("熬鹰仓位观察")}</h1><p>{t("持仓方向、浮动盈亏与平仓历史，一处查看。")}</p></div>
+          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p></div>
           <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
         </section>}
 
-        {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} /> : <>
+        {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact"><h2 id="profile-title">{t("关注账户")}</h2></div>
             <div className="profiles" role="group" aria-label={t("关注账户")}>
-              {profiles.map(profile => <button key={profile.key} type="button" className="profile" aria-pressed={profile === selected} onClick={() => selectProfile(profile)}>
+              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
                 <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
-                {profile === selected && <Check size={15} className="profile-check" />}
-              </button>)}
+                {profile.key === selected.key && <Check size={15} className="profile-check" />}
+              </Link>)}
             </div>
           </section>
 
@@ -277,12 +251,12 @@ export default function Home() {
               </section>
               <section className="panel companion-card activity-card">
                 <div className="companion-heading"><span className="icon-tile blue"><Activity size={17} /></span><h2>{t("公开动态")}</h2></div>
-                <a className="post-link" href="#activity"><span><strong>@thankUcrypto</strong><small>{t("浏览发言与交易员信号")}</small></span><span className="x-mark" aria-hidden="true">X</span></a>
+                <Link prefetch={false} className="post-link" href={pageHref("activity", selected.key)}><span><strong>@thankUcrypto</strong><small>{t("浏览发言与交易员信号")}</small></span><span className="x-mark" aria-hidden="true">X</span></Link>
               </section>
             </aside>
           </div>
         </>}
-        <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><a href="#sources">{t("数据来源")}</a></footer>
+        <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><Link prefetch={false} href={pageHref("sources", selected.key)}>{t("数据来源")}</Link></footer>
       </div>
     </main>
   </div>;

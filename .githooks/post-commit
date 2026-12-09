@@ -1,0 +1,7 @@
+#!/bin/sh
+# Publish committed main updates through Vercel's GitHub integration.
+[ "$(git symbolic-ref --quiet HEAD)" = refs/heads/main ] || exit 0
+if ! GIT_TERMINAL_PROMPT=0 git push --set-upstream origin main; then
+  echo '自动推送失败。本地提交已保留，请检查网络、SSH 权限和远端分支后运行 git push -u origin main。' >&2
+  exit 1
+fi

@@ -22,7 +22,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = language === "en" ? english["熬鹰仓位观察"] : "熬鹰仓位观察";
   }, [language]);
   function select(value: Language) {
     setLanguage(value);

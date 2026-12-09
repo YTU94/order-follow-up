@@ -30,3 +30,13 @@ node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
 `npm run check` 检查来源解析、数据口径与广告过滤。`verify-live.mjs` 检查运行中的站点，并输出每个接口的状态和条数；此检查需要访问真实上游。
 
 Vercel 选择 Next.js 项目即可构建。本项目无密钥、数据库或定时任务配置。
+
+## GitHub 自动发布
+
+生产仓库为 `YTU94/order-follow-up`。在本项目的本地克隆中运行一次 `git config --local core.hooksPath .githooks`，此后每次在 `main` 提交时会通过 `origin` 自动推送已提交的内容。请使用具备仓库写权限的 Git 凭据。推送失败时提交保留在本地，可以排查后运行 `git push -u origin main` 重试。功能分支按需手动推送，由 Vercel 生成预览。
+
+Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检查，再构建 Next.js。构建成功后切换生产域名。仓库不需要存放 Vercel Token。
+
+## 搜索入口
+
+仓位、历史、各动态频道和数据来源均提供服务端 HTML、规范网址和分享摘要。账户由 `?account=` 区分，旧版分享链接的片段会在浏览器中转换。站点地图列出有公开数据来源的页面，`/llms.txt` 汇总栏目和数据口径，`/robots.txt` 允许抓取公开页面。

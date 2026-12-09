@@ -1,9 +1,11 @@
+import Link from "next/link";
+import { pageHref } from "../lib/site";
 import { PostText, usePostTranslator } from "./post-translation";
 import { useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUpRight, Bird, CalendarDays, ChevronRight, MessagesSquare, Radio, RadioTower, UsersRound } from "lucide-react";
 import { channels, type Channel } from "../lib/catalog";
-import type { Activity, ActivitySnapshot } from "../lib/model";
+import type { Activity, ActivityReading, ActivitySnapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { ActivityImages } from "./activity-images";
@@ -58,17 +60,21 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
   </li>;
 }
 
-export function ActivityView({ channel }: { channel: Channel }) {
+export function ActivityView({ channel, account, initial }: { channel: Channel; account: string; initial?: ActivityReading }) {
   const { t, language } = useLanguage();
   const translation = usePostTranslator(language);
   const signal = channel.kind === "signal";
   const [last, setLast] = useState({ eagle: eagle[0].key as Channel["key"], trader: traders[0].key as Channel["key"] });
   useEffect(() => {
     const group = signal ? "trader" : "eagle";
-    setLast(previous => previous[group] === channel.key ? previous : { ...previous, [group]: channel.key });
+    try {
+      sessionStorage.setItem(`activity.last.${group}`, channel.key);
+      setLast({ eagle: eagle.find(item => item.key === sessionStorage.getItem("activity.last.eagle"))?.key ?? eagle[0].key,
+        trader: traders.find(item => item.key === sessionStorage.getItem("activity.last.trader"))?.key ?? traders[0].key });
+    } catch { setLast(previous => ({ ...previous, [group]: channel.key })); }
   }, [signal, channel.key]);
 
-  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity);
+  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity, initial);
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {
@@ -93,18 +99,18 @@ export function ActivityView({ channel }: { channel: Channel }) {
     </header>
 
     <nav className="source-switch" aria-label={t("动态分类")}>
-      <a href={`#activity/${last.eagle}`} aria-current={!signal ? "true" : undefined}>
+      <Link prefetch={false} href={pageHref("activity", account, last.eagle)} aria-current={!signal ? "true" : undefined}>
         <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("熬鹰")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
-      </a>
-      <a href={`#activity/${last.trader}`} aria-current={signal ? "true" : undefined}>
+      </Link>
+      <Link prefetch={false} href={pageHref("activity", account, last.trader)} aria-current={signal ? "true" : undefined}>
         <span className="switch-icon trader-icon"><RadioTower size={23} /></span><span><strong>{t("交易员信号")}</strong><small>{traders.length} {t("位交易员")}</small></span><ChevronRight size={16} />
-      </a>
+      </Link>
     </nav>
 
     <nav className="channel-strip" aria-label={signal ? t("交易员列表") : t("熬鹰频道")}>
-      {(signal ? traders : eagle).map(item => <a href={`#activity/${item.key}`} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
+      {(signal ? traders : eagle).map(item => <Link prefetch={false} href={pageHref("activity", account, item.key)} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
         {!signal && <ChannelIcon channel={item} />}{t(item.name)}
-      </a>)}
+      </Link>)}
     </nav>
 
     <div className="activity-layout">

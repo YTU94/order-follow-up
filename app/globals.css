@@ -81,7 +81,7 @@ button:disabled { cursor: wait; opacity: .66; }
 .profiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .profile { position: relative; display: flex; align-items: center; gap: 9px; min-height: 63px; padding: 10px 9px 10px 11px; text-align: left; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 15px; }
 .profile:hover { background: #f2f5ff; }
-.profile[aria-pressed="true"] { border-color: #91a8f5; background: #edf2ff; box-shadow: inset 0 0 0 1px #91a8f544; }
+.profile[aria-current="page"] { border-color: #91a8f5; background: #edf2ff; box-shadow: inset 0 0 0 1px #91a8f544; }
 .profile-avatar { display: grid; flex: 0 0 33px; height: 33px; place-items: center; border-radius: 11px; font-size: .875rem; font-weight: 750; }
 .profile strong { display: block; overflow-wrap: anywhere; font-size: .875rem; font-weight: 710; line-height: 1.22; }
 .profile small { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; }
