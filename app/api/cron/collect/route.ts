@@ -3,8 +3,9 @@ import { db } from "../../../../lib/db";
 import { pollSubscribers } from "../../../../lib/telegram/poller";
 import { wakePoll, wakeXPoll } from "../../../../lib/telegram/schedule";
 import { trimArchive } from "../../../../lib/archive";
+import { recordArchive, recordPoll } from "../../../../lib/production-health";
 import { hasHistory } from "../../../../lib/site";
-import { archiveActivity, positionFeed, changeFeed, refreshXActivity } from "../../../../lib/upstream";
+import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream";
 
 export const maxDuration = 60;
 
@@ -19,35 +20,54 @@ function seedXPoll() {
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const body = await request.json().catch(() => null);
-  if (!body || typeof body.batchId !== "string" || body.batchId.length > 128) return new Response(null, { status: 400 });
+  if (body?.seed === true) {
+    await Promise.all([wakeXPoll(), wakePoll()]);
+    return Response.json({ queued: true }, { status: 202 });
+  }
+  if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
+  const startedAt = Date.now();
+  const deployment = process.env.VERCEL_DEPLOYMENT_ID;
   if (body.pollX === true) {
     await wakeXPoll();
     const { state, snapshot } = await refreshXActivity();
+    await recordPoll(deployment, "x", startedAt, { batchId: body.batchId, state });
     console.info("X activity polling completed", {
       state, sourceSyncedAt: snapshot?.updatedAt, latestPostId: snapshot?.items[0]?.id,
     });
     return Response.json({ state });
   }
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
+  await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });
   console.info("Telegram polling completed", result);
   return Response.json(result);
 }
 
 export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
-  await seedXPoll();
-  const reads = [
-    ...profiles.map(p => positionFeed(p, "current")),
-    ...profiles.filter(hasHistory).map(p => positionFeed(p, "history")),
-    ...channels.map(archiveActivity),
-    ...profiles.filter(p => p.key.startsWith("aoying-")).map(p => changeFeed(p)),
-  ];
-  const results = await Promise.all(reads);
-  await trimArchive();
-  const sql = db();
-  await sql.transaction([sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
-    sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`]);
-  if (process.env.TELEGRAM_BOT_TOKEN) await wakePoll();
-  const unavailable = results.filter(r => r.state === "unavailable").length;
-  return Response.json({ feeds: results.length, unavailable }, { status: unavailable === results.length ? 503 : 200 });
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    await seedXPoll();
+    const feeds = [
+      ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
+      ...profiles.filter(hasHistory).map(p => ({ key: feedKeys.position(p, "history"), reading: positionFeed(p, "history") })),
+      ...channels.map(c => ({ key: feedKeys.activity(c), reading: archiveActivity(c) })),
+      ...profiles.filter(p => p.key.startsWith("aoying-")).map(p => ({ key: feedKeys.change(p), reading: changeFeed(p) })),
+    ];
+    const results = await Promise.allSettled(feeds.map(feed => feed.reading));
+    await trimArchive();
+    const sql = db();
+    await sql.transaction([sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
+      sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`]);
+    const summary = await recordArchive(day, feeds.map(feed => feed.key),
+      results.map(result => result.status === "fulfilled" ? result.value : undefined));
+    if (process.env.TELEGRAM_BOT_TOKEN) {
+      await wakePoll().catch(() => console.warn("Telegram polling could not be scheduled"));
+    }
+    if (summary.ok) console.info("Daily archive completed", summary);
+    else console.error("Daily archive incomplete", summary);
+    return Response.json(summary, { status: summary.ok ? 200 : 503 });
+  } catch (error) {
+    console.error("Daily archive failed", { day, error: error instanceof Error ? error.name : "unknown" });
+    return Response.json({ day, ok: false }, { status: 503 });
+  }
 }

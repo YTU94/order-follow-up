@@ -15,7 +15,9 @@ Gemini 风格的只读仓位看板。可筛选 6 个原站关注账户，查看�
 
 X 动态通过 Vercel Queues 约每两分钟采集一次公开索引，最新结果由 Vercel Runtime Cache 提供给页面。即使没有访问页面或 Telegram 订阅，已启动的 X 轮询也会继续。每日归档和 Telegram 轮询都可恢复中断的 X 任务。帖子何时可见仍取决于公开索引收录时间。
 
-Vercel Cron 每天北京时间 09:31 调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。每条数据流每天首次取得的有效快照保存到 `watch_daily`，按 UTC 日期保留 90 天。归档覆盖首次采集之后的每日样本，不能还原两次采集间的每笔交易。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
+Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。每条数据流每天首次取得的有效快照保存到 `watch_daily`，按 UTC 日期保留 90 天。归档覆盖首次采集之后的每日样本，不能还原两次采集间的每笔交易。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
+
+GitHub Actions 的 `Production health` 每天北京时间 10:17 检查当天的归档结果。漏跑、缺少快照、存在不可用数据流或所有数据流均延迟时，任务会失败并使用 GitHub Actions 的失败通知。任务日志显示新鲜、延迟、不可用和已入档的条数。通知方式在 [GitHub 通知设置](https://github.com/settings/notifications) 管理。
 
 ## 运行和验证
 
@@ -38,6 +40,10 @@ node --experimental-strip-types scripts/verify-live.mjs http://localhost:3000
 生产仓库为 `YTU94/order-follow-up`。在本项目的本地克隆中运行一次 `git config --local core.hooksPath .githooks`，此后每次在 `main` 提交时会通过 `origin` 自动推送已提交的内容。请使用具备仓库写权限的 Git 凭据。推送失败时提交保留在本地，可以排查后运行 `git push -u origin main` 重试。功能分支按需手动推送，由 Vercel 生成预览。
 
 Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检查，再构建 Next.js。构建成功后切换生产域名。仓库不需要存放 Vercel Token。
+
+生产部署成功后，`Production health` 会核对生产入口正在服务本次提交，并等待 X 和有活跃订阅的 Telegram 各完成连续两轮轮询。X 有可用的延迟快照时显示 `stale`，Telegram 无活跃订阅时显示 `idle`。Actions 支持手动运行 `polls` 和 `archive` 检查。
+
+轮换 `CRON_SECRET` 后，可用当前生产密钥鉴权，向 `/api/cron/collect` 发送 `POST` 请求，正文为 `{"seed":true}`。收到 HTTP 202 后，在 Actions 重新运行 `polls`，确认新部署已经续拍。
 
 ## 搜索入口
 

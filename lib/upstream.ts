@@ -11,6 +11,11 @@ import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwe
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
 const xActivityCacheKey = "aoying-position-watch/activity/x";
+export const feedKeys = {
+  position: (profile: Profile, feed: Feed) => `positions/${profile.key}/${feed}`,
+  activity: (channel: ActivitySource) => `activity/${channel.key}`,
+  change: (profile: Profile) => `changes/${profile.key}`,
+};
 
 function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
@@ -153,7 +158,7 @@ async function collectPositions(profile: Profile, feed: Feed, cursor?: string): 
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
   const load = () => collectPositions(profile, feed, cursor);
   // Cache official current positions here so their original observation time survives cache hits.
-  return cursor ? load() : storedFeed("positions/" + profile.key + "/" + feed, feed === "current" ? 55 : 120, load);
+  return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load);
 }
 
 async function collectActivity(channel: ActivitySource, offset: number): Promise<ActivityReading> {
@@ -192,7 +197,7 @@ export async function refreshXActivity() {
 }
 
 export function archiveActivity(channel: ActivitySource) {
-  return storedFeed("activity/" + channel.key, 110, () => collectActivity(channel, 0));
+  return storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0));
 }
 
 export async function activityFeed(channel: ActivitySource, offset: number) {
@@ -256,5 +261,5 @@ async function collectChanges(profile: Profile, cursor?: string) {
 
 export function changeFeed(profile: Profile, cursor?: string) {
   const load = () => collectChanges(profile, cursor);
-  return cursor ? load() : storedFeed("changes/" + profile.key, 55, load);
+  return cursor ? load() : storedFeed(feedKeys.change(profile), 55, load);
 }

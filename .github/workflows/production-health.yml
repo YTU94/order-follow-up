@@ -1,0 +1,61 @@
+name: Production health
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  repository_dispatch:
+    types: [vercel.deployment.success]
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Production check to run
+        type: choice
+        options: [polls, archive]
+        default: polls
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  SITE_URL: https://aoying-position-watch.vercel.app
+
+jobs:
+  archive:
+    name: Daily archive
+    if: github.event_name == 'schedule' || (github.ref == 'refs/heads/main' && inputs.check == 'archive')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify that today's archive completed
+        run: |
+          curl --silent --show-error --fail-with-body --retry 2 --max-time 15 "$SITE_URL/api/health?check=archive" \
+            | jq -e 'if .ok == true then . else error(tostring) end'
+
+  polls:
+    name: Queue polling after deployment
+    if: (github.event_name == 'repository_dispatch' && github.event.client_payload.environment == 'production') || (github.ref == 'refs/heads/main' && inputs.check == 'polls')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: production-poll-acceptance
+      cancel-in-progress: true
+    steps:
+      - name: Verify consecutive polls on the deployed commit
+        env:
+          EXPECTED_SHA: ${{ github.event.client_payload.git.sha || github.sha }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          for attempt in {1..18}; do
+            if result=$(curl --silent --show-error --fail-with-body --max-time 12 "$SITE_URL/api/health?check=polls&sha=$EXPECTED_SHA") \
+              && jq -e '.ok == true' <<< "$result" >/dev/null; then
+              printf '%s\n' "$result"
+              exit 0
+            fi
+            printf 'Attempt %s: %s\n' "$attempt" "$result"
+            sleep 20
+          done
+          echo '::error::The production commit did not report two consecutive queue polls.'
+          exit 1
