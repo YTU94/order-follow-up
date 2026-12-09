@@ -85,7 +85,8 @@ for (let i=0;i<checks.length;i+=4) {
       const data = await response.json();
       const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
       assert.equal(response.status, 200);
-      assert.ok(['fresh','stale'].includes(data.state) && Array.isArray(rows));
+      const states = group === 'positions' && key === 'liuyuan' ? ['fresh', 'quiet', 'stale'] : ['fresh', 'stale'];
+      assert.ok(states.includes(data.state) && Array.isArray(rows));
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
       if (group==='activity') {
         assert.ok(rows.every(item=>typeof item.postedAt==='number' && !/QQ群|二维码|邀请码|扫码|返佣|转发来源|免费订阅|q\s*w\s*e\s*r\s*2\s*[23]/iu.test(item.preview)));

@@ -1,5 +1,6 @@
 import { db } from "../db.ts";
 import { profiles, type Profile } from "../catalog.ts";
+import { telegramRecentMs } from "../liuyuan-telegram.ts";
 import { traderSlug } from "../topics.ts";
 import { positionFeed } from "../upstream.ts";
 import { observationEvents, quantities, type Observation } from "./events.ts";
@@ -9,9 +10,10 @@ import { subscriptionTargetIds, targetById } from "./targets.ts";
 
 async function observe(profile: Profile) {
   const reading = await positionFeed(profile, "current");
-  if (reading.state !== "fresh" || !reading.snapshot) return;
+  if (!reading.snapshot || reading.state === "stale") return;
   const { updatedAt, source } = reading.snapshot;
-  if (Date.now()-Date.parse(updatedAt)>10*60000) return;
+  const maxAge = profile.source === "telegram" ? telegramRecentMs : 10 * 60_000;
+  if (Date.now() - Date.parse(updatedAt) > maxAge) return;
   const holdings = quantities(reading.snapshot);
   if (!holdings) return;
   const [prior] = await db()`SELECT observed_at,source,holdings FROM telegram_observations WHERE account=${profile.key}`;

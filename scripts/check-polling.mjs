@@ -64,6 +64,52 @@ test("official position caches cannot extend the Telegram observation baseline d
   }
 });
 
+test("Telegram keeps the confirmed snapshot during a refresh and marks a failed read stale", async t => {
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  t.after(() => { delete process.env.DATABASE_URL; });
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(console, "warn", () => {});
+  const originalFetch = neonConfig.fetchFunction;
+  t.after(() => { neonConfig.fetchFunction = originalFetch; });
+  let packet = null;
+  let owner = true;
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    const { query, params } = JSON.parse(body);
+    if (query.trimStart().startsWith("WITH claim AS")) {
+      const fields = [{ name: "packet", dataTypeID: 3802 }, ...["owner", "valid"].map(name => ({ name, dataTypeID: 16 }))];
+      return Response.json({ fields, rows: [[packet, owner ? "t" : "f", "f"]] });
+    }
+    assert.ok(query.trimStart().startsWith("WITH saved AS"));
+    packet = params[0];
+    return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
+  };
+  let available = true;
+  let postId = 106;
+  t.mock.method(globalThis, "fetch", async () => available ?
+    new Response('<div data-post="liuyuan777/' + postId + '"><div class="tgme_widget_message_text">' +
+      '【鎏渊（公域）币安实盘】<br>当前持仓 · 0 个</div><time datetime="' + new Date(start).toISOString() + '"></time></div>',
+    { headers: { "content-type": "text/html" } }) : new Response(null, { status: 503 }));
+  const liuyuan = profiles.find(profile => profile.source === "telegram");
+  const read = () => positionFeed(liuyuan, "current");
+  const first = await read();
+  assert.equal(first.state, "fresh");
+  owner = false;
+  assert.deepEqual(await read(), first);
+  owner = true;
+  t.mock.timers.tick(60_000);
+  const quiet = await read();
+  assert.deepEqual(quiet, { ...first, state: "quiet" });
+  available = false;
+  assert.deepEqual(await read(), { ...quiet, state: "stale" });
+  available = true;
+  assert.deepEqual(await read(), quiet);
+  postId++;
+  const newer = await read();
+  assert.deepEqual(newer, { state: "fresh", snapshot: { ...quiet.snapshot, telegramPostId: "107" } });
+  postId--;
+  assert.deepEqual(await read(), { ...newer, state: "stale" });
+});
+
 test("Telegram renews its tick beyond message retention and resumes collection when Neon recovers", async t => {
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   t.mock.timers.enable({ apis: ["Date"], now: start });

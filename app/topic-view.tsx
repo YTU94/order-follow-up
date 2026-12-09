@@ -49,7 +49,7 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
           return <article key={profile.key}><div className="topic-account"><div>
             <Link prefetch={false} href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)} ↗</Link>
             <small>{t(snapshot.source)} · <time dateTime={snapshot.updatedAt}>{timeText(snapshot.updatedAt, language)} UTC+8</time></small></div>
-            <Status {...statusOf(reading!.state)} /></div>
+            <Status {...statusOf(reading!.state, !history && profile.source === "telegram")} /></div>
             <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile} stale={reading!.state === "stale"} />
             {snapshot.positions.length > 8 && <Link className="topic-more" href={pageHref(history ? "history" : "overview", profile.key)}>{t("查看账户全部记录")} ↗</Link>}
           </article>;
@@ -58,7 +58,7 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
           available.length ? "已读取的快照中暂无匹配记录。" : "来源暂不可用，请稍后刷新。")}</p>}
         <details className="topic-coverage"><summary>{t("查看账户与数据状态")}</summary>
           <ul>{accounts.map(({ profile, [feed]: reading }) => <li key={profile.key}><Link href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)}</Link>
-            <span>{t(statusOf(reading?.state ?? "unsupported").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
+            <span>{t(statusOf(reading?.state ?? "unsupported", !history && profile.source === "telegram").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
         </details></section>;
     })}
     <TopicLinks /><footer className="footer"><span>{t("时间为北京时间")}</span><Link href="/sources">{t("数据来源")}</Link></footer>

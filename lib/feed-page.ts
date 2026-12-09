@@ -1,5 +1,7 @@
+import type { Reading } from "./model.ts";
+
 type Page = { nextCursor?: string };
-export type Packet<T> = { state: "fresh" | "stale" | "unavailable" | "unsupported"; snapshot: T | null; paged?: boolean };
+export type Packet<T> = { state: Reading["state"]; snapshot: T | null; paged?: boolean };
 
 export function applyFeedPage<T extends Page>(
   previous: Packet<T> | undefined, incoming: Packet<T>, cursor?: string,

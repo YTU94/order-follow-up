@@ -2,6 +2,7 @@ import type { liuyuanSource } from "./catalog.ts";
 
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
+export type TelegramPositionState = State | "quiet";
 export type Position = {
   id: string;
   instrument: string;
@@ -24,11 +25,12 @@ export type Snapshot = {
   updatedAt: string;
   positions: Position[];
   source: Source;
+  telegramPostId?: string;
   estimated?: boolean;
   performance?: Performance;
   nextCursor?: string;
 };
-export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
+export type Reading = { state: TelegramPositionState; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {
   holdings: { symbol: string; side: string }[];
   count: number | null;

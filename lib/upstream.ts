@@ -4,7 +4,7 @@ import { binancePerformance, binancePositions, binanceVisibility } from "./binan
 import { cache } from "react";
 import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
-import type { ActivityReading, Feed, Performance, Reading, PositionChange } from "./model.ts";
+import type { ActivityReading, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
 import { liuyuanChanges, liuyuanPositions } from "./liuyuan-telegram.ts";
@@ -143,9 +143,9 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   return emptyOkx ?? { state: profile.okxCode ? "unavailable" : "unsupported", snapshot: null };
 }
 
-async function collectPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
+async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
   try {
-    if (profile.source === "telegram") return await liuyuanPositions(feed, cursor);
+    if (profile.source === "telegram") return await liuyuanPositions(feed, cursor, previous);
     const [reading, roi] = await Promise.all([readPositions(profile, feed, cursor), feed === "current" ? officialPerformance(profile) : undefined]);
     if (reading.snapshot && feed === "current") {
       reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
@@ -158,9 +158,10 @@ async function collectPositions(profile: Profile, feed: Feed, cursor?: string): 
 }
 
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
-  const load = () => collectPositions(profile, feed, cursor);
+  const load = (last?: Reading) => collectPositions(profile, feed, cursor, last?.snapshot);
   // Cache official current positions here so their original observation time survives cache hits.
-  return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load);
+  return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load,
+    { keepStatusWhileRefreshing: profile.source === "telegram" && feed === "current" });
 }
 
 async function collectActivity(channel: ActivitySource, offset: number): Promise<ActivityReading> {
@@ -219,7 +220,7 @@ async function cacheSavedXActivity(reading: ActivityReading) {
 }
 
 export function refreshXActivity() {
-  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, cacheSavedXActivity);
+  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, { onSaved: cacheSavedXActivity });
 }
 
 export function archiveActivity(channel: ActivitySource) {

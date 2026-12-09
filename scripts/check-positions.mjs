@@ -202,9 +202,9 @@ const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyu
 const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
-const tgPost = (id, lines) => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
+const tgPost = (id, lines, postedAt = '2025-01-01T02:01:00+00:00') => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
   '<b>【鎏渊（公域）币安实盘】</b><br/><br/>' + lines.join("<br/>") +
-  '</div><time datetime="2025-01-01T02:01:00+00:00"></time></div>';
+  '</div><time datetime="' + postedAt + '"></time></div>';
 const tgSnapshot = [
   'ETHUSDT · 空', '【持仓量】 1,200 ETH · 【持仓均价】 1,532.13 USDT',
   '【浮动收益】 +23,788.05 USDT（99.81%）', '【实际杠杆】 44x · 【强平价格】 暂无数据',
@@ -215,17 +215,20 @@ const telegramPage = '<a data-before="20"></a>' + tgPost(20, [
   '【平仓前持仓均价】 87.29 USDT', '【本次已实现盈亏】 +20,507.43 USDT', tgTime,
 ]) + tgPost(21, ['🟢 开仓 · ETHUSDT 永续 · 做空', '【开仓量】 1,100 ETH', tgTime]) +
   tgPost(22, ['📈 加仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,100 ETH → 【现仓位】 1,200 ETH', tgTime,
-    '【持仓快照】 2025/01/01 10:00:10（北京时间）', '当前持仓 · 1 个', ...tgSnapshot]) +
-  tgPost(23, ['📉 减仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,200 ETH', tgTime, '当前持仓 · 2 个', ...tgSnapshot]);
+    '【持仓快照】 2025/01/01 10:00:10（北京时间）', '当前持仓 · 1 个', ...tgSnapshot]);
+const incompletePost = tgPost(23, ['📉 减仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,200 ETH', tgTime, '当前持仓 · 2 个', ...tgSnapshot]);
 delete process.env.DATABASE_URL;
 try {
-  globalThis.fetch = async (requested) => {
+  let preview = telegramPage + incompletePost;
+  globalThis.fetch = async (requested, options) => {
     const url = new URL(requested);
     assert.equal(url.origin + url.pathname, liuyuanChannelUrl);
+    assert.equal(options.cache, "no-store");
+    if (preview === null) return new Response(null, { status: 503 });
     const before = url.searchParams.get("before");
     const page = before === "20" ? tgPost(19, [
       '📉 减仓 · BTCUSDT 永续 · 做空', '【原仓位】 35 BTC → 【现仓位】 25 BTC', tgTime,
-    ]) : telegramPage;
+    ]) : preview;
     return new Response(page, { headers: { "content-type": "text/html" } });
   };
   const current = await positionFeed(liuyuan, 'current');
@@ -249,11 +252,22 @@ try {
   const older = (await changeFeed(liuyuan, changes.nextCursor)).snapshot;
   assert.deepEqual(older.changes.map(row => [row.kind, row.before, row.after]), [['reduce', 35, 25]]);
   assert.equal(older.nextCursor, undefined);
+
+  preview = telegramPage + tgPost(24, ['频道公告']);
+  assert.deepEqual(await positionFeed(liuyuan, 'current'), { ...current, state: 'quiet' });
+  const postedAt = new Date().toISOString();
+  preview += tgPost(25, ['当前持仓 · 0 个'], postedAt);
+  const latest = await positionFeed(liuyuan, 'current');
+  assert.equal(latest.state, 'fresh');
+  assert.equal(latest.snapshot.updatedAt, postedAt);
+  assert.deepEqual(latest.snapshot.positions, []);
+  preview = null;
+  assert.deepEqual(await positionFeed(liuyuan, 'current'), { state: 'unavailable', snapshot: null });
 } finally {
   globalThis.fetch = originalFetch;
   if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
-console.log("Liuyuan Telegram holdings, signals, history and pagination checked.");
+console.log("Liuyuan Telegram holdings, sync states, signals, history and pagination checked.");
 
 assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao"]);
 for (const profile of siteProfiles) {

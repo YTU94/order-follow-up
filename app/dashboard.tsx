@@ -92,6 +92,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const [limit, setLimit] = useState(15);
   const history = view === "history";
   const isPosition = view === "overview" || history;
+  const telegramPositions = view === "overview" && selected.source === "telegram";
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
@@ -130,7 +131,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const label = nav.find((entry) => entry.key === view)?.label;
   const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
-    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "fresh" ? (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓") : "上次快照为空仓") : "没有符合条件的记录";
+    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
@@ -156,7 +157,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
     <main id="content" className="main" tabIndex={-1}>
       <header className="top-bar">
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label ?? "")}</strong></div>
-        <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
+        <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state, telegramPositions)} /></div>
           {!unsupported && <Refresh busy={busy || changes.busy} onClick={() => { void load(); if (showChanges) void changes.load(); }} />}</>}</div>
       </header>
 
@@ -220,7 +221,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               }}>{moreVisible ? t("加载更多") : t("加载更早记录")}</button></div>}
               {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
               {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
-              {showChanges && <PositionChanges key={selected.key} profile={selected} current={reading?.state === "fresh" ? snapshot : null}
+              {showChanges && <PositionChanges key={selected.key} profile={selected} current={reading?.state === "stale" ? null : snapshot}
                 page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
             </section>
 
@@ -228,7 +229,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <section className="panel companion-card">
                 <div className="companion-heading"><span className="icon-tile violet"><Database size={17} /></span><h2>{t("同步信息")}</h2></div>
                 <dl><div><dt>{t("数据渠道")}</dt><dd>{t(snapshot?.source ?? (unsupported ? "原页查看" : "等待数据"))}</dd></div>
-                  <div><dt>{t("最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
+                  <div><dt>{t(telegramPositions ? "仓位快照时间" : "最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
                   {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
                 </dl>
                 <OriginLink className="text-link" href={selected.url}>{t(selected.source === "telegram" ? "查看 Telegram 频道" : "查看平台账户")}</OriginLink>

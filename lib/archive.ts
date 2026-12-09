@@ -8,11 +8,11 @@ function stale<T extends Packet>(packet: T): T {
   return packet.snapshot ? { ...packet, state: "stale" } : packet;
 }
 
-async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
+async function readStored<T extends Packet>(key: string, keepStatusWhileRefreshing: boolean): Promise<T | typeof unavailable> {
   try {
     const [row] = await db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`;
     const packet = row?.packet as T | undefined;
-    if (packet) return row.valid ? packet : stale(packet);
+    if (packet) return row.valid || keepStatusWhileRefreshing ? packet : stale(packet);
   } catch {
     console.warn("Feed archive read unavailable", key);
   }
@@ -21,7 +21,8 @@ async function readStored<T extends Packet>(key: string): Promise<T | typeof una
 
 // Only fixed first-page feeds enter the archive. Arbitrary pagination cursors never become keys.
 export async function storedFeed<T extends Packet>(
-  key: string, seconds: number, load: (last?: T) => Promise<T>, onSaved?: (packet: T) => Promise<void>,
+  key: string, seconds: number, load: (last?: T) => Promise<T>,
+  { onSaved, keepStatusWhileRefreshing = false }: { onSaved?: (packet: T) => Promise<void>; keepStatusWhileRefreshing?: boolean } = {},
 ): Promise<T | typeof unavailable> {
   if (!process.env.DATABASE_URL) return load();
   const lease = crypto.randomUUID();
@@ -44,9 +45,9 @@ export async function storedFeed<T extends Packet>(
   }
   const last = (row?.packet ?? undefined) as T | undefined;
   if (!row?.owner) {
-    if (last) return row?.valid ? last : stale(last);
+    if (last) return row?.valid || keepStatusWhileRefreshing ? last : stale(last);
     await setTimeout(750);
-    return readStored<T>(key);
+    return readStored<T>(key, keepStatusWhileRefreshing);
   }
   const incoming = await load(last);
   const failed = incoming.state === "unavailable";
@@ -62,10 +63,10 @@ export async function storedFeed<T extends Packet>(
         INSERT INTO watch_daily (day, feed_key, packet)
         SELECT (now() AT TIME ZONE 'UTC')::date, feed_key, packet FROM saved WHERE ${Boolean(incoming.snapshot)}
         ON CONFLICT (day, feed_key) DO UPDATE SET packet = EXCLUDED.packet, collected_at = EXCLUDED.collected_at
-        WHERE watch_daily.packet->>'state' = 'stale' AND EXCLUDED.packet->>'state' = 'fresh'
+        WHERE watch_daily.packet->>'state' = 'stale' AND EXCLUDED.packet->>'state' IN ('fresh', 'quiet')
       )
       SELECT 1 FROM saved`;
-    if (!saved) return readStored<T>(key);
+    if (!saved) return readStored<T>(key, keepStatusWhileRefreshing);
     await onSaved?.(result);
   } catch { console.warn("Feed archive write unavailable", key); }
   return result;

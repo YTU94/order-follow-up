@@ -8,6 +8,7 @@ assert.deepEqual(archiveReport(day, [fresh, stale], 2), {
   day, feeds: 2, fresh: 1, stale: 1, unavailable: 0, archived: 2, ok: true,
 });
 assert.equal(archiveReport(day, [stale, stale], 2).ok, false);
+assert.equal(archiveReport(day, [{ ...fresh, state: "quiet" }, stale], 2).ok, true);
 assert.equal(archiveReport(day, [fresh, undefined], 2).ok, false);
 assert.equal(archiveReport(day, [fresh, fresh], 1).ok, false);
 

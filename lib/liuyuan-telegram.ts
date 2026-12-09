@@ -1,10 +1,12 @@
 import { cache } from "react";
 import { liuyuanChannel, liuyuanChannelUrl, liuyuanSource } from "./catalog.ts";
-import { decimal, isoTime, timeMs, type ChangesPage, type Feed, type Position, type PositionChange, type Reading, type State } from "./model.ts";
+import { decimal, isoTime, timeMs, type ChangesPage, type Feed, type Position, type PositionChange, type Reading, type Snapshot, type State } from "./model.ts";
 
 export const telegramCursor = /^tg:[1-9]\d{0,9}$/;
+export const telegramRecentMs = 4 * 60_000;
 const channelPost = new RegExp('data-post="' + liuyuanChannel + '/([1-9]\\d{0,9})"');
 const publicHeader = "【鎏渊(公域)币安实盘】";
+const tradeHeading = /^(?:\S+\s+)?(开仓|加仓|减仓|平仓)\s*·\s*([A-Z0-9_-]{1,32}(?:USDT|USDC)) 永续\s*·\s*(?:做|平)(多|空)[ \t]*$/m;
 const kinds = { 开仓: "open", 加仓: "add", 减仓: "reduce", 平仓: "close" } as const;
 type Report = { id: string; text: string; postedAt: string };
 
@@ -41,7 +43,7 @@ const readPage = cache(async (cursor?: string) => {
     headers: { Accept: "text/html" },
     redirect: "error",
     signal: AbortSignal.timeout(7000),
-    next: { revalidate: 55 },
+    cache: "no-store",
   });
   if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("Telegram preview unavailable");
   const html = await response.text();
@@ -87,11 +89,11 @@ function holdings(report: Report) {
   const timestamp = fields(report.text).get("持仓快照");
   const at = timestamp === undefined ? timeMs(report.postedAt) : beijingTime(timestamp);
   if (at === null || at > Date.now() + 60_000) return null;
-  return { updatedAt: isoTime(at), positions: [...positions.values()], source: liuyuanSource };
+  return { updatedAt: isoTime(at), positions: [...positions.values()], source: liuyuanSource, telegramPostId: report.id };
 }
 
 function trade(report: Report) {
-  const header = /^(?:\S+\s+)?(开仓|加仓|减仓|平仓)\s*·\s*([A-Z0-9_-]{1,32}(?:USDT|USDC)) 永续\s*·\s*(?:做|平)(多|空)[ \t]*$/m.exec(report.text);
+  const header = tradeHeading.exec(report.text);
   if (!header) return undefined;
   const end = report.text.search(/^当前持仓\s*·|^【持仓快照】/m);
   const info = end < 0 ? report.text : report.text.slice(0, end);
@@ -113,14 +115,25 @@ function trade(report: Report) {
   return { change, data };
 }
 
-export async function liuyuanPositions(feed: Feed, cursor?: string): Promise<Reading> {
+export async function liuyuanPositions(feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
   const { reports, nextCursor } = await readPage(cursor);
   if (feed === "current") {
-    for (const [index, report] of reports.entries()) {
+    let behind = false;
+    const previousPostId = Number(previous?.telegramPostId ?? 0);
+    for (const report of reports) {
       const snapshot = holdings(report);
-      if (!snapshot) continue;
-      const old = Date.now() - Date.parse(snapshot.updatedAt) > 4 * 60_000;
-      return { state: index !== 0 || old ? "stale" : "fresh", snapshot };
+      if (!snapshot) {
+        behind ||= /^(?:当前持仓\s*·|【持仓(?:快照|数量)】)/m.test(report.text) || tradeHeading.test(report.text);
+        continue;
+      }
+      if (previous && (snapshot.updatedAt < previous.updatedAt || Number(report.id) < previousPostId)) {
+        return { state: "stale", snapshot: previous };
+      }
+      if (behind) return { state: "stale", snapshot };
+      // Older archived snapshots only have the observation time.
+      const unchanged = (!previousPostId || report.id === previous?.telegramPostId) && snapshot.updatedAt === previous?.updatedAt;
+      const recent = Date.now() - Date.parse(report.postedAt) <= telegramRecentMs;
+      return { state: unchanged || !recent ? "quiet" : "fresh", snapshot };
     }
     throw new Error("Telegram preview has no complete holdings snapshot");
   }
