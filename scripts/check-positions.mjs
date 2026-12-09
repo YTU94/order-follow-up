@@ -167,3 +167,14 @@ assert.equal(partial.snapshot.nextCursor,'signals:2');
 assert.equal(partial.snapshot.positions.length,1);
 await assert.rejects(closedSignalsHistory(0, async () => { throw Error('offline'); }));
 console.log('Binance closed history, source fields, pagination and deduplication checks passed');
+
+const { applyFeedPage } = await import('../lib/feed-page.ts');
+const packet = (ids, nextCursor) => ({ state: 'fresh', snapshot: { ids, nextCursor } });
+const join = (old, page) => ({ ...page, ids: [...new Set([...page.ids, ...old.ids])] });
+const loaded = applyFeedPage(packet([3, 2], 'older'), packet([1], 'oldest'), 'older', join);
+const refreshed = applyFeedPage(loaded, packet([4, 3], 'older'), undefined, join);
+assert.equal(refreshed.snapshot.nextCursor, 'oldest');
+assert.deepEqual(refreshed.snapshot.ids, [4, 3, 1, 2]);
+assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join), packet([], undefined));
+assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
+console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');

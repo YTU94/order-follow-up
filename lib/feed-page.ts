@@ -1,0 +1,18 @@
+type Page = { nextCursor?: string };
+export type Packet<T> = { state: "fresh" | "stale" | "unavailable" | "unsupported"; snapshot: T | null; paged?: boolean };
+
+export function applyFeedPage<T extends Page>(
+  previous: Packet<T> | undefined, incoming: Packet<T>, cursor?: string,
+  merge?: (previous: T, page: T, refresh: boolean) => T,
+): Packet<T> {
+  const head = !cursor;
+  const refresh = head && previous?.paged === true && Boolean(incoming.snapshot?.nextCursor);
+  if (!merge || !previous?.snapshot || !incoming.snapshot || (head && !refresh)) return incoming;
+  const combined = merge(previous.snapshot, incoming.snapshot, refresh);
+  if (combined === incoming.snapshot) return incoming; // The source or pagination format changed.
+  return {
+    state: cursor && previous.state === "stale" ? "stale" : incoming.state,
+    snapshot: refresh ? { ...combined, nextCursor: previous.snapshot.nextCursor } : combined,
+    paged: true,
+  };
+}

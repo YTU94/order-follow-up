@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Packet<T> = { state: "fresh" | "stale" | "unavailable" | "unsupported"; snapshot: T | null };
+import { applyFeedPage, type Packet } from "./feed-page";
 
-export function useFeed<T>(url: string | null, interval: number, merge?: (previous: T, page: T) => T) {
+export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T) {
   const [cache, setCache] = useState<Record<string, Packet<T>>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  const pagedUrl = useRef<string | null>(null);
   const load = useCallback(async (cursor?: string) => {
     if (!url || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(url);
-    setPageError(null);
+    if (cursor) setPageError(null);
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const path = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
@@ -22,21 +21,13 @@ export function useFeed<T>(url: string | null, interval: number, merge?: (previo
       const result: Packet<T> = await response.json();
       if ((!result.snapshot && result.state !== "unsupported") || (cursor && !result.snapshot)) throw new Error("Invalid feed response");
       if (request.current !== controller) return;
-      pagedUrl.current = cursor ? url : null;
-      setCache(previous => {
-        const existing = previous[url]?.snapshot;
-        if (cursor && merge && existing && result.snapshot) {
-          const state = previous[url].state === "stale" ? "stale" : result.state;
-          return { ...previous, [url]: { state, snapshot: merge(existing, result.snapshot) } };
-        }
-        return { ...previous, [url]: result };
-      });
+      setCache(previous => ({ ...previous, [url]: applyFeedPage(previous[url], result, cursor, merge) }));
     } catch {
       if (request.current === controller) {
         if (cursor) setPageError(url);
         else setCache(previous => {
           const last = previous[url]?.snapshot ?? null;
-          return { ...previous, [url]: { state: last ? "stale" : "unavailable", snapshot: last } };
+          return { ...previous, [url]: { ...previous[url], state: last ? "stale" : "unavailable", snapshot: last } };
         });
       }
     } finally {
@@ -50,8 +41,8 @@ export function useFeed<T>(url: string | null, interval: number, merge?: (previo
 
   useEffect(() => {
     if (!url) return;
-    function visibleRead() { if (!document.hidden && pagedUrl.current !== url) void load(); }
-    void load();
+    function visibleRead() { if (!document.hidden) void load(); }
+    visibleRead();
     const timer = interval ? window.setInterval(visibleRead, interval) : undefined;
     if (interval) document.addEventListener("visibilitychange", visibleRead);
     return () => {

@@ -133,3 +133,6 @@
 .viewer-frame footer a { margin-left: auto; font-size: .85rem; }
 .viewer-image { display: block; width: 100%; height: auto; max-height: min(70dvh, 760px); object-fit: contain; }
 .viewer-missing { display: block; padding: 24px; }
+
+.translation-action { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--blue); font: inherit; font-size: .76rem; cursor: pointer; }
+.translation-action:hover { text-decoration: underline; }

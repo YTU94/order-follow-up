@@ -259,3 +259,16 @@ tbody tr:hover { background: #fafbff; }
   .position-changes { padding: 14px 12px; }
   .position-changes li { gap: 5px; }
 }
+
+.top-bar { flex-wrap: wrap; }
+.top-bar > .top-actions { margin-inline-start: auto; flex-wrap: wrap; }
+.language-switch button { padding-inline: 10px; }
+@media (max-width: 635px) {
+  .top-bar .breadcrumb > span { display: none; }
+  .top-bar { gap: 6px; }
+  .top-bar .top-actions { gap: 5px; }
+  .language-switch button { min-height: 34px; padding-inline: 6px; }
+  html[lang=en] .navigation a { gap: 3px; }
+  html[lang=en] .activity-titlebar { flex-wrap: wrap; }
+  html[lang=en] .profile strong { white-space: normal; }
+}

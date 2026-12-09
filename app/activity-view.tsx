@@ -1,3 +1,5 @@
+import { PostText, usePostTranslator } from "./post-translation";
+import { useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUpRight, Bird, CalendarDays, ChevronRight, MessagesSquare, Radio, RadioTower, UsersRound } from "lucide-react";
 import { channels, type Channel } from "../lib/catalog";
@@ -9,13 +11,15 @@ import "./activity.css";
 
 const eagle = channels.filter(channel => channel.kind !== "signal");
 const traders = channels.filter(channel => channel.kind === "signal");
-const dayFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" });
+const dayOptions: Intl.DateTimeFormatOptions = { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" };
+const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+const dayFormats = { en: new Intl.DateTimeFormat("en-US", dayOptions), "zh-CN": new Intl.DateTimeFormat("zh-CN", dayOptions) };
 const timeFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-function mergeActivity(previous: ActivitySnapshot, page: ActivitySnapshot): ActivitySnapshot {
+function mergeActivity(previous: ActivitySnapshot, page: ActivitySnapshot, refresh: boolean): ActivitySnapshot {
   const items = new Map(previous.items.map(item => [item.id, item]));
   for (const item of page.items) items.set(item.id, item);
-  return { ...page, updatedAt: previous.updatedAt, items: [...items.values()] };
+  return { ...page, updatedAt: refresh ? page.updatedAt : previous.updatedAt, items: [...items.values()] };
 }
 
 function ChannelIcon({ channel }: { channel: Channel }) {
@@ -25,34 +29,38 @@ function ChannelIcon({ channel }: { channel: Channel }) {
 }
 
 function Clock({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()} title={timeText(at)}>{timeFormat.format(at)}</time>;
+  const { language } = useLanguage();
+  return <time dateTime={new Date(at).toISOString()} title={timeText(at, language)}>{timeFormat.format(at)}</time>;
 }
 
-function FeedEntry({ item, channel, continued }: { item: Activity; channel: Channel; continued: boolean }) {
+function FeedEntry({ item, channel, continued, translator }: { item: Activity; channel: Channel; continued: boolean; translator: ReturnType<typeof usePostTranslator>["translator"] }) {
+  const { t, language } = useLanguage();
   if (channel.kind === "chat") return <li className={continued ? "chat-entry continued" : "chat-entry"}>
     {!continued && <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={17} /> : <Bird size={18} />}</span>}
     <div className="chat-message">
-      {!continued && <span className="chat-author">{item.author}</span>}
-      <div className="bubble">{item.preview && <p>{item.preview}</p>}<ActivityImages item={item} /><Clock at={item.postedAt} /></div>
-      {!!item.context?.length && <details className="chat-context"><summary>查看发言上下文</summary>
-        <ul>{item.context.map((line, index) => <li key={index}><strong>{line.author}</strong> {line.text}</li>)}</ul>
+      {!continued && <span className="chat-author">{t(item.author)}</span>}
+      <div className="bubble">{item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}<ActivityImages item={item} /><Clock at={item.postedAt} /></div>
+      {!!item.context?.length && <details className="chat-context"><summary>{t("查看发言上下文")}</summary>
+        <ul>{item.context.map((line, index) => <li key={index}><strong>{t(line.author)}</strong> <PostText text={line.text} language={language} translator={translator} /></li>)}</ul>
       </details>}
     </div>
   </li>;
 
   const post = channel.kind === "post";
   return <li className={post ? "social-entry" : "signal-entry"}>
-    <span className={post ? "post-avatar" : "signal-mark"} aria-hidden="true">{post ? "鹰" : <RadioTower size={17} />}</span>
+    <span className={post ? "post-avatar" : "signal-mark"} aria-hidden="true">{post ? t("鹰") : <RadioTower size={17} />}</span>
     <div className="entry-copy">
-      <div className="entry-byline"><strong>{post ? "熬鹰" : item.author}</strong>{post && <span>{item.author}</span>}<Clock at={item.postedAt} /></div>
-      {item.preview && <p>{item.preview}</p>}
+      <div className="entry-byline"><strong>{post ? t("熬鹰") : t(item.author)}</strong>{post && <span>{t(item.author)}</span>}<Clock at={item.postedAt} /></div>
+      {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
       <ActivityImages item={item} />
-      <OriginLink className="entry-link" href={item.url}>{post ? "在 X 查看原帖" : "查看原栏目"} <ArrowUpRight size={14} /></OriginLink>
+      <OriginLink className="entry-link" href={item.url}>{post ? t("在 X 查看原帖") : t("查看原栏目")} <ArrowUpRight size={14} /></OriginLink>
     </div>
   </li>;
 }
 
 export function ActivityView({ channel }: { channel: Channel }) {
+  const { t, language } = useLanguage();
+  const translation = usePostTranslator(language);
   const signal = channel.kind === "signal";
   const [last, setLast] = useState({ eagle: eagle[0].key as Channel["key"], trader: traders[0].key as Channel["key"] });
   useEffect(() => {
@@ -64,12 +72,13 @@ export function ActivityView({ channel }: { channel: Channel }) {
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {
-    const date = dayFormat.format(item.postedAt);
+    const date = dayKey.format(item.postedAt);
     const group = days.get(date);
     if (group) group.push(item);
     else days.set(date, [item]);
   }
   const dates = [...days.keys()];
+  const dayLabel = (date: string) => dayFormats[language].format(days.get(date)![0].postedAt);
   const groupName = signal ? "交易员信号" : "熬鹰";
   function jump(date: string) {
     const heading = document.getElementById(`feed-date-${date}`);
@@ -79,53 +88,54 @@ export function ActivityView({ channel }: { channel: Channel }) {
 
   return <section className="activity-view" aria-labelledby="activity-title">
     <header className="activity-titlebar">
-      <h1 id="activity-title">公开动态</h1>
+      <h1 id="activity-title">{t("公开动态")}</h1>
       <div className="top-actions"><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={busy} onClick={() => void load()} /></div>
     </header>
 
-    <nav className="source-switch" aria-label="动态分类">
+    <nav className="source-switch" aria-label={t("动态分类")}>
       <a href={`#activity/${last.eagle}`} aria-current={!signal ? "true" : undefined}>
-        <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>熬鹰</strong><small>{eagle.length} 个频道</small></span><ChevronRight size={16} />
+        <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("熬鹰")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
       </a>
       <a href={`#activity/${last.trader}`} aria-current={signal ? "true" : undefined}>
-        <span className="switch-icon trader-icon"><RadioTower size={23} /></span><span><strong>交易员信号</strong><small>{traders.length} 位交易员</small></span><ChevronRight size={16} />
+        <span className="switch-icon trader-icon"><RadioTower size={23} /></span><span><strong>{t("交易员信号")}</strong><small>{traders.length} {t("位交易员")}</small></span><ChevronRight size={16} />
       </a>
     </nav>
 
-    <nav className="channel-strip" aria-label={signal ? "交易员列表" : "熬鹰频道"}>
+    <nav className="channel-strip" aria-label={signal ? t("交易员列表") : t("熬鹰频道")}>
       {(signal ? traders : eagle).map(item => <a href={`#activity/${item.key}`} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
-        {!signal && <ChannelIcon channel={item} />}{item.name}
+        {!signal && <ChannelIcon channel={item} />}{t(item.name)}
       </a>)}
     </nav>
 
     <div className="activity-layout">
       <section className={`feed-pane feed-${channel.kind} channel-${channel.key}`} aria-labelledby="feed-title">
         <header className="feed-heading"><span className="channel-emblem"><ChannelIcon channel={channel} /></span>
-          <div><h2 id="feed-title">{channel.name}</h2><span>{channel.kind === "post" ? "@thankUcrypto" : signal ? "交易员信号帖" : "熬鹰公开消息"}</span></div>
-          <span className="ordering"><ArrowDown size={13} />最新在前</span>
+          <div><h2 id="feed-title">{t(channel.name)}</h2><span>{channel.kind === "post" ? "@thankUcrypto" : signal ? t("交易员信号帖") : t("熬鹰公开消息")}</span></div>
+          <span className="ordering"><ArrowDown size={13} />{t("最新在前")}</span>
         </header>
+        {translation.downloadable && <button className="button" type="button" onClick={translation.enable}>{language === "en" ? "Enable on-device post translation" : "启用设备端动态翻译"}</button>}
         {dates.length > 0 ? <>
-          <label className="mobile-days"><CalendarDays size={15} />跳转日期
-            <select aria-label="跳转日期" value="" onChange={event => jump(event.target.value)}><option value="" disabled>选择日期</option>{dates.map(date => <option key={date}>{date}</option>)}</select>
+          <label className="mobile-days"><CalendarDays size={15} />{t("跳转日期")}
+            <select aria-label={t("跳转日期")} value="" onChange={event => jump(event.target.value)}><option value="" disabled>{t("选择日期")}</option>{dates.map(date => <option key={date} value={date}>{dayLabel(date)}</option>)}</select>
           </label>
           {Array.from(days, ([date, items]) => <section className="feed-day" key={date} aria-labelledby={`feed-date-${date}`}>
-            <h3 tabIndex={-1} id={`feed-date-${date}`}><span>{date}</span></h3>
-            <ul>{items.map((item, index) => <FeedEntry key={item.id} item={item} channel={channel} continued={index > 0 && items[index - 1].author === item.author && items[index - 1].postedAt - item.postedAt <= 5 * 60_000} />)}</ul>
+            <h3 tabIndex={-1} id={`feed-date-${date}`}><span>{dayLabel(date)}</span></h3>
+            <ul>{items.map((item, index) => <FeedEntry key={item.id} translator={translation.translator} item={item} channel={channel} continued={index > 0 && items[index - 1].author === item.author && items[index - 1].postedAt - item.postedAt <= 5 * 60_000} />)}</ul>
           </section>)}
         </> : <div className="empty" role="status"><span className="empty-icon"><ChannelIcon channel={channel} /></span>
-          <h3>{snapshot ? "暂无公开动态" : reading ? "暂时无法读取频道" : "正在读取频道"}</h3>
-          {reading && <OriginLink className="text-link" href={channel.source}>打开来源</OriginLink>}</div>}
-        {snapshot?.nextCursor && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => void load(snapshot.nextCursor)}><ArrowDown size={15} />加载更早动态</button></div>}
-        {pagingError && <div className="stale-note" role="status">更早动态暂不可用，可以重试。</div>}
+          <h3>{snapshot ? t("暂无公开动态") : reading ? t("暂时无法读取频道") : t("正在读取频道")}</h3>
+          {reading && <OriginLink className="text-link" href={channel.source}>{t("打开来源")}</OriginLink>}</div>}
+        {snapshot?.nextCursor && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => void load(snapshot.nextCursor)}><ArrowDown size={15} />{t("加载更早动态")}</button></div>}
+        {pagingError && <div className="stale-note" role="status">{t("更早动态暂不可用，可以重试。")}</div>}
       </section>
 
-      <aside className="feed-rail" aria-label="频道信息">
-        <section className="source-note"><h2><Radio size={17} />频道来源</h2>
-          <dl><div><dt>所属分类</dt><dd>{groupName}</dd></div><div><dt>来源同步</dt><dd>{snapshot ? timeText(snapshot.updatedAt) : "—"}</dd></div></dl>
-          <OriginLink href={channel.source}>{channel.kind === "post" ? "打开 X 主页" : "打开原栏目"}<ArrowUpRight size={15} /></OriginLink>
+      <aside className="feed-rail" aria-label={t("频道信息")}>
+        <section className="source-note"><h2><Radio size={17} />{t("频道来源")}</h2>
+          <dl><div><dt>{t("所属分类")}</dt><dd>{t(groupName)}</dd></div><div><dt>{t("刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div><div><dt>{t("来源同步")}</dt><dd>{snapshot ? timeText(snapshot.updatedAt, language) : "—"}</dd></div></dl>
+          <OriginLink href={channel.source}>{channel.kind === "post" ? t("打开 X 主页") : t("打开原栏目")}<ArrowUpRight size={15} /></OriginLink>
         </section>
-        {dates.length > 0 && <nav className="date-index" aria-label="按日期跳转"><h2><CalendarDays size={16} />日期索引</h2>
-          <ul>{Array.from(days, ([date, items]) => <li key={date}><button type="button" onClick={() => jump(date)}>{date}<small>{items.length} 条</small></button></li>)}</ul>
+        {dates.length > 0 && <nav className="date-index" aria-label={t("按日期跳转")}><h2><CalendarDays size={16} />{t("日期索引")}</h2>
+          <ul>{Array.from(days, ([date, items]) => <li key={date}><button type="button" onClick={() => jump(date)}>{dayLabel(date)}<small>{items.length} {language === "en" && items.length === 1 ? "post" : t("条")}</small></button></li>)}</ul>
         </nav>}
       </aside>
     </div>

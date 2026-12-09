@@ -1,13 +1,15 @@
+import { type Language, useLanguage } from "./language";
 import { RefreshCw } from "lucide-react";
 
-const clock = new Intl.DateTimeFormat("zh-CN", {
+const options: Intl.DateTimeFormatOptions = {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-});
+};
+const clocks = { en: new Intl.DateTimeFormat("en-US", options), "zh-CN": new Intl.DateTimeFormat("zh-CN", options) };
 
-export function timeText(value: number | string | null) {
+export function timeText(value: number | string | null, language: Language) {
   if (value === null) return "—";
   const time = new Date(value);
-  return Number.isFinite(time.getTime()) ? clock.format(time) : "—";
+  return Number.isFinite(time.getTime()) ? clocks[language].format(time) : "—";
 }
 
 export function statusOf(state?: string) {
@@ -19,12 +21,14 @@ export function statusOf(state?: string) {
 }
 
 export function Status({ tone, text }: { tone: string; text: string }) {
-  return <span className={`status ${tone}`}><span className="status-dot" />{text}</span>;
+  const { t } = useLanguage();
+  return <span className={`status ${tone}`}><span className="status-dot" />{t(text)}</span>;
 }
 
 export function Refresh({ busy, onClick }: { busy: boolean; onClick: () => void }) {
-  return <button type="button" className="button refresh" onClick={onClick} disabled={busy} aria-label="手动刷新">
-    <RefreshCw size={16} className={busy ? "spin" : undefined} />刷新
+  const { t } = useLanguage();
+  return <button type="button" className="button refresh" onClick={onClick} disabled={busy} aria-label={t("手动刷新")}>
+    <RefreshCw size={16} className={busy ? "spin" : undefined} />{t("刷新")}
   </button>;
 }
 
