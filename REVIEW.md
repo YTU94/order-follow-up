@@ -51,4 +51,26 @@ Telegram 请求超时、发送结果无法写回，或进程在实际发送前�
 - **P2 发布**　2026-12-09，`npm run build` 和隔离 PostgreSQL 回归通过。生产域名切换到 `e6143710af5175fc02ba7a269662005336720713`，Vercel 部署为 `READY`。北京时间 22:26，GitHub Production health 验收通过，X 和 Telegram 各完成连续两轮。验收结果为 X `fresh`、Telegram `active`。[P2 生产部署](https://vercel.com/ytu94s-projects/aoying-position-watch/HteiPEP4U1By2yDPryHZYHCvUPCk) · [生产验收记录](https://github.com/YTU94/order-follow-up/actions/runs/48322962283/job/148370240532)
 - **验证范围**　推送验收检查实际生产轮询。日归档的生产检查按日程执行。本复盘中的故障注入使用隔离 PostgreSQL、模拟上游响应和模拟 Telegram 发送器。[生产检查配置](.github/workflows/production-health.yml#L25-L61)
 
-初次审查的依赖扫描另记录了 6 个受影响的依赖条目，其中包含 Next.js 16.3.4 的严重公告。生产配置下各公告的适用性待核对。[Next.js 公告](https://github.com/advisories/GHSA-vcvr-r3jv-pc5j)
+## 依赖告警核对
+
+2026-12-09 核对的生产基线为 `55c110619d6d9283db8ad7ea4ff59600db1ee98e`，Vercel 构建日志确认使用 Next.js 16.3.4。`npm audit --omit=dev` 在该版本下报告 6 个受影响的依赖条目，其中 Next.js 对应 3 份严重级别的公告。[生产基线部署](https://vercel.com/ytu94s-projects/aoying-position-watch/GJY1LQSGT6UoXbfiFUFkmzCj1A7Q)
+
+### Next.js 严重公告
+
+| 公告 | 当前生产配置核对 |
+| --- | --- |
+| `GHSA-vcvr-r3jv-pc5j` | 版本命中。Node.js 的 `ImageResponse` 使用固定模板和本地字体，专题图从预设目录选取文案。请求参数用于查找专题，渲染内容来自匹配到的目录项。未发现公告要求的外部输入进入 SVG 渲染路径。[分享图实现](lib/share-image.tsx#L10-L28) · [专题查找](lib/topic-route.ts#L8-L12) · [上游公告](https://github.com/vercel/next.js/security/advisories/GHSA-vcvr-r3jv-pc5j) |
+| `GHSA-2464-fhr4-w9xw` | Next.js 版本命中。锁文件中的 `sharp` 版本为 0.35.6，满足公告给出的 0.35.5 及以上缓解条件。应用的图片配置沿用默认值，远程优化白名单为空。[上游公告](https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw) |
+| `GHSA-673q-mjm6-r5xr` | 版本命中。构建配置中的 `cacheComponents` 为 `false`，应用代码没有该公告描述的返回多个类型化数组的 `use cache` 函数。上游仍建议受影响版本升级。[上游公告](https://github.com/vercel/next.js/security/advisories/GHSA-673q-mjm6-r5xr) |
+
+升级 Next.js 到 16.4.5。这是本次扫描所有 Next.js 告警范围之外的最低稳定版，也覆盖了与本项目根级可选 catch-all 和静态生成路由结构相关的缓存公告。复扫中的 Next.js 告警清零。[缓存公告](https://github.com/vercel/next.js/security/advisories/GHSA-mcj8-r9mp-w47p) · [16.4.5 发布记录](https://github.com/vercel/next.js/releases/tag/v16.4.5)
+
+生产构建配置的远程图片优化白名单为空，Server Actions 清单也为空。这两项是对应高危公告的适用条件。[图片优化公告](https://github.com/vercel/next.js/security/advisories/GHSA-cjq9-62q9-8jv4) · [Server Actions 公告](https://github.com/vercel/next.js/security/advisories/GHSA-p3m5-59mp-jv5r)
+
+### 其余依赖告警
+
+复扫保留 5 个队列 SDK 相关的依赖条目。`minimatch` 用于本地开发时匹配项目配置里的路由模式。`zod` 的告警来自 `@vercel/queue` 的 OIDC 和 CLI 配置依赖链。生产请求路径核查未发现把外部输入传入这些匹配或 CLI 配置处理的入口，现有 Queue SDK 版本继续使用。[Minimatch 路由匹配公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249) · [Minimatch 转义公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-c859-jr93-m5j4) · [Zod 公告](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+
+### 升级回归
+
+`npm run build` 通过。使用模拟上游运行本地生产构建，首页和专题分享图均通过 PNG 格式及 1200 × 630 尺寸检查，18 条仓位、历史和动态接口检查通过。新增的未知标的 Open Graph 图与未知交易员 Twitter 图请求均返回 HTTP 404。[站点回归](scripts/verify-live.mjs#L8-L23) · [分享图路由回归](scripts/verify-live.mjs#L54-L71)

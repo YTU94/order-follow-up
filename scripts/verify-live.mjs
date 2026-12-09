@@ -60,8 +60,14 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   assert.match(html, /<h1>[^<]+<\/h1>/);
   assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }
-assert.equal((await get("/watch/not-tracked")).status, 404);
-assert.equal((await get("/cards/watch/not-tracked")).status, 404);
+for (const path of [
+  "/watch/not-tracked",
+  "/cards/watch/not-tracked",
+  "/watch/not-tracked/opengraph-image",
+  "/trader/not-tracked/twitter-image",
+]) {
+  assert.equal((await get(path)).status, 404, path);
+}
 const checks = [
   ...profiles.map(p => ['positions',p.key,`/api/positions?account=${p.key}&feed=current`]),
   ...profiles.filter(p => p.archiveKey || p.key === 'aoying-binance').map(p => ['history',p.key,`/api/positions?account=${p.key}&feed=history`]),
