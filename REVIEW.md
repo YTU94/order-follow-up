@@ -1,61 +1,54 @@
-# 服务端数据获取与监听复盘
+# 服务端数据获取与监听修复复盘
 
-审查基线为 `a40b24a`，日期为 2026-12-09。范围包括公开数据接入、首屏缓存、每日归档、X 轮询和 Telegram 持仓订阅。按当前目录中的 6 个账户、7 个动态频道、约两分钟一次的轮询，以及页面请求与后台任务并发评估。
+原审查基线为 [`a40b24a`](https://github.com/YTU94/order-follow-up/commit/a40b24accfcce03dea63ddf22aaa9a5f58ac51de)，日期为 2026-12-09。审查覆盖 6 个账户、7 个动态频道的公开数据接入、首屏缓存、每日归档、X 轮询和 Telegram 持仓订阅。两项 P1 和五项 P2 均已修复。
 
-**结论**　优先修复两处持仓监听问题。官方缓存会把旧仓位标成新采样，Telegram 轮询也可能在数据库故障恢复后继续停摆。当天归档、X 首屏和通知重试还有各自的数据一致性问题。
+## P1 修复
 
-## 数据获取
+### 1. 官方旧仓位误标为新采样（已修复）
 
-- 仓位优先读取 OKX 或币安公开接口，再按账户使用 qwer22 已公开的监测快照。平仓历史来自 OKX、公开平仓信号或监测记录。收益率和仓位分别取数。服务端页面、专题与 API 共用同一套读取逻辑。[聚合入口](lib/upstream.ts#L43-L151) · [专题读取](lib/topic-data.ts#L6-L17)
-- 首屏由 Neon 的 `watch_feed` 保存，持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。失联时可回退旧快照并标记延迟。翻页直走相应来源。每日 Cron 配置为北京时间 09:31，刷新固定数据流并清理超过 90 天窗口的 UTC 日归档。[缓存与归档](lib/archive.ts#L8-L54) · [归档任务](app/api/cron/collect/route.ts#L37-L54) · [Cron 配置](vercel.json#L2-L7)
+- **修复与提交**　刷新 OKX 和币安的当前仓位时直取上游，绕过 Next.js 响应缓存。Neon 缓存规范化快照，回退旧仓位时保留原采样时间并标记延迟。Telegram 按有效采样间隔判断是否重建基线。[提交 `ada3816`](https://github.com/YTU94/order-follow-up/commit/ada3816516e7566a7c870fa85918ce078425c1b8) · [OKX 采集与时间戳](lib/upstream.ts#L53-L60) · [币安持仓读取](lib/upstream.ts#L127-L133)
+- **回归通过**　用实际 Next.js fetch 缓存实现和隔离数据库验证上游中断 31 分钟。期间两家交易所的旧仓位保留原采样时间。恢复首拍写入新基线，通知队列为空。[仓位故障回归](scripts/check-polling.mjs#L26-L65) · [基线规则](lib/telegram/events.ts#L36-L49)
 
-## 监听逻辑
+### 2. Telegram 轮询在故障后断链（已修复）
 
-- X 队列每拍先安排下一拍，再读取公开索引。结果写入 Vercel Runtime Cache，TTL 为 180 秒。动态首屏优先读该缓存，未命中时走 Neon 和上游读取链路。[队列时隙](lib/telegram/schedule.ts#L6-L17) · [X 服务端入口](app/api/cron/collect/route.ts#L19-L30) · [X 缓存](lib/upstream.ts#L172-L199)
-- Telegram Webhook 处理订阅和退订。轮询队列经生产域名进入采集接口，有活跃订阅时按交易员取数，有标的订阅时扫描全部账户。首次观察、来源切换、超过 30 分钟的间隔只更新基线。后续把基线更新和待投递记录写在同一个 SQL 语句里，按订阅阈值、冷却及租约发送。两次采样之间持仓数量回到原值时，快照差为零。[Webhook](app/api/telegram/webhook/route.ts#L5-L23) · [队列回调](app/api/telegram/poll/route.ts#L8-L20) · [持仓采样](lib/telegram/poller.ts#L9-L38) · [差分规则](lib/telegram/events.ts#L23-L49) · [入队规则](db/002-telegram.sql#L48-L60)
+- **修复与提交**　查到活跃订阅或订阅状态暂时未知时，先预约下一拍，再处理采集和投递。确认无订阅时结束轮询。[提交 `ada3816`](https://github.com/YTU94/order-follow-up/commit/ada3816516e7566a7c870fa85918ce078425c1b8) · [续拍逻辑](lib/telegram/poller.ts#L29-L44)
+- **回归通过**　模拟 Neon 查询失败持续 62 分钟，超过单条队列消息的 3,600 秒保留期。续拍持续入队，数据库恢复后自动采集，订阅清空后停止续拍。[续拍回归](scripts/check-polling.mjs#L67-L131)
 
-## 优先修复
+## P2 修复
 
-### 1. [P1] 官方旧仓位会被当成新采样推进基线
+### 3. 旧快照占用日归档且失采状态不明（已修复）
 
-- **触发与影响**　OKX 和币安持仓请求启用 Next.js 数据缓存，解析后用当前服务端时间填写 `updatedAt`。缓存过期后的动态请求可以先拿到旧响应。后台更新失败时旧响应会继续保留。监听因此可能把超过 30 分钟的失采期算成连续采样，恢复时发出跨越失采区间的仓位通知。页面也会显示偏新的更新时间。[获取与时间戳](lib/upstream.ts#L30-L49) · [币安持仓读取](lib/upstream.ts#L117-L123) · [监听时间判断](lib/telegram/poller.ts#L9-L19) · [Next.js 16.3.4 缓存实现](https://github.com/vercel/next.js/blob/v16.3.4/packages/next/src/server/lib/patch-fetch.ts)
-- **修复与验收**　为监听保留真实观察时间。官方响应缺少可靠观察时间时，监听直取并只在成功取数后打时间戳。用缓存旧仓、上游中断 31 分钟、恢复后仓位有变化的用例验收，恢复首拍应只建立基线。
+- **修复与提交**　`watch_daily` 按 UTC 日暂存延迟样本，当天首份 `fresh` 快照可替换 `stale`。首份新鲜样本保留到归档过期。每日采集记录新鲜、延迟、不可用及已入档条数。[归档修复 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [归档健康统计 `49430e2`](https://github.com/YTU94/order-follow-up/commit/49430e281c31c935d8d4310e488a08518d64850b) · [写入条件](lib/archive.ts#L55-L67)
+- **回归通过**　隔离数据库验证先延迟、后新鲜、再取到更新快照的顺序，当天归档保留首份新鲜快照。采集接口的 20 条数据流全回退到延迟快照时，实测返回 HTTP 503，并报告 20 条延迟及 0 条不可用。[归档回归](scripts/check-archive.mjs#L18-L43) · [全源退化检查](scripts/check-production.mjs#L4-L12)
 
-### 2. [P1] Telegram 自续拍可能在故障恢复后保持停摆
+### 4. X 首屏回退到旧帖子（已修复）
 
-- **触发与影响**　只有 `pollSubscribers` 整体返回 `active: true` 才发布下一拍，该调用包含订阅查询、采集和投递。数据库持续故障时，消费者只重试当前消息。若最后一条 Telegram 消息超过 3,600 秒保留期，恢复后要等每日 Cron 或用户操作重新唤醒，期间会漏掉持仓变化。故障注入时只观察到 X 轮询续拍。[续拍顺序](app/api/cron/collect/route.ts#L15-L34) · [订阅轮询](lib/telegram/poller.ts#L28-L37) · [保留期](lib/telegram/schedule.ts#L6-L16) · [队列消息生命周期](https://vercel.com/docs/queues/concepts#message-lifecycle)
-- **修复与验收**　确认有订阅或暂时读不到订阅状态时，先安排下一拍，再处理取数与投递。明确无订阅时结束。模拟数据库故障超过消息保留期，确认恢复后自动采集。
+- **修复与提交**　X 首屏用 `updatedAt` 比较版本，先保存到 Neon 的 `watch_feed`，再写入 180 秒的 Vercel Runtime Cache。缓存未命中时读取持久化快照。更新时间更早或标记为延迟的响应会保留已有快照并显示延迟。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [快照选择与缓存](lib/upstream.ts#L191-L235)
+- **回归通过**　模拟更新时间更早的延迟响应和正常响应，以及时间相同但内容较旧的响应，首屏均保留最新帖子。清空 Runtime Cache 并让上游返回 HTTP 503 后，Neon 仍能提供该快照。[X 首屏回归](scripts/check-archive.mjs#L67-L124)
 
-## 后续修复
+### 5. Telegram 发送成功后写库失败导致重发（已修复）
 
-### 3. [P2] 当天首次延迟快照会锁住日归档，任务状态也会掩盖失采
+- **修复与提交**　发送前持久化投递尝试，将该条记录的 `due_at` 设为 `infinity`。确认成功后结案。收到明确且可重试的拒绝时重新设定到期时间，按退避补投。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [投递实现](lib/telegram/notifier.ts#L40-L75)
+- **回归通过**　模拟发送成功、结果事务失败和 90 秒租约过期，同一事件仍只发送一次。另验证请求超时会保留结果不明的记录，Telegram 明确返回 429 时可在退避后补投。[投递回归](scripts/check-telegram.mjs#L64-L96)
 
-- **触发与影响**　`watch_daily` 只判断来源是否带快照，延迟或部分结果也能占用当天唯一记录。之后的新鲜快照更新 `watch_feed`，日归档仍保留旧样本。Cron 只统计 `unavailable`，20 条数据流全回退到旧快照时实测仍返回 HTTP 200 和 `unavailable: 0`。[入档条件](lib/archive.ts#L34-L48) · [日归档主键](db/001-feeds.sql#L9-L15) · [Cron 响应](app/api/cron/collect/route.ts#L46-L53)
-- **修复与验收**　允许当天第一份 `fresh` 替换先前的 `stale`，保留第一份新鲜样本。让 Cron 分别计数新鲜、延迟、不可用，并记录归档写入结果。回归覆盖先旧后新与全源退化。
+### 6. 无法解析的币安信号遮住快照差分（已修复）
 
-### 4. [P2] X 首屏可能从新帖子倒退到旧帖子
+- **修复与提交**　找到至少一条有效交易信号才采用信号首屏。预算内缺少有效信号时，按相邻完整快照显示净变动，并用 `incomplete` 标记来源记录缺口。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [异动首屏选择](lib/upstream.ts#L242-L273)
+- **回归通过**　一条格式变化的信号和两份可比较的持仓报告同时存在时，异动接口返回快照差分，其中有一条加仓记录，`incomplete` 为 `true`。[异动回归](scripts/check-positions.mjs#L142-L158)
 
-- **触发与影响**　轮询返回任何带快照的结果就覆盖 Runtime Cache，包括观察时间更早的 `stale`。轮询成功也只更新 Runtime Cache，缓存丢失且上游失联时，页面只能回退到 Neon 中较早的版本。两种路径都复现了已展示的新帖从首屏消失。[X 写缓存与读取回退](lib/upstream.ts#L172-L199)
-- **修复与验收**　用 `updatedAt` 保护最新成功版本，将同一份规范化首屏写入现有 `watch_feed`，Runtime Cache 作为快速读取层。用延迟旧响应和清空缓存后上游返回 503 两个用例验收，最近成功的帖子都应保留。
+### 7. 冷首屏绕过采集租约重复请求上游（已修复）
 
-### 5. [P2] Telegram 已收消息后写库失败会重发
+- **修复与提交**　并发冷读遇到其他请求持有的采集租约时，等待 750 毫秒后回读一次。快照仍未就绪时返回 `unavailable`。每日归档先读 OKX 历史，再采集依赖该历史的异动。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [冷读逻辑](lib/archive.ts#L30-L50) · [归档依赖顺序](app/api/cron/collect/route.ts#L49-L62)
+- **回归通过**　并发冷读只让租约持有者调用上游。隔离数据库的每日采集验收也确认，OKX 历史和异动从空缓存开始共用一次上游读取，两条数据流均成功入档。[冷读回归](scripts/check-archive.mjs#L45-L65)
 
-- **触发与影响**　Telegram 返回成功后才提交投递结果。若此时数据库写失败，未完成的投递会在 90 秒租约过期后被再次领取，并重复发送同一 `event_key`。现有唯一键可避免同一事件重复入库，发送重试仍可能产生重复通知。[投递租约和结果更新](lib/telegram/notifier.ts#L17-L53) · [投递唯一键](db/002-telegram.sql#L31-L40)
-- **修复与验收**　发送前持久化尝试状态。对结果未知的尝试记录并明确补投规则，明确失败继续退避。用发送成功、结果事务失败、租约过期的场景验收。
+## Telegram 投递取舍
 
-### 6. [P2] 无法解析的币安异动信号会遮住可用的快照差分
+Telegram 请求超时、发送结果无法写回，或进程在实际发送前退出，都可能留下结果不明的投递。系统保留尝试记录供排查，并暂停该条自动补投，以降低重复通知的风险。若消息在故障前尚未发出或未到达 Telegram，这条通知可能漏发。[投递与日志](lib/telegram/notifier.ts#L40-L75)
 
-- **触发与影响**　任意消息匹配「熬鹰交易信号」前缀就进入信号分支，即使没有解析出一条异动。实测同一页有两份可比较的持仓报告时，异动接口仍返回空的信号列表，且 `incomplete` 为 `false`。[信号解析](lib/position-changes.ts#L70-L104) · [首屏选择](lib/upstream.ts#L206-L230)
-- **修复与验收**　以有效信号为切换条件。在既有扫描预算内找不到有效信号时，使用快照差分并标出解析缺口。回归用例包含一条格式变化的信号和两份有效快照。
+## 生产验收
 
-### 7. [P2] 冷首屏会绕过采集租约并重复请求上游
+- **P1 发布**　2026-12-09，`npm run build` 通过。生产域名切换到 `ada3816516e7566a7c870fa85918ce078425c1b8`，Vercel 部署为 `READY`，部署日志出现 Telegram 轮询完成记录。[P1 生产部署](https://vercel.com/ytu94s-projects/aoying-position-watch/By6Bsjh1ECaREe4GvAX9nUcv7JNG)
+- **P2 发布**　2026-12-09，`npm run build` 和隔离 PostgreSQL 回归通过。生产域名切换到 `e6143710af5175fc02ba7a269662005336720713`，Vercel 部署为 `READY`。北京时间 22:26，GitHub Production health 验收通过，X 和 Telegram 各完成连续两轮。验收结果为 X `fresh`、Telegram `active`。[P2 生产部署](https://vercel.com/ytu94s-projects/aoying-position-watch/HteiPEP4U1By2yDPryHZYHCvUPCk) · [生产验收记录](https://github.com/YTU94/order-follow-up/actions/runs/48322962283/job/148370240532)
+- **验证范围**　推送验收检查实际生产轮询。日归档的生产检查按日程执行。本复盘中的故障注入使用隔离 PostgreSQL、模拟上游响应和模拟 Telegram 发送器。[生产检查配置](.github/workflows/production-health.yml#L25-L61)
 
-- **触发与影响**　某条数据流第一次读取时，持有租约的请求尚未写入快照。并发请求没有租约也没有旧快照，便各自调用上游。双请求测试实际触发两次取数，且只有持有租约的结果入库。空库或新账户上线遇到同时访问时，会增加上游请求和限流概率。[租约与空缓存分支](lib/archive.ts#L9-L29)
-- **修复与验收**　等待持有租约的请求短暂完成，超时返回明确的未就绪状态。并发冷启动用例应只产生一次上游读取。
-
-## 验证
-
-- `npm run build` 通过，其中包含来源解析、分页合并、仓位差分和 Telegram 基础检查。
-- 使用模拟上游、Next.js 16.3.4 的 fetch 缓存实现和隔离的 PGlite（内嵌 Postgres）复现故障路径。两份 SQL 迁移、归档回归和 Telegram 数据库回归均已执行，Telegram 发送器与 Vercel 队列使用测试替身。队列消息过期后的表现按 Vercel 文档推演。
-- 约北京时间 21:42 查看基线 SHA 的生产日志，近 30 分钟有 15 条 X 轮询完成记录和 14 条 Telegram 轮询完成记录。真实上游的连续采样、生产 Neon 故障恢复和 Telegram 实际送达待验证。
-- `npm audit --omit=dev` 报告 6 个受影响的依赖条目，其中包含 Next.js 16.3.4 的严重公告。生产配置下各公告的适用性待单独核对。[Next.js 上游公告](https://github.com/advisories/GHSA-vcvr-r3jv-pc5j)
+初次审查的依赖扫描另记录了 6 个受影响的依赖条目，其中包含 Next.js 16.3.4 的严重公告。生产配置下各公告的适用性待核对。[Next.js 公告](https://github.com/advisories/GHSA-vcvr-r3jv-pc5j)
