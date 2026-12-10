@@ -42,11 +42,11 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
       <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={14} /> : <Bird size={15} />}</span>
       <span className="chat-author">{t(item.author)}</span>
     </>}
-    <Clock at={item.postedAt} />
     <div className="chat-message">
       <div className="bubble">
         {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
         <ActivityImages item={item} />
+        <Clock at={item.postedAt} />
       </div>
       {!!item.context?.length && <details className="chat-context">
         <summary aria-label={t("上下文")}><span>{t("上下文")}</span></summary>
