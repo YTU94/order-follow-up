@@ -38,11 +38,18 @@ function Clock({ at }: { at: number }) {
 function FeedEntry({ item, channel, continued, translator }: { item: Activity; channel: Channel; continued: boolean; translator: ReturnType<typeof usePostTranslator>["translator"] }) {
   const { t, language } = useLanguage();
   if (channel.kind === "chat") return <li className={continued ? "chat-entry continued" : "chat-entry"}>
-    {!continued && <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={17} /> : <Bird size={18} />}</span>}
+    {!continued && <>
+      <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={14} /> : <Bird size={15} />}</span>
+      <span className="chat-author">{t(item.author)}</span>
+    </>}
+    <Clock at={item.postedAt} />
     <div className="chat-message">
-      {!continued && <span className="chat-author">{t(item.author)}</span>}
-      <div className="bubble">{item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}<ActivityImages item={item} /><Clock at={item.postedAt} /></div>
-      {!!item.context?.length && <details className="chat-context"><summary>{t("查看发言上下文")}</summary>
+      <div className="bubble">
+        {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
+        <ActivityImages item={item} />
+      </div>
+      {!!item.context?.length && <details className="chat-context">
+        <summary aria-label={t("上下文")}><span>{t("上下文")}</span></summary>
         <ul>{item.context.map((line, index) => <li key={index}><strong>{t(line.author)}</strong> <PostText text={line.text} language={language} translator={translator} /></li>)}</ul>
       </details>}
     </div>

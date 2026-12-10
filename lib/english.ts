@@ -37,7 +37,7 @@ export const english: Readonly<Record<string, string>> = {
   "上一张": "Previous image",
   "下一张": "Next image",
   "打开原图": "Open original image",
-  "查看发言上下文": "View conversation",
+  "上下文": "Context",
   "鹰": "A",
   "熬鹰": "Aoying",
   "在 X 查看原帖": "View post on X",
