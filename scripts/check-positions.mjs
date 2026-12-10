@@ -201,6 +201,7 @@ console.log('Polling preserves paginated rows and cursors and resets on a comple
 const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyuanSource } = await import("../lib/catalog.ts");
 const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
+const { liuyuanEventPage } = await import("../lib/liuyuan-telegram.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 const tgPost = (id, lines, postedAt = '2025-01-01T02:01:00+00:00') => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
   '<b>【鎏渊（公域）币安实盘】</b><br/><br/>' + lines.join("<br/>") +
@@ -240,17 +241,16 @@ try {
   assert.equal(current.snapshot.performance, undefined);
   assert.equal(feedKeys.position(liuyuan, 'current'), 'positions/liuyuan/current/telegram');
   assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
-  const history = (await positionFeed(liuyuan, 'history')).snapshot;
-  assert.equal(history.source, liuyuanSource);
-  assert.deepEqual(history.positions.map(row => [row.quantity, row.price, row.pnl, row.closedAt]),
+  const telegram = await liuyuanEventPage();
+  const closes = telegram.events.flatMap(event => event.close ? [event.close] : []);
+  assert.deepEqual(closes.map(row => [row.quantity, row.price, row.pnl, row.closedAt]),
     [[12000.31, 89, 20507.43, Date.parse('2025-01-01T02:00:00Z')]]);
-  const changes = (await changeFeed(liuyuan)).snapshot;
-  assert.deepEqual(changes.changes.map(row => [row.kind, row.before, row.after]),
+  assert.deepEqual(telegram.events.map(({ change }) => [change.kind, change.before, change.after]),
     [['add', 1100, 1200], ['open', 0, 1100], ['close', 12000.31, 0]]);
-  assert.equal(changes.incomplete, true);
-  assert.equal(changes.nextCursor, 'tg:20');
-  const older = (await changeFeed(liuyuan, changes.nextCursor)).snapshot;
-  assert.deepEqual(older.changes.map(row => [row.kind, row.before, row.after]), [['reduce', 35, 25]]);
+  assert.deepEqual(telegram.unparsed, [23]);
+  assert.equal(telegram.nextCursor, 'tg:20');
+  const older = await liuyuanEventPage(telegram.nextCursor);
+  assert.deepEqual(older.events.map(({ change }) => [change.kind, change.before, change.after]), [['reduce', 35, 25]]);
   assert.equal(older.nextCursor, undefined);
 
   preview = telegramPage + tgPost(24, ['频道公告']);

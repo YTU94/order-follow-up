@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { liuyuanChannel, liuyuanChannelUrl, liuyuanSource } from "./catalog.ts";
-import { decimal, isoTime, timeMs, type ChangesPage, type Feed, type Position, type PositionChange, type Reading, type Snapshot, type State } from "./model.ts";
+import { decimal, isoTime, timeMs, type Position, type PositionChange, type Reading, type Snapshot } from "./model.ts";
 
 export const telegramCursor = /^tg:[1-9]\d{0,9}$/;
 export const telegramRecentMs = 4 * 60_000;
@@ -139,39 +139,24 @@ export async function liuyuanEventPage(cursor?: string) {
   return { events, unparsed, newestPostId, nextCursor };
 }
 
-export async function liuyuanPositions(feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
-  const { reports, nextCursor } = await readPage(cursor);
-  if (feed === "current") {
-    let behind = false;
-    const previousPostId = Number(previous?.telegramPostId ?? 0);
-    for (const report of reports) {
-      const snapshot = holdings(report);
-      if (!snapshot) {
-        behind ||= /^(?:当前持仓\s*·|【持仓(?:快照|数量)】)/m.test(report.text) || tradeHeading.test(report.text);
-        continue;
-      }
-      if (previous && (snapshot.updatedAt < previous.updatedAt || Number(report.id) < previousPostId)) {
-        return { state: "stale", snapshot: previous };
-      }
-      if (behind) return { state: "stale", snapshot };
-      // Older archived snapshots only have the observation time.
-      const unchanged = (!previousPostId || report.id === previous?.telegramPostId) && snapshot.updatedAt === previous?.updatedAt;
-      const recent = Date.now() - Date.parse(report.postedAt) <= telegramRecentMs;
-      return { state: unchanged || !recent ? "quiet" : "fresh", snapshot };
-    }
-    throw new Error("Telegram preview has no complete holdings snapshot");
-  }
-  const positions: Position[] = [];
+export async function liuyuanPositions(previous?: Snapshot | null): Promise<Reading> {
+  const { reports } = await readPage();
+  let behind = false;
+  const previousPostId = Number(previous?.telegramPostId ?? 0);
   for (const report of reports) {
-    const close = trade(report)?.close;
-    if (close) positions.push(close);
+    const snapshot = holdings(report);
+    if (!snapshot) {
+      behind ||= /^(?:当前持仓\s*·|【持仓(?:快照|数量)】)/m.test(report.text) || tradeHeading.test(report.text);
+      continue;
+    }
+    if (previous && (snapshot.updatedAt < previous.updatedAt || Number(report.id) < previousPostId)) {
+      return { state: "stale", snapshot: previous };
+    }
+    if (behind) return { state: "stale", snapshot };
+    // Older archived snapshots only have the observation time.
+    const unchanged = (!previousPostId || report.id === previous?.telegramPostId) && snapshot.updatedAt === previous?.updatedAt;
+    const recent = Date.now() - Date.parse(report.postedAt) <= telegramRecentMs;
+    return { state: unchanged || !recent ? "quiet" : "fresh", snapshot };
   }
-  return { state: "fresh", snapshot: { source: liuyuanSource, updatedAt: new Date().toISOString(), positions, nextCursor } };
-}
-
-export async function liuyuanChanges(cursor?: string): Promise<{ state: State; snapshot: ChangesPage }> {
-  const { reports, nextCursor } = await readPage(cursor);
-  const trades = reports.map(trade);
-  return { state: "fresh", snapshot: { source: liuyuanSource, basis: "signal", nextCursor,
-    changes: trades.flatMap(item => item ? [item.change] : []), incomplete: trades.some(item => item === null) } };
+  throw new Error("Telegram preview has no complete holdings snapshot");
 }

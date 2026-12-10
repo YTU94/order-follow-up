@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { liuyuanSource } from "./catalog.ts";
 import { db } from "./db.ts";
 import { liuyuanEventPage, type LiuyuanEvent } from "./liuyuan-telegram.ts";
+import type { ChangesPage, Reading, State } from "./model.ts";
 
 const account = "liuyuan";
 const jobKey = "job/liuyuan-position-events";
+const pageSize = 15;
 type Progress = {
   through: number;
   scan: { head: number; before: string } | null;
@@ -14,6 +16,11 @@ type Progress = {
   failed: boolean;
   unparsed: number[];
 };
+
+function inSync(progress: Progress | null) {
+  return progress?.lastSuccessAt && !progress.failed && !progress.scan &&
+    Date.now() - Date.parse(progress.lastSuccessAt) < 6 * 60_000;
+}
 
 export async function collectLiuyuanEvents() {
   const sql = db();
@@ -79,12 +86,50 @@ export async function readLiuyuanEventHealth() {
     FROM position_events WHERE account_key = ${account} AND source = ${liuyuanSource}`;
   const progress = row.progress as Progress | null;
   const backfilled = Boolean(progress?.through);
-  const current = progress?.lastSuccessAt && Date.now() - Date.parse(progress.lastSuccessAt) < 6 * 60_000;
   return {
-    ok: Boolean(backfilled && current && !progress?.failed && !progress?.scan && row.events > 0),
+    ok: Boolean(backfilled && inSync(progress) && row.events > 0),
     backfilled, events: row.events, closes: row.closes, earliest: row.earliest, latest: row.latest,
     checkedAt: progress?.checkedAt ?? null, lastSuccessAt: progress?.lastSuccessAt ?? null,
     through: progress?.through ?? 0, pending: Boolean(progress?.scan), failed: progress?.failed ?? false,
     unparsed: progress?.unparsed ?? [],
   };
+}
+
+async function eventPage(closesOnly: boolean, cursor?: string) {
+  const before = cursor ? Number(cursor.slice(3)) : null;
+  const [row] = await db()`
+    SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey}) AS progress,
+      coalesce(jsonb_agg(event ORDER BY message_id DESC), '[]'::jsonb) AS events
+    FROM (
+      SELECT message_id, event FROM position_events
+      WHERE account_key = ${account} AND source = ${liuyuanSource}
+        AND (${before}::bigint IS NULL OR message_id < ${before}::bigint)
+        AND (NOT ${closesOnly}::boolean OR kind = 'close')
+      ORDER BY message_id DESC LIMIT ${pageSize + 1}
+    ) AS page`;
+  const progress = row.progress as Progress | null;
+  if (!progress?.lastSuccessAt) throw new Error("Liuyuan event backfill has not finished");
+  const rows = row.events as LiuyuanEvent[];
+  const events = rows.slice(0, pageSize);
+  const nextCursor = rows.length > pageSize ? "tg:" + events[pageSize - 1].messageId : undefined;
+  const state: State = inSync(progress) ? "fresh" : "stale";
+  return {
+    events, nextCursor, state, updatedAt: progress.lastSuccessAt,
+    incomplete: progress.unparsed.length > 0 || Boolean(progress.scan),
+  };
+}
+
+export async function liuyuanEventHistory(cursor?: string): Promise<Reading> {
+  const { events, nextCursor, state, updatedAt } = await eventPage(true, cursor);
+  return { state, snapshot: {
+    positions: events.flatMap(event => event.close ? [event.close] : []),
+    source: liuyuanSource, updatedAt, nextCursor,
+  } };
+}
+
+export async function liuyuanEventChanges(cursor?: string): Promise<{ state: State; snapshot: ChangesPage }> {
+  const { events, nextCursor, state, incomplete } = await eventPage(false, cursor);
+  return { state, snapshot: {
+    changes: events.map(event => event.change), source: liuyuanSource, basis: "signal", nextCursor, incomplete,
+  } };
 }

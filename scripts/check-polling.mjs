@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { profiles } from "../lib/catalog.ts";
 import { observationEvents, quantities } from "../lib/telegram/events.ts";
-import { positionFeed } from "../lib/upstream.ts";
+import { changeFeed, positionFeed } from "../lib/upstream.ts";
 
 const start = Date.UTC(2026, 0, 1);
 
@@ -108,6 +108,57 @@ test("Telegram keeps the confirmed snapshot during a refresh and marks a failed 
   assert.deepEqual(newer, { state: "fresh", snapshot: { ...quiet.snapshot, telegramPostId: "107" } });
   postId--;
   assert.deepEqual(await read(), { ...newer, state: "stale" });
+});
+
+test("Liuyuan history and changes paginate saved events during a Telegram outage", async t => {
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  const originalFetch = neonConfig.fetchFunction;
+  t.after(() => {
+    neonConfig.fetchFunction = originalFetch;
+    delete process.env.DATABASE_URL;
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(globalThis, "fetch", () => assert.fail("Reading saved events contacted Telegram"));
+  const at = start - 60_000;
+  const events = Array.from({ length: 18 }, (_, index) => {
+    const messageId = 20 - index;
+    const id = "tg:" + messageId;
+    const close = messageId !== 20;
+    return { messageId,
+      change: { id, instrument: "BTCUSDT", side: "long", unit: "BTC", at, kind: close ? "close" : "add", before: 2, after: close ? 0 : 3 },
+      ...(close ? { close: { id, instrument: "BTCUSDT", quantity: 2, closedAt: at } } : {}),
+    };
+  });
+  const progress = { through: 20, scan: null, failed: true, lastSuccessAt: new Date(at).toISOString(), unparsed: [] };
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    const { query, params } = JSON.parse(body);
+    if (query.trimStart().startsWith("WITH claim AS")) {
+      return Response.json({ fields: [{ name: "owner", dataTypeID: 16 }], rows: [["t"]] });
+    }
+    if (query.trimStart().startsWith("WITH saved AS")) {
+      return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
+    }
+    assert.ok(query.includes("FROM position_events"));
+    const [, account, source, before, , closesOnly, limit] = params;
+    assert.equal(account, "liuyuan");
+    assert.equal(source, "Telegram @liuyuan777");
+    const page = events.filter(event => (before === null || event.messageId < Number(before)) &&
+      (closesOnly !== "true" || event.close)).slice(0, Number(limit));
+    const fields = ["progress", "events"].map(name => ({ name, dataTypeID: 3802 }));
+    return Response.json({ fields, rows: [[JSON.stringify(progress), JSON.stringify(page)]] });
+  };
+  const liuyuan = profiles.find(profile => profile.key === "liuyuan");
+  const history = await positionFeed(liuyuan, "history");
+  assert.equal(history.state, "stale");
+  assert.equal(history.snapshot.nextCursor, "tg:5");
+  const older = await positionFeed(liuyuan, "history", history.snapshot.nextCursor);
+  assert.deepEqual(older.snapshot.positions.map(row => row.id), ["tg:4", "tg:3"]);
+  assert.equal(older.snapshot.nextCursor, undefined);
+  const changes = await changeFeed(liuyuan);
+  assert.equal(changes.state, "stale");
+  assert.equal(changes.snapshot.changes[0].kind, "add");
+  assert.equal(changes.snapshot.nextCursor, "tg:6");
+  assert.deepEqual((await changeFeed(liuyuan, changes.snapshot.nextCursor)).snapshot.changes.map(row => row.id), ["tg:5", "tg:4", "tg:3"]);
 });
 
 test("Telegram renews its tick beyond message retention and resumes collection when Neon recovers", async t => {

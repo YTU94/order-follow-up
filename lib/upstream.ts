@@ -7,7 +7,8 @@ import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
-import { liuyuanChanges, liuyuanPositions } from "./liuyuan-telegram.ts";
+import { liuyuanEventChanges, liuyuanEventHistory } from "./liuyuan-events.ts";
+import { liuyuanPositions } from "./liuyuan-telegram.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
@@ -145,7 +146,7 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
 
 async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
   try {
-    if (profile.source === "telegram") return await liuyuanPositions(feed, cursor, previous);
+    if (profile.source === "telegram") return feed === "history" ? await liuyuanEventHistory(cursor) : await liuyuanPositions(previous);
     const [reading, roi] = await Promise.all([readPositions(profile, feed, cursor), feed === "current" ? officialPerformance(profile) : undefined]);
     if (reading.snapshot && feed === "current") {
       reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
@@ -277,7 +278,7 @@ async function binanceChangeFeed(cursor?: string) {
 
 async function collectChanges(profile: Profile, cursor?: string) {
   try {
-    if (profile.source === "telegram") return await liuyuanChanges(cursor);
+    if (profile.source === "telegram") return await liuyuanEventChanges(cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
     if (profile.key !== "aoying-okx") throw new Error("Unknown change source");
     const history = await (cursor ? readPositions(profile, "history", cursor.startsWith("okx:") ? cursor : "qwer:" + cursor) : positionFeed(profile, "history"));
