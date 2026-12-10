@@ -1,7 +1,8 @@
 import { channels, profiles } from "../../../../lib/catalog";
 import { db } from "../../../../lib/db";
 import { pollSubscribers } from "../../../../lib/telegram/poller";
-import { wakePoll, wakeXPoll } from "../../../../lib/telegram/schedule";
+import { wakeLiuyuanPoll, wakePoll, wakeXPoll } from "../../../../lib/telegram/schedule";
+import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events";
 import { trimArchive } from "../../../../lib/archive";
 import { recordArchive, recordPoll } from "../../../../lib/production-health";
 import { hasChanges, hasHistory } from "../../../../lib/site";
@@ -17,18 +18,28 @@ function seedXPoll() {
   return wakeXPoll().catch(() => console.warn("X activity polling could not be scheduled"));
 }
 
+function seedLiuyuanPoll() {
+  return wakeLiuyuanPoll().catch(() => console.warn("Liuyuan event polling could not be scheduled"));
+}
+
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const body = await request.json().catch(() => null);
   if (body?.seed === true) {
-    await Promise.all([wakeXPoll(), wakePoll()]);
+    await Promise.all([wakeXPoll(), wakePoll(), wakeLiuyuanPoll()]);
     return Response.json({ queued: true }, { status: 202 });
   }
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
+  if (body.pollLiuyuan === true) {
+    await wakeLiuyuanPoll();
+    const result = await collectLiuyuanEvents();
+    console.info("Liuyuan event polling completed", result);
+    return Response.json(result);
+  }
   if (body.pollX === true) {
-    await wakeXPoll();
+    await Promise.all([wakeXPoll(), seedLiuyuanPoll()]);
     const { state, snapshot } = await refreshXActivity();
     await recordPoll(deployment, "x", startedAt, { batchId: body.batchId, state });
     console.info("X activity polling completed", {
@@ -46,7 +57,7 @@ export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const day = new Date().toISOString().slice(0, 10);
   try {
-    await seedXPoll();
+    await Promise.all([seedXPoll(), seedLiuyuanPoll()]);
     const feeds = [
       ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
       ...profiles.filter(hasHistory).flatMap(p => {

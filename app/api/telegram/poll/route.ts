@@ -5,7 +5,7 @@ import { appLink } from "../../../../lib/telegram/targets";
 export const maxDuration = 60;
 const consumer = new QueueClient({ region: "iad1" });
 
-export const POST = consumer.handleCallback<{ drain?: boolean; pollX?: boolean }>(async (message, meta) => {
+export const POST = consumer.handleCallback<{ drain?: boolean; pollX?: boolean; pollLiuyuan?: boolean }>(async (message, meta) => {
   if (message.drain) {
     await flushAlerts(meta.messageId);
     return;
@@ -13,7 +13,8 @@ export const POST = consumer.handleCallback<{ drain?: boolean; pollX?: boolean }
   // The production alias hands each tick to the current release, including across deployments.
   const result = await fetch(appLink("/api/cron/collect"), {
     method: "POST", headers: { Authorization: "Bearer " + process.env.CRON_SECRET, "Content-Type": "application/json" },
-    body: JSON.stringify({ batchId: meta.messageId, pollX: message.pollX }), signal: AbortSignal.timeout(50000), cache: "no-store",
+    body: JSON.stringify({ batchId: meta.messageId, pollX: message.pollX, pollLiuyuan: message.pollLiuyuan }),
+    signal: AbortSignal.timeout(50000), cache: "no-store",
   });
   if (!result.ok) throw new Error("Background polling failed: HTTP " + result.status);
 

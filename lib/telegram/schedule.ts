@@ -4,7 +4,7 @@ const queue = new QueueClient({ region: "iad1" });
 const topic = "telegram-position-poll";
 export const pollIntervalMs = 120_000;
 
-async function schedulePoll(message: { poll: true } | { pollX: true }, key: string, updateId?: number) {
+async function schedulePoll(message: { poll: true } | { pollX: true } | { pollLiuyuan: true }, key: string, updateId?: number) {
   const now = Date.now();
   const slot = Math.floor(now / pollIntervalMs) + 1;
   await queue.send(topic, message, {
@@ -16,6 +16,7 @@ async function schedulePoll(message: { poll: true } | { pollX: true }, key: stri
 
 export const wakePoll = (updateId?: number) => schedulePoll({ poll: true }, "tick-", updateId);
 export const wakeXPoll = () => schedulePoll({ pollX: true }, "x-tick-");
+export const wakeLiuyuanPoll = () => schedulePoll({ pollLiuyuan: true }, "liuyuan-tick-");
 
 export async function wakeDeliveries(batchId: string) {
   await queue.send(topic, { drain: true }, {

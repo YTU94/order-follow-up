@@ -9,6 +9,7 @@ const publicHeader = "【鎏渊(公域)币安实盘】";
 const tradeHeading = /^(?:\S+\s+)?(开仓|加仓|减仓|平仓)\s*·\s*([A-Z0-9_-]{1,32}(?:USDT|USDC)) 永续\s*·\s*(?:做|平)(多|空)[ \t]*$/m;
 const kinds = { 开仓: "open", 加仓: "add", 减仓: "reduce", 平仓: "close" } as const;
 type Report = { id: string; text: string; postedAt: string };
+export type LiuyuanEvent = { messageId: number; change: PositionChange; close?: Position };
 
 function fields(text: string) {
   const entries = [...text.matchAll(/【([^】\n]+)】[ \t]*([^【\n]*)/g)];
@@ -50,8 +51,10 @@ const readPage = cache(async (cursor?: string) => {
   const parts = html.split(channelPost);
   if (parts.length === 1) throw new Error("Telegram preview has no channel posts");
   const reports = new Map<string, Report>();
+  let newestPostId = 0;
   for (let i = 1; i < parts.length; i += 2) {
     const id = parts[i], item = parts[i + 1];
+    newestPostId = Math.max(newestPostId, Number(id));
     const body = /class="tgme_widget_message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(item)?.[1];
     const postedAt = /<time datetime="([^"]+)"/.exec(item)?.[1];
     if (!body || !postedAt) continue;
@@ -61,7 +64,7 @@ const readPage = cache(async (cursor?: string) => {
   }
   const older = /<a\b[^>]*\bdata-before="([1-9]\d{0,9})"/.exec(html)?.[1];
   const nextCursor = older && (!cursor || Number(older) < Number(cursor.slice(3))) ? "tg:" + older : undefined;
-  return { reports: [...reports.values()].sort((a, b) => Number(b.id) - Number(a.id)), nextCursor };
+  return { reports: [...reports.values()].sort((a, b) => Number(b.id) - Number(a.id)), newestPostId, nextCursor };
 });
 
 function holdings(report: Report) {
@@ -92,7 +95,7 @@ function holdings(report: Report) {
   return { updatedAt: isoTime(at), positions: [...positions.values()], source: liuyuanSource, telegramPostId: report.id };
 }
 
-function trade(report: Report) {
+function trade(report: Report): LiuyuanEvent | null | undefined {
   const header = tradeHeading.exec(report.text);
   if (!header) return undefined;
   const end = report.text.search(/^当前持仓\s*·|^【持仓快照】/m);
@@ -112,7 +115,28 @@ function trade(report: Report) {
   const change: PositionChange = {
     id: "tg:" + report.id, instrument: header[2], side: header[3] === "多" ? "long" : "short", kind, before, after, unit, at,
   };
-  return { change, data };
+  const event: LiuyuanEvent = { messageId: Number(report.id), change };
+  if (kind === "close") {
+    const currency = change.instrument.slice(-4), pnl = data.get("本次已实现盈亏");
+    event.close = {
+      id: change.id, instrument: change.instrument, side: change.side, currency, unit: change.unit, quantity: change.before,
+      entry: money(data.get("平仓前持仓均价"), currency), price: money(data.get("本次平仓均价"), currency),
+      pnl: money(pnl, currency), roi: roi(pnl), leverage: null, margin: null, openedAt: null, closedAt: change.at,
+    };
+  }
+  return event;
+}
+
+export async function liuyuanEventPage(cursor?: string) {
+  const { reports, newestPostId, nextCursor } = await readPage(cursor);
+  if (cursor && newestPostId >= Number(cursor.slice(3))) throw new Error("Telegram returned an out-of-order page");
+  const events: LiuyuanEvent[] = [], unparsed: number[] = [];
+  for (const report of reports) {
+    const event = trade(report);
+    if (event) events.push(event);
+    else if (event === null) unparsed.push(Number(report.id));
+  }
+  return { events, unparsed, newestPostId, nextCursor };
 }
 
 export async function liuyuanPositions(feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
@@ -139,15 +163,8 @@ export async function liuyuanPositions(feed: Feed, cursor?: string, previous?: S
   }
   const positions: Position[] = [];
   for (const report of reports) {
-    const parsed = trade(report);
-    if (parsed?.change.kind !== "close") continue;
-    const { change, data } = parsed;
-    const currency = change.instrument.slice(-4), pnl = data.get("本次已实现盈亏");
-    positions.push({
-      id: change.id, instrument: change.instrument, side: change.side, currency, unit: change.unit, quantity: change.before,
-      entry: money(data.get("平仓前持仓均价"), currency), price: money(data.get("本次平仓均价"), currency),
-      pnl: money(pnl, currency), roi: roi(pnl), leverage: null, margin: null, openedAt: null, closedAt: change.at,
-    });
+    const close = trade(report)?.close;
+    if (close) positions.push(close);
   }
   return { state: "fresh", snapshot: { source: liuyuanSource, updatedAt: new Date().toISOString(), positions, nextCursor } };
 }
