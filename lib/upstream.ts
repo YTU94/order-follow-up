@@ -9,6 +9,8 @@ import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
 import { liuyuanEventChanges, liuyuanEventHistory } from "./liuyuan-events.ts";
 import { liuyuanPositions } from "./liuyuan-telegram.ts";
+import { readTraderChanges, readTraderPositions } from "./trader-archive.ts";
+import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
@@ -159,7 +161,9 @@ export async function collectPositions(profile: Profile, feed: Feed, cursor?: st
 }
 
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
-  const load = (last?: Reading) => collectPositions(profile, feed, cursor, last?.snapshot);
+  const load = (last?: Reading): Promise<Reading> => profile.source !== "telegram" && process.env.DATABASE_URL
+    ? readTraderPositions(profile, feed, cursor).catch(() => ({ state: "unavailable", snapshot: null }))
+    : collectPositions(profile, feed, cursor, last?.snapshot);
   // Cache official current positions here so their original observation time survives cache hits.
   return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load,
     { keepStatusWhileRefreshing: profile.source === "telegram" && feed === "current" });
@@ -285,8 +289,9 @@ async function binanceChangeFeed(cursor?: string) {
 async function collectChanges(profile: Profile, cursor?: string) {
   try {
     if (profile.source === "telegram") return await liuyuanEventChanges(cursor);
+    if (process.env.DATABASE_URL) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
-    if (profile.key !== "aoying-okx") throw new Error("Unknown change source");
+    if (!hasHistory(profile)) return { state: "fresh" as const, snapshot: { changes: [] } };
     const history = await (cursor ? readPositions(profile, "history", cursor.startsWith("okx:") ? cursor : "qwer:" + cursor) : positionFeed(profile, "history"));
     if (!history.snapshot) throw new Error("No history snapshot");
     const changes: PositionChange[] = [];

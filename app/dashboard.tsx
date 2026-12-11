@@ -77,8 +77,9 @@ function Sources() {
 
 function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   if (previous.source !== page.source) return page;
-  const known = new Map(previous.positions.map(row => [row.id, row]));
-  for (const row of page.positions) known.set(row.id, row);
+  const key = (row: Position) => (row.source ?? page.source) + ":" + row.id;
+  const known = new Map(previous.positions.map(row => [key(row), row]));
+  for (const row of page.positions) known.set(key(row), row);
   return { ...page, positions: [...known.values()] };
 }
 
@@ -103,6 +104,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
   const detected = snapshot?.source === "监测平仓记录";
+  const archivedHistory = history && snapshot?.storage === "neon";
   const unsupported = reading?.state === "unsupported";
 
   useEffect(() => {
@@ -119,7 +121,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   }, [selected.key]);
 
   const signalHistory = history && selected.key === "aoying-binance";
-  const periods = detected || signalHistory ? [7, 30] : [7, 30, 90];
+  const periods = !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
   const period = Math.min(days, periods[periods.length - 1]);
   const daysAgo = Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
@@ -198,7 +200,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <div className="workspace">
             <section className="panel positions-panel" aria-labelledby="positions-title">
               <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
-                <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t("平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
+                <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
                 {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>
               {!unsupported && <div className="filters">
                 {history && <div className="segments" role="group" aria-label={t("平仓时间范围")}>{periods.map(day =>
@@ -221,7 +223,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               }}>{moreVisible ? t("加载更多") : t("加载更早记录")}</button></div>}
               {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
               {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
-              {showChanges && <PositionChanges key={selected.key} profile={selected} current={reading?.state === "stale" ? null : snapshot}
+              {showChanges && <PositionChanges key={selected.key} profile={selected}
                 page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
             </section>
 

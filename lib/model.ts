@@ -18,9 +18,10 @@ export type Position = {
   roi: number | null;
   openedAt: number | null;
   closedAt: number | null;
+  source?: Source;
 };
 export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
-export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | typeof liuyuanSource;
+export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof liuyuanSource;
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];
@@ -29,6 +30,7 @@ export type Snapshot = {
   estimated?: boolean;
   performance?: Performance;
   nextCursor?: string;
+  storage?: "neon";
 };
 export type Reading = { state: TelegramPositionState; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {
@@ -78,7 +80,11 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   source?: Source;
   observed?: boolean;
 };
-export type ChangesPage = { source?: Source; changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };
+export type LeverageChange = Omit<PositionChange, "kind"> & { kind: "leverage" };
+export type ChangesPage = {
+  source?: Source; changes: (PositionChange | LeverageChange)[]; basis?: "signal" | "snapshots";
+  nextCursor?: string; incomplete?: boolean; storage?: "neon";
+};
 
 export function assetOf(symbol: string) {
   return symbol.replace(/-?(USDT|USDC)(-SWAP)?$/, "");

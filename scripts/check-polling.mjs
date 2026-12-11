@@ -191,13 +191,18 @@ test("Telegram renews its tick beyond message retention and resumes collection w
     if (query.trimStart().startsWith("WITH saved AS")) {
       return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
     }
+    if (query.startsWith("SELECT packet FROM watch_feed")) {
+      assert.equal(queued.length, 1, "Schedule the next tick before reading archived positions");
+      const time = new Date().toISOString();
+      const progress = { checkedAt: time, current: { state: "fresh", snapshot: {
+        source: "公开监测快照", updatedAt: time, positions: [{ id: "btc", instrument: "BTCUSDT", side: "long", unit: "BTC", quantity: 1 }],
+      } } };
+      return Response.json({ fields: [{ name: "packet", dataTypeID: 3802 }], rows: [[JSON.stringify(progress)]] });
+    }
     if (query.includes("INSERT INTO telegram_observations")) observed.push(params[0]);
     return Response.json({ fields: [], rows: [] });
   };
-  t.mock.method(globalThis, "fetch", async (input) => {
-    assert.equal(queued.length, 1, "Schedule the next tick before fetching positions");
-    return Response.json(exchangeFixture(new URL(input), 1));
-  });
+  t.mock.method(globalThis, "fetch", () => assert.fail("The observer should use the account archive"));
 
   const nextTick = () => {
     assert.equal(queued.length, 1);

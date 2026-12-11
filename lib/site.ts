@@ -34,7 +34,7 @@ export function hasHistory(profile: Profile) {
 }
 
 export function hasChanges(profile: Profile) {
-  return profile.source === "telegram" || profile.key === "aoying-binance" || profile.key === "aoying-okx";
+  return profiles.some(account => account.key === profile.key);
 }
 
 export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {

@@ -2,12 +2,16 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
 import { db } from "./db.ts";
-import type { Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
+import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
 import { hasHistory } from "./site.ts";
 
 export const archivedTraders = profiles.filter(profile => profile.source !== "telegram");
 export const traderCheckMaxAge = 6 * 60_000;
+export function isTraderArchiveCursor(cursor: string) {
+  return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
+}
 const jobKey = (key: string) => "job/trader-position-archive/" + key;
+const pageSize = 15;
 
 export type TraderArchiveProgress = {
   checkedAt: string;
@@ -21,7 +25,7 @@ export type TraderArchiveEvent = {
   kind: PositionChange["kind"] | "leverage";
   at: number;
   close?: Position;
-  change?: PositionChange;
+  change?: PositionChange | LeverageChange;
   leverage?: { instrument: string; side: "long" | "short"; quantity: number; unit: string; before: number; after: number };
 };
 
@@ -94,4 +98,74 @@ export async function readTraderArchiveHealth() {
     }];
   }));
   return { ok: Object.values(accounts).every(account => account.ready), accounts };
+}
+
+async function traderEventPage(profile: Profile, history: boolean, cursor?: string) {
+  // Open tabs can still send a pre-migration cursor. Restart their pagination from the archive head.
+  const anchor = cursor && isTraderArchiveCursor(cursor) ? cursor.slice(3) : null;
+  const [row] = await db()`
+    WITH page AS (
+      SELECT archive_id, event_at, event
+      FROM position_events
+      WHERE account_key = ${profile.key} AND source_event_id IS NOT NULL
+        AND CASE WHEN ${history}::boolean THEN event ? 'close' ELSE event ?| ARRAY['change', 'leverage'] END
+        AND (${anchor}::bigint IS NULL OR (event_at, archive_id) < (
+          SELECT event_at, archive_id FROM position_events WHERE archive_id = ${anchor}::bigint AND account_key = ${profile.key}
+        ))
+      ORDER BY event_at DESC, archive_id DESC LIMIT ${pageSize + 1}
+    ), sources AS (
+      SELECT count(DISTINCT source)::int AS count, min(source) AS first
+      FROM position_events WHERE ${history}::boolean AND account_key = ${profile.key} AND source_event_id IS NOT NULL AND event ? 'close'
+    )
+    SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}) AS progress,
+      (SELECT count FROM sources) AS source_count, (SELECT first FROM sources) AS first_source,
+      coalesce(jsonb_agg(jsonb_build_object('id', archive_id::text, 'event', event) ORDER BY event_at DESC, archive_id DESC), '[]') AS items
+    FROM page`;
+  const items = row.items as { id: string; event: TraderArchiveEvent }[];
+  const source = (row.source_count > 1 ? "公开历史归档" : row.first_source) as Source | null;
+  return {
+    entries: items.slice(0, pageSize).map(item => item.event),
+    nextCursor: items.length > pageSize ? "db:" + items[pageSize - 1].id : undefined,
+    progress: row.progress as TraderArchiveProgress | null, source,
+  };
+}
+
+const unavailable = { state: "unavailable", snapshot: null } as const;
+const expired = (progress: TraderArchiveProgress) => Date.now() - Date.parse(progress.checkedAt) >= traderCheckMaxAge;
+
+export async function readTraderPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
+  if (feed === "current") {
+    const progress = await traderProgress(profile);
+    if (!progress) return unavailable;
+    const current = progress.current;
+    if (!current.snapshot) return current;
+    return { state: expired(progress) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: "neon" } };
+  }
+  if (!hasHistory(profile)) return { state: "unsupported", snapshot: null };
+  const { entries, nextCursor, progress, source } = await traderEventPage(profile, true, cursor);
+  if (!progress?.history) return unavailable;
+  const history = progress.history;
+  return {
+    state: expired(progress) || !history.ready ? "stale" : history.state,
+    snapshot: {
+      source: source ?? history.source, updatedAt: history.updatedAt, nextCursor, storage: "neon",
+      positions: entries.flatMap(event => event.close ? [{ ...event.close, source: event.source }] : []),
+    },
+  };
+}
+
+export async function readTraderChanges(profile: Profile, cursor?: string): Promise<{ state: State; snapshot: ChangesPage } | typeof unavailable> {
+  const { entries, nextCursor, progress } = await traderEventPage(profile, false, cursor);
+  if (!progress) return unavailable;
+  const history = progress.history;
+  const state = expired(progress) || progress.current.state !== "fresh" || (hasHistory(profile) && history?.state !== "fresh") ? "stale" : "fresh";
+  const changes: ChangesPage["changes"] = [];
+  for (const event of entries) {
+    if (event.change) changes.push(event.change);
+    else if (event.leverage) {
+      const { instrument, side, before, after } = event.leverage;
+      changes.push({ id: event.id, instrument, side, before, after, kind: "leverage", unit: "×", at: event.at, source: event.source });
+    }
+  }
+  return { state, snapshot: { changes, nextCursor, storage: "neon", incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
 }

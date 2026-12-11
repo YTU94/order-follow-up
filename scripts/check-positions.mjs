@@ -157,7 +157,7 @@ try {
   if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
 
-const { closedSignalsPage, closedSignalsHistory } = await import('../lib/position-changes.ts');
+const { binanceArchivePage, closedSignalsPage, closedSignalsHistory } = await import('../lib/position-changes.ts');
 const close = trade(42, '平仓', '平仓数量：5 BTC\n开仓均价：100 USDT\n标记价格：99 USDT\n已实现盈亏：-8.50 USDT (-2.5%)');
 const settledPage = (positions, more = false) => closedSignalsPage(
   reportsPage({ status:'ok', lastSyncAt:now, positions, positionHasMore:more }), 100).snapshot;
@@ -173,6 +173,12 @@ assert.equal(missing.nextCursor, undefined);
 assert.equal(settledPage([trade(43,'平仓','平仓数量：0 BTC')]).positions.length, 0);
 assert.throws(() => settledPage([], true));
 const sourcePage = (positions, positionHasMore) => reportsPage({status:'ok',lastSyncAt:now,positions,positionHasMore});
+const leverage = trade(43, '持仓更新（杠杆 5x -> 10x）', '原仓位：3 BTC\n现仓位：3 BTC');
+const imported = binanceArchivePage(sourcePage([report(5, 3), leverage, close], false), 0);
+assert.deepEqual(imported.holdings[0].positions.map(row => row.quantity), [3]);
+assert.deepEqual(imported.leverage.map(row => [row.id, row.before, row.after]), [['signal:43', 5, 10]]);
+assert.deepEqual(imported.signals.changes.map(row => row.id), ['signal:42']);
+assert.equal(imported.signals.incomplete, false);
 const replay = [sourcePage([report(5,0)],true), sourcePage([close],true), sourcePage([close],false)];
 const full = await closedSignalsHistory(0, async offset => replay[offset]);
 assert.equal(full.snapshot.positions.length,1);
@@ -196,6 +202,8 @@ assert.equal(refreshed.snapshot.nextCursor, 'oldest');
 assert.deepEqual(refreshed.snapshot.ids, [4, 3, 1, 2]);
 assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join), packet([], undefined));
 assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
+const neonPage = { state: 'fresh', snapshot: { ids: [7, 4], nextCursor: 'db:4', storage: 'neon' } };
+assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyuanSource } = await import("../lib/catalog.ts");

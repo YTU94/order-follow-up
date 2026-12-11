@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Profile } from "../lib/catalog";
-import { assetOf, type Position, type Snapshot } from "../lib/model";
+import { assetOf, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, valueText } from "../lib/numbers";
 import { reportHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
@@ -10,25 +10,35 @@ import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 
+function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
+  const detected = source === "监测平仓记录";
+  const signal = source === "公开平仓信号";
+  if (source === "公开历史归档") return { price: "记录价格", pnl: "记录盈亏", time: "记录时间" };
+  return {
+    price: signal ? "平仓时标记价" : detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格",
+    pnl: detected ? "平仓前浮盈" : history ? "已实现盈亏" : estimated ? "浮盈估算" : "未实现盈亏",
+    time: signal ? "平仓信号时间" : detected ? "平仓检测时间" : history ? "平仓时间" : "开仓时间",
+  };
+}
+
 export function PositionsTable({ rows, history, snapshot, profile, stale }: { rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean }) {
   const { source, estimated } = snapshot;
   const { t, language } = useLanguage();
-  const detected = source === "监测平仓记录";
-  const signal = source === "公开平仓信号";
-  const priceLabel = signal ? "平仓时标记价" : detected ? "平仓前标记价" : history ? "平仓均价" : "标记价格";
-  const pnlLabel = detected ? "平仓前浮盈" : history ? "已实现盈亏" : estimated ? "浮盈估算" : "未实现盈亏";
+  const labels = fieldLabels(source, history, estimated);
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
     <table>
       <thead><tr>
         <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th><th scope="col">{t("数量")}</th><th scope="col">{t("开仓均价")}</th>
-        <th scope="col">{t(priceLabel)}</th><th scope="col">{t(pnlLabel)}</th>
-        <th scope="col">{signal ? t("平仓信号时间") : detected ? t("平仓检测时间") : history ? t("平仓时间") : t("开仓时间")}</th>
+        <th scope="col">{t(labels.price)}</th><th scope="col">{t(labels.pnl)}</th>
+        <th scope="col">{t(labels.time)}</th>
       </tr></thead>
       <tbody>{rows.map((row) => {
         const coin = assetOf(row.instrument);
         const asset = findTopic(["watch", coin.toLowerCase()]);
         const profit = row.pnl === null ? "" : row.pnl > 0 ? "positive" : row.pnl < 0 ? "negative" : "";
-        return <tr key={row.id}>
+        const origin = row.source ?? source;
+        const record = origin === source ? labels : fieldLabels(origin, history, estimated);
+        return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
             <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small></span></span></th>
           <td><span className={`direction ${row.side ?? ""}`}>{row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}</span>
@@ -37,10 +47,11 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: { ro
           <td><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
           <td className="time-cell">{timeText(history ? row.closedAt : row.openedAt, language)}
+            {origin !== source && <small className="cell-meta">{t(origin)}</small>}
             <ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
-              label: t(row.pnl === null ? "数量" : pnlLabel), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
-              detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(priceLabel)} ${valueText(row.price)}`, source: [t(source), stale && t("上次快照")].filter(Boolean).join(" · "),
-              timeLabel: t(history && row.closedAt ? signal ? "平仓信号时间" : detected ? "平仓检测时间" : "平仓时间" : "快照时间"),
+              label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
+              detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
+              timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
               at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
               tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} /></td>
         </tr>;

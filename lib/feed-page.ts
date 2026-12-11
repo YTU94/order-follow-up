@@ -1,6 +1,6 @@
 import type { Reading } from "./model.ts";
 
-type Page = { nextCursor?: string };
+type Page = { nextCursor?: string; storage?: "neon" };
 export type Packet<T> = { state: Reading["state"]; snapshot: T | null; paged?: boolean };
 
 export function applyFeedPage<T extends Page>(
@@ -10,6 +10,7 @@ export function applyFeedPage<T extends Page>(
   const head = !cursor;
   const refresh = head && previous?.paged === true && Boolean(incoming.snapshot?.nextCursor);
   if (!merge || !previous?.snapshot || !incoming.snapshot || (head && !refresh)) return incoming;
+  if (previous.snapshot.storage !== incoming.snapshot.storage) return incoming;
   const combined = merge(previous.snapshot, incoming.snapshot, refresh);
   if (combined === incoming.snapshot) return incoming; // The source or pagination format changed.
   return {
