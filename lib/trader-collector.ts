@@ -5,12 +5,13 @@ import { compareHoldings } from "./position-changes.ts";
 import { hasHistory } from "./site.ts";
 import { quantities } from "./telegram/events.ts";
 import {
-  archivedTraders, prepareTraderArchive, saveTraderArchive, traderCheckMaxAge, traderProgress,
+  archivedTraders, prepareTraderArchive, readTraderArchiveProgress, saveTraderArchive, traderCheckMaxAge,
   type TraderArchiveEvent, type TraderArchiveProgress,
 } from "./trader-archive.ts";
 import { collectBinanceArchive, collectPositions, feedKeys } from "./upstream.ts";
 
 const unavailable = { state: "unavailable", snapshot: null } as const;
+const historyRefreshMs = 4 * 60_000;
 type Batch = { snapshots: Snapshot[]; events: Map<string, TraderArchiveEvent> };
 
 function addEvent(batch: Batch, event: TraderArchiveEvent) {
@@ -122,16 +123,19 @@ async function readHistory(profile: Profile, batch: Batch, cursor?: string) {
 }
 
 async function collectHistory(profile: Profile, batch: Batch, previous: TraderArchiveProgress["history"]) {
+  if (previous?.ready && previous.state === "fresh" && !previous.cursor && previous.checkedAt &&
+    Date.now() - Date.parse(previous.checkedAt) < historyRefreshMs) return previous;
+
   let history = previous;
   try {
     const head = await readHistory(profile, batch);
     const sameSource = previous?.source === head.source;
     history = {
-      source: head.source, updatedAt: head.updatedAt, state: head.stale ? "stale" : "fresh",
+      source: head.source, updatedAt: head.updatedAt, checkedAt: new Date().toISOString(), state: head.stale ? "stale" : "fresh",
       cursor: sameSource ? previous.cursor ?? head.cursor : head.cursor,
       ready: Boolean(sameSource && previous.ready), incomplete: head.incomplete,
     };
-    // Check new records on every tick. Resume older pages from the last committed cursor.
+    // Reconcile new records before resuming the last committed older cursor.
     const deadline = Date.now() + 22_000;
     for (let i = 0; history.cursor && i < 3 && Date.now() < deadline; i++) {
       const older = await readHistory(profile, batch, history.cursor);
@@ -148,9 +152,8 @@ async function collectHistory(profile: Profile, batch: Batch, previous: TraderAr
   return history;
 }
 
-async function collectTrader(profile: Profile) {
+async function collectTrader(profile: Profile, previous?: TraderArchiveProgress) {
   const batch: Batch = { snapshots: [], events: new Map() };
-  const previous = await traderProgress(profile);
   const baseline = previous ?? await seedFromArchive(profile, batch);
   const [incoming, history] = await Promise.all([
     collectPositions(profile, "current"),
@@ -165,7 +168,8 @@ async function collectTrader(profile: Profile) {
 
 export async function collectTraderArchives() {
   await prepareTraderArchive();
-  const results = await Promise.allSettled(archivedTraders.map(collectTrader));
+  const progress = await readTraderArchiveProgress();
+  const results = await Promise.allSettled(archivedTraders.map(profile => collectTrader(profile, progress.get(profile.key))));
   return Object.fromEntries(results.map((result, index) => {
     const key = archivedTraders[index].key;
     if (result.status === "fulfilled") return [key, result.value];

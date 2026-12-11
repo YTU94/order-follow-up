@@ -16,7 +16,7 @@ const pageSize = 15;
 export type TraderArchiveProgress = {
   checkedAt: string;
   current: Reading;
-  history?: { source: Source; updatedAt: string; state: State; cursor?: string; ready: boolean; incomplete?: boolean };
+  history?: { source: Source; updatedAt: string; checkedAt?: string; state: State; cursor?: string; ready: boolean; incomplete?: boolean };
 };
 
 export type TraderArchiveEvent = {
@@ -40,6 +40,14 @@ export async function prepareTraderArchive() {
 export async function traderProgress(profile: Profile) {
   const [row] = await db()`SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}`;
   return row?.packet as TraderArchiveProgress | undefined;
+}
+
+export async function readTraderArchiveProgress() {
+  const keys = archivedTraders.map(profile => jobKey(profile.key));
+  const rows = await db()`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`;
+  return new Map(archivedTraders.map(profile => [
+    profile.key, rows.find(row => row.feed_key === jobKey(profile.key))?.packet as TraderArchiveProgress | undefined,
+  ]));
 }
 
 export async function saveTraderArchive(
@@ -88,12 +96,14 @@ export async function readTraderArchiveHealth() {
     const current = progress?.current;
     const history = progress?.history;
     const checkedAt = progress?.checkedAt ?? null;
+    const historyState = checkedAt && history ? savedHistoryState(history, checkedAt) : "unavailable";
     const ready = Boolean(current?.snapshot && totals?.snapshots && checkedAt &&
-      Date.now() - Date.parse(checkedAt) < traderCheckMaxAge && (!hasHistory(profile) || history?.ready));
+      !expired(checkedAt) && (!hasHistory(profile) || (history?.ready && !expired(history.checkedAt ?? checkedAt))));
     return [profile.key, {
       ready, checkedAt, currentState: current?.state ?? "unavailable", source: current?.snapshot?.source ?? null,
       snapshots: totals?.snapshots ?? 0, events: totals?.events ?? 0, closes: totals?.closes ?? 0,
-      history: hasHistory(profile) ? history?.state ?? "unavailable" : "unsupported",
+      history: hasHistory(profile) ? historyState : "unsupported",
+      historyCheckedAt: history?.checkedAt ?? null,
       backfillPending: Boolean(history?.cursor && !history.ready),
     }];
   }));
@@ -131,7 +141,14 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
 }
 
 const unavailable = { state: "unavailable", snapshot: null } as const;
-const expired = (progress: TraderArchiveProgress) => Date.now() - Date.parse(progress.checkedAt) >= traderCheckMaxAge;
+function expired(checkedAt: string) {
+  const time = Date.parse(checkedAt);
+  return !Number.isFinite(time) || Date.now() - time >= traderCheckMaxAge;
+}
+
+function savedHistoryState(history: NonNullable<TraderArchiveProgress["history"]>, checkedAt: string): State {
+  return expired(history.checkedAt ?? checkedAt) ? "stale" : history.state;
+}
 
 export async function readTraderPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
   if (feed === "current") {
@@ -139,14 +156,14 @@ export async function readTraderPositions(profile: Profile, feed: Feed, cursor?:
     if (!progress) return unavailable;
     const current = progress.current;
     if (!current.snapshot) return current;
-    return { state: expired(progress) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: "neon" } };
+    return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: "neon" } };
   }
   if (!hasHistory(profile)) return { state: "unsupported", snapshot: null };
   const { entries, nextCursor, progress, source } = await traderEventPage(profile, true, cursor);
   if (!progress?.history) return unavailable;
   const history = progress.history;
   return {
-    state: expired(progress) || !history.ready ? "stale" : history.state,
+    state: history.ready ? savedHistoryState(history, progress.checkedAt) : "stale",
     snapshot: {
       source: source ?? history.source, updatedAt: history.updatedAt, nextCursor, storage: "neon",
       positions: entries.flatMap(event => event.close ? [{ ...event.close, source: event.source }] : []),
@@ -158,7 +175,8 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
   const { entries, nextCursor, progress } = await traderEventPage(profile, false, cursor);
   if (!progress) return unavailable;
   const history = progress.history;
-  const state = expired(progress) || progress.current.state !== "fresh" || (hasHistory(profile) && history?.state !== "fresh") ? "stale" : "fresh";
+  const state = expired(progress.checkedAt) || progress.current.state !== "fresh" ||
+    (hasHistory(profile) && (!history || savedHistoryState(history, progress.checkedAt) !== "fresh")) ? "stale" : "fresh";
   const changes: ChangesPage["changes"] = [];
   for (const event of entries) {
     if (event.change) changes.push(event.change);

@@ -16,7 +16,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const path = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
-      const response = await fetch(path, { signal: controller.signal, cache: "no-store" });
+      const response = await fetch(path, { signal: controller.signal });
       if (!response.ok) throw new Error("Source unavailable");
       const result: Packet<T> = await response.json();
       if ((!result.snapshot && result.state !== "unsupported") || (cursor && !result.snapshot)) throw new Error("Invalid feed response");

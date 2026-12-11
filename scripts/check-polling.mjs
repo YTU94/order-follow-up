@@ -292,3 +292,129 @@ test("Trader archive ticks jitter within 57–63 seconds and share a single sche
   failSend = false;
   assert.equal(await scheduleNextTraderPoll(), 60);
 });
+
+test("Trader current sampling continues while completed history waits and unfinished history retries", async t => {
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  const previousFetch = neonConfig.fetchFunction;
+  t.after(() => {
+    neonConfig.fetchFunction = previousFetch;
+    delete process.env.DATABASE_URL;
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(console, "warn", () => {});
+  const stamp = () => new Date().toISOString();
+  const sourceAt = new Date(start - 3_600_000).toISOString();
+  const okx = "aoying-okx";
+  const binance = "aoying-binance";
+  const star = "btc_xingchen";
+  const archiveKey = account => "job/trader-position-archive/" + account;
+  const traderAccounts = profiles.filter(profile => profile.source !== "telegram").map(profile => profile.key);
+  const sourceOf = account => account === okx ? "OKX 公开接口" : "公开监测快照";
+  const progress = new Map(traderAccounts.map(account => [archiveKey(account), {
+    checkedAt: stamp(), current: { state: "unavailable", snapshot: null },
+    history: [okx, binance, star].includes(account) ? {
+      source: sourceOf(account), updatedAt: sourceAt, state: "fresh", ready: true,
+      ...(account !== okx && { checkedAt: stamp() }),
+      ...(account === binance && { cursor: "signals:100" }),
+    } : undefined,
+  }]));
+
+  const currentReads = [];
+  const historyReads = [];
+  const binancePages = [];
+  let binancePageFails = true;
+  let okxFails = false;
+  const position = (account, updatedAt, nextCursor) => ({
+    state: "fresh", snapshot: { source: sourceOf(account), updatedAt, positions: [], nextCursor },
+  });
+  t.mock.module(new URL("../lib/upstream.ts", import.meta.url).href, { exports: {
+    feedKeys: {},
+    async collectPositions(profile, feed) {
+      if (feed === "current") {
+        currentReads.push(profile.key);
+        return position(profile.key, stamp());
+      }
+      historyReads.push(profile.key);
+      if (profile.key === okx && okxFails) throw new Error("history unavailable");
+      return position(profile.key, sourceAt);
+    },
+    async collectBinanceArchive(cursor) {
+      binancePages.push(cursor ?? "head");
+      if (cursor && binancePageFails) throw new Error("history page unavailable");
+      return { ...position(binance, sourceAt, cursor ? undefined : "signals:100"),
+        signals: { basis: "signal", changes: [] }, holdings: [], leverage: [] };
+    },
+  } });
+
+  const result = (columns, rows) => Response.json({ fields: columns.map(([name, dataTypeID]) => ({ name, dataTypeID })), rows });
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    const { query, params } = JSON.parse(body);
+    if (query.startsWith("SELECT to_regclass")) return result([["ready", 16]], [["t"]]);
+    if (query.startsWith("SELECT feed_key, packet")) {
+      return result([["feed_key", 25], ["packet", 3802]],
+        [...progress].map(([key, packet]) => [key, JSON.stringify(packet)]));
+    }
+    if (query.trimStart().startsWith("WITH saved AS")) {
+      progress.set(params[0], JSON.parse(params[1]));
+      return result([["saved", 16], ["snapshots", 23], ["events", 23]], [["t", "0", "0"]]);
+    }
+    if (query.startsWith("SELECT packet FROM watch_feed")) {
+      return result([["packet", 3802]], [[JSON.stringify(progress.get(params[0]))]]);
+    }
+    assert.ok(query.trimStart().startsWith("WITH page AS"));
+    return result([["progress", 3802], ["items", 3802]], [[JSON.stringify(progress.get(params.at(-1))), "[]"]]);
+  };
+  const { collectTraderArchives } = await import("../lib/trader-collector.ts");
+  const { readTraderPositions, readTraderChanges } = await import("../lib/trader-archive.ts");
+  const profile = profiles.find(profile => profile.key === okx);
+  const history = account => progress.get(archiveKey(account)).history;
+  async function tick() {
+    currentReads.length = 0;
+    const results = await collectTraderArchives();
+    assert.ok(traderAccounts.every(account => results[account].saved));
+    assert.deepEqual(currentReads.sort(), [...traderAccounts].sort());
+  }
+
+  await tick();
+  assert.deepEqual(historyReads, [okx], "Legacy history gets its own check time");
+  assert.deepEqual(binancePages, ["head", "signals:100"]);
+  assert.equal(history(binance).state, "stale");
+  assert.equal(history(binance).cursor, "signals:100");
+  assert.equal(history(okx).checkedAt, stamp());
+
+  t.mock.timers.tick(60_000);
+  binancePageFails = false;
+  await tick();
+  assert.deepEqual(historyReads, [okx]);
+  assert.deepEqual(binancePages, ["head", "signals:100", "head", "signals:100"]);
+  assert.equal(history(binance).state, "fresh");
+  assert.equal(history(binance).cursor, undefined);
+
+  t.mock.timers.tick(120_000);
+  await tick();
+  assert.deepEqual(historyReads, [okx]);
+  assert.equal(binancePages.length, 4);
+  assert.equal(history(okx).checkedAt, new Date(start).toISOString());
+  assert.equal(history(okx).updatedAt, sourceAt);
+  assert.equal((await readTraderPositions(profile, "history")).state, "fresh");
+
+  t.mock.timers.tick(60_000);
+  okxFails = true;
+  await tick();
+  assert.deepEqual(historyReads, [okx, okx, star]);
+  assert.equal(history(okx).state, "stale");
+  t.mock.timers.tick(60_000);
+  okxFails = false;
+  await tick();
+  assert.deepEqual(historyReads, [okx, okx, star, okx]);
+  assert.equal(history(okx).checkedAt, stamp());
+  assert.equal(history(okx).updatedAt, sourceAt);
+
+  t.mock.timers.tick(6 * 60_000);
+  progress.get(archiveKey(okx)).checkedAt = stamp();
+  assert.equal((await readTraderPositions(profile, "current")).state, "fresh");
+  assert.equal((await readTraderPositions(profile, "history")).state, "stale");
+  assert.equal((await readTraderChanges(profile)).state, "stale");
+  delete history(okx).checkedAt;
+  assert.equal((await readTraderPositions(profile, "history")).state, "fresh", "Old archive packets use the former age check");
+});

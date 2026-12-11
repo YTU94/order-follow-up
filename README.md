@@ -12,13 +12,13 @@ Gemini 风格的只读仓位看板。可筛选 5 个关注账户，查看公开�
 | 鎏渊（公域） | 从 [Telegram @liuyuan777](https://t.me/s/liuyuan777) 的公开预览读取持仓快照、仓位变动和全平记录，采用频道播报的时间和字段。 |
 | X、群消息、交易员信号 | 现阶段以公开索引补充正文、上下文和原图链接。X 可改用作者时间线及媒体扩展，需要有读取权限的 X API 应用。群内容可接入管理员授权的原始渠道；例如 Telegram Bot 在授权频道收到新增消息。作者授权的结构化导出也可用于历史回填。[X 时间线](https://docs.x.com/x-api/users/get-posts) · [Telegram Bot 消息范围](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get) |
 
-生产项目连接 Neon Postgres 免费实例。服务端用 `DATABASE_URL` 读取 `watch_feed` 的规范化首屏数据。持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。到期后按需刷新，上游故障时保留上一份成功快照并标记延迟。
+生产项目连接 Neon Postgres 免费实例。服务端用 `DATABASE_URL` 读取 `watch_feed` 的规范化首屏数据。持仓和异动缓存 55 秒，动态 110 秒，历史 120 秒。公开仓位接口的正常响应可在 Vercel CDN 共用 20 秒。上游故障时保留上一份成功快照并标记延迟。
 
 鎏渊的后台队列约每两分钟同步频道，首次运行迁移并逐页回填公开播报。事件以频道消息编号去重，历史和异动从 Neon 的 `position_events` 翻页。通过 `/api/health?check=liuyuan` 查看回填进度、最近成功采集时间和未解析消息编号。
 
-其他关注账户通过后台队列约每分钟采集。每轮随机安排 57–63 秒后的下一轮。初次运行会导入已存的每日样本及公开来源可翻到的历史。最新仓位保存在 `watch_feed`，持仓结构变化及每日样本保存在 `position_snapshots`，公开交易信号、平仓和快照推算的异动从 `position_events` 分页。快照推算保留观测时间与来源。通过 `/api/health?check=traders` 查看按账户汇总的采集状态和归档条数。
+其他关注账户通过后台队列约每分钟采集当前仓位。每轮随机安排 57–63 秒后的下一轮。初次运行会导入已存的每日样本及公开来源可翻到的历史。历史完成回填后每四分钟检查一次，有待处理的分页或失败时逐轮检查。最新仓位保存在 `watch_feed`，持仓结构变化及每日样本保存在 `position_snapshots`，公开交易信号、平仓和快照推算的异动从 `position_events` 分页。快照推算保留观测时间与来源。通过 `/api/health?check=traders` 查看按账户汇总的采集状态和归档条数。
 
-X 动态通过 Vercel Queues 约每两分钟采集一次公开索引。首屏快照先保存到 Neon，再写入 Vercel Runtime Cache。运行时缓存失效时，页面可从 Neon 读取最近快照。即使没有访问页面或 Telegram 订阅，已启动的 X 轮询也会继续。每日归档和 Telegram 轮询都可恢复中断的 X 任务。帖子何时可见仍取决于公开索引收录时间。
+X 动态与鎏渊历史共用 Vercel Queues 的两分钟轮询。X 首屏快照先保存到 Neon，再写入 Vercel Runtime Cache。运行时缓存失效时，页面可从 Neon 读取最近快照。每日归档和 Telegram 轮询都可恢复中断的动态采集。帖子何时可见仍取决于公开索引收录时间。
 
 Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。`watch_daily` 每天为每条数据流保留首份新鲜快照。先取得延迟快照时会暂存，等当天首份新鲜快照到达后替换。归档覆盖首次采集之后的每日样本，按 UTC 日期保留 90 天。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
 

@@ -1,13 +1,13 @@
-import { channels, profiles } from "../../../../lib/catalog";
-import { db } from "../../../../lib/db";
-import { pollSubscribers } from "../../../../lib/telegram/poller";
-import { scheduleNextTraderPoll, wakeLiuyuanPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule";
-import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events";
-import { collectTraderArchives } from "../../../../lib/trader-collector";
-import { trimArchive } from "../../../../lib/archive";
-import { recordArchive, recordPoll } from "../../../../lib/production-health";
-import { hasChanges, hasHistory } from "../../../../lib/site";
-import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream";
+import { channels, profiles } from "../../../../lib/catalog.ts";
+import { db } from "../../../../lib/db.ts";
+import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
+import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
+import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events.ts";
+import { collectTraderArchives } from "../../../../lib/trader-collector.ts";
+import { trimArchive } from "../../../../lib/archive.ts";
+import { recordArchive, recordPoll } from "../../../../lib/production-health.ts";
+import { hasChanges, hasHistory } from "../../../../lib/site.ts";
+import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream.ts";
 
 export const maxDuration = 60;
 
@@ -19,29 +19,33 @@ function seedXPoll() {
   return wakeXPoll().catch(() => console.warn("X activity polling could not be scheduled"));
 }
 
-function seedLiuyuanPoll() {
-  return wakeLiuyuanPoll().catch(() => console.warn("Liuyuan event polling could not be scheduled"));
-}
-
 function seedTraderPoll() {
   return wakeTraderPoll().catch(() => console.warn("Trader archive polling could not be scheduled"));
+}
+
+async function pollXActivity(deployment: string | undefined, startedAt: number, batchId: string) {
+  const { state, snapshot } = await refreshXActivity();
+  await recordPoll(deployment, "x", startedAt, { batchId, state });
+  console.info("X activity polling completed", {
+    state, sourceSyncedAt: snapshot?.updatedAt, latestPostId: snapshot?.items[0]?.id,
+  });
+  return state;
 }
 
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const body = await request.json().catch(() => null);
   if (body?.seed === true) {
-    await Promise.all([wakeXPoll(), wakePoll(), wakeLiuyuanPoll(), wakeTraderPoll()]);
+    await Promise.all([wakeXPoll(), wakePoll(), wakeTraderPoll()]);
     return Response.json({ queued: true }, { status: 202 });
   }
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
   if (body.pollLiuyuan === true) {
-    await wakeLiuyuanPoll();
-    const result = await collectLiuyuanEvents();
-    console.info("Liuyuan event polling completed", result);
-    return Response.json(result);
+    // Forward already queued Liuyuan ticks into the shared loop during rollout.
+    await wakeXPoll();
+    return Response.json({ queued: true }, { status: 202 });
   }
   if (body.pollTraders === true) {
     const nextInSeconds = await scheduleNextTraderPoll();
@@ -51,13 +55,14 @@ export async function POST(request: Request) {
     return Response.json(result);
   }
   if (body.pollX === true) {
-    await Promise.all([wakeXPoll(), seedLiuyuanPoll(), seedTraderPoll()]);
-    const { state, snapshot } = await refreshXActivity();
-    await recordPoll(deployment, "x", startedAt, { batchId: body.batchId, state });
-    console.info("X activity polling completed", {
-      state, sourceSyncedAt: snapshot?.updatedAt, latestPostId: snapshot?.items[0]?.id,
-    });
-    return Response.json({ state });
+    await Promise.all([wakeXPoll(), seedTraderPoll()]);
+    const [x, liuyuan] = await Promise.allSettled([
+      pollXActivity(deployment, startedAt, body.batchId), collectLiuyuanEvents(),
+    ]);
+    if (liuyuan.status === "fulfilled") console.info("Liuyuan event polling completed", liuyuan.value);
+    if (x.status === "rejected") throw x.reason;
+    if (liuyuan.status === "rejected") throw liuyuan.reason;
+    return Response.json({ state: x.value });
   }
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
   await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });
@@ -69,7 +74,7 @@ export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const day = new Date().toISOString().slice(0, 10);
   try {
-    await Promise.all([seedXPoll(), seedLiuyuanPoll(), seedTraderPoll()]);
+    await Promise.all([seedXPoll(), seedTraderPoll()]);
     const feeds = [
       ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
       ...profiles.filter(hasHistory).flatMap(p => {

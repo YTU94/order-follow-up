@@ -4,6 +4,14 @@ import { hasChanges } from "../../../lib/site";
 import { telegramCursor } from "../../../lib/liuyuan-telegram";
 import { isTraderArchiveCursor } from "../../../lib/trader-archive";
 
+function positionResponse(reading: { state: string; snapshot: unknown }, status: number) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (status === 200 && (reading.state === "fresh" || reading.state === "quiet")) {
+    headers.set("Vercel-CDN-Cache-Control", "public, s-maxage=20");
+  }
+  return Response.json(reading, { status, headers });
+}
+
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const profile = profiles.find(({ key }) => key === query.get("account"));
@@ -18,7 +26,7 @@ export async function GET(request: Request) {
       profile.key === "aoying-binance" ? /^(?:signals|snapshots):\d{1,5}$/ : /^[A-Za-z0-9_+=.:/-]{1,300}$/;
     if (!hasChanges(profile) || (cursor && !fromArchive && !cursorFormat.test(cursor))) return invalid();
     const reading = await changeFeed(profile, cursor);
-    return Response.json(reading, { status: reading.snapshot ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+    return positionResponse(reading, reading.snapshot ? 200 : 503);
   }
   if (feed !== "current" && feed !== "history") return invalid();
   if (cursor) {
@@ -29,8 +37,5 @@ export async function GET(request: Request) {
     if (feed !== "history" || (!valid && !fromArchive)) return invalid();
   }
   const reading = await positionFeed(profile, feed, cursor);
-  return Response.json(reading, {
-    status: reading.state === "unavailable" ? 503 : 200,
-    headers: { "Cache-Control": "no-store" },
-  });
+  return positionResponse(reading, reading.state === "unavailable" ? 503 : 200);
 }

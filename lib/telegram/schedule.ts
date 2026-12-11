@@ -8,7 +8,7 @@ const traderPollKey = "job/trader-archive-schedule";
 const traderPoll = { pollTraders: true } as const;
 
 async function schedulePoll(
-  message: { poll: true } | { pollX: true } | { pollLiuyuan: true }, key: string, updateId?: number,
+  message: { poll: true } | { pollX: true }, key: string, updateId?: number,
 ) {
   const now = Date.now();
   const slot = Math.floor(now / pollIntervalMs) + 1;
@@ -21,7 +21,6 @@ async function schedulePoll(
 
 export const wakePoll = (updateId?: number) => schedulePoll({ poll: true }, "tick-", updateId);
 export const wakeXPoll = () => schedulePoll({ pollX: true }, "x-tick-");
-export const wakeLiuyuanPoll = () => schedulePoll({ pollLiuyuan: true }, "liuyuan-tick-");
 
 export async function wakeTraderPoll() {
   const [row] = await db()`SELECT refresh_after > now() - interval '15 seconds' AS scheduled

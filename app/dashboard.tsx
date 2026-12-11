@@ -98,7 +98,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
   const showChanges = view === "overview" && hasChanges(selected);
-  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 60_000, mergeChanges);
+  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000, mergeChanges);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
