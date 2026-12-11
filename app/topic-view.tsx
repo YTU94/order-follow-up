@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
-import { type TopicAccounts } from "../lib/topic-data";
+import type { TopicAccounts, TraderStats } from "../lib/topic-data";
 import { siteName, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
@@ -11,8 +11,9 @@ import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionsTable } from "./positions-table";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
+import { TraderStatsSummary } from "./trader-stats";
 
-export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAccounts }) {
+export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: TopicAccounts; stats?: TraderStats }) {
   const { t, language } = useLanguage();
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -45,6 +46,7 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
         </OriginLink>)}
         {intro.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}
       </div>
+      {stats && <TraderStatsSummary stats={stats} />}
     </section>}
     {sides.length > 0 && <figure className="side-chart"><figcaption>{t("公开持仓方向分布")}</figcaption>
       <div className="side-chart-bar" aria-hidden="true">{sides.map(s => <i key={s.label} data-side={s.side} style={{ flexGrow: s.count }} />)}</div>

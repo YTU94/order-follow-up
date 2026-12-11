@@ -288,6 +288,16 @@ tbody tr:hover { background: #fafbff; }
 .trader-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 12px 24px; }
 .trader-summary dt { font-size: .82rem; font-weight: 650; }
 .trader-summary dd { margin-top: 4px; color: var(--muted); font-size: .9rem; line-height: 1.65; }
+.trader-stats { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--line); }
+.trader-stats h3 { font-size: 1rem; }
+.trader-stats p, .trader-stat-grid small { color: var(--muted); font-size: .78rem; line-height: 1.65; }
+.trader-stats p { margin-top: 4px; }
+.trader-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; margin: 12px 0; }
+.trader-stat-grid dd:first-of-type { color: var(--ink); font-weight: 630; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.trader-stat-grid dd + dd { margin-top: 0; }
+@media (max-width: 635px) {
+  .trader-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .topic-section article { border-top: 1px solid var(--line); padding: 12px 0; }
 .topic-account { padding-bottom: 12px; }
 .topic-account a, .topic-links strong { font-weight: 650; }

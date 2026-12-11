@@ -1,4 +1,4 @@
-import { readTopic } from "../../../lib/topic-data";
+import { readTraderTopic } from "../../../lib/topic-data";
 import { requireTopic, topicMetadata, type TopicRouteProps } from "../../../lib/topic-route";
 import { TopicView } from "../../topic-view";
 
@@ -8,5 +8,6 @@ export async function generateMetadata({ params }: TopicRouteProps) {
 
 export default async function Page({ params }: TopicRouteProps) {
   const topic = await requireTopic("trader", params);
-  return <TopicView topic={topic} accounts={await readTopic(topic)} />;
+  const { accounts, stats } = await readTraderTopic(topic);
+  return <TopicView topic={topic} accounts={accounts} stats={stats} />;
 }

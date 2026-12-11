@@ -308,6 +308,46 @@ assert.equal(findTopic(["watch", "btc", "extra"]), undefined);
 assert.equal(findTopic(["trader", "unknown"]), undefined);
 console.log("Topic paths, exact asset matching, direction and account groups checked.");
 
+const { summarizeTraderStats, traderStatsDays, binanceSignalSource } = await import("../lib/trader-stats.ts");
+const statsTo = Date.parse("2026-12-11T04:00:00Z");
+const day = 86_400_000;
+const statsFrom = statsTo - traderStatsDays * day;
+const statSignal = (id, kind, dayOffset, before, after, accountKey = "aoying-binance") => ({
+  accountKey, source: binanceSignalSource, closed: null,
+  change: { id, kind, at: statsFrom + dayOffset * day, instrument: "BTCUSDT", side: "long", unit: "BTC", before, after },
+});
+const statClose = (dayOffset, values) => ({
+  accountKey: "aoying-okx", source: "OKX 公开接口", change: null,
+  closed: { ...history, closedAt: statsFrom + dayOffset * day, openedAt: null, leverage: null, ...values },
+});
+const signalClose = statSignal("close", "close", 3, 1, 0);
+signalClose.closed = { ...history, id: "close", instrument: "BTCUSDT", side: "long",
+  closedAt: signalClose.change.at, openedAt: null, leverage: 8 };
+const latest = { source: "币安公开组合", updatedAt: new Date(statsTo).toISOString(), positions: [
+  { ...current, instrument: "BTC-USDT-SWAP", side: "long", leverage: 10 },
+  { ...current, instrument: "NVDAUSDT", side: null, leverage: Infinity },
+  { ...current, instrument: "SOLUSDT", quantity: 0, leverage: 99 },
+] };
+const traderStats = summarizeTraderStats([latest, { ...latest, updatedAt: new Date(statsFrom - 1).toISOString() }], [
+  statSignal("open", "open", -2, 0, 2),
+  statClose(-1, { instrument: "SOLUSDT", leverage: 99 }),
+  statSignal("reduce", "reduce", 1, 2, 1),
+  statClose(2, { openedAt: statsFrom + day, leverage: 5 }),
+  signalClose,
+  statClose(4, { side: null, openedAt: statsFrom + 5 * day, leverage: 0 }),
+  statClose(traderStatsDays + 1, { leverage: 99 }),
+], statsFrom, statsTo);
+assert.deepEqual(traderStats, {
+  from: statsFrom, to: statsTo, current: 2, closed: 3,
+  assets: [["BTC", 2], ["ETH", 2], ["NVDA", 1]], assetSamples: 5, long: 2, short: 1,
+  medianMs: 3 * day, durationSamples: 2, leverage: { low: 5, high: 10, samples: 3 },
+});
+for (const opening of [statSignal("other", "open", 0, 0, 1, "other-account"), statSignal("gap", "open", 0, 0, 2)]) {
+  assert.equal(summarizeTraderStats([], [opening, signalClose], statsFrom, statsTo).medianMs, null);
+}
+assert.equal(summarizeTraderStats([], [], statsFrom, statsTo).leverage, null);
+console.log("Trader sample window, source-matched durations, asset counts, direction and leverage verified.");
+
 const { reportHref } = await import("../lib/site.ts");
 assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/history?account=liuyuan&symbol=BTC-USDT-SWAP#positions-title");
 assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/?symbol=NVDAUSDT#changes");

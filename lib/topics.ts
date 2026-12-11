@@ -26,10 +26,10 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
     coverage: "当前仓位取频道最近一份可识别的持仓快照，近期平仓取自已归档的频道播报。",
   },
   chaodi_jiedao: {
-    title: "Eth孙满仓币安合约持仓与平仓记录",
-    summary: "Eth孙满仓是币安合约跟单交易员，在币安广场分享 ETH 和 BTC 的交易复盘。这里可查看公开持仓、多空方向及近期平仓记录。",
+    title: "Eth孙满仓币安合约持仓与交易概况",
+    summary: "Eth孙满仓是币安合约跟单交易员，在币安广场分享 ETH 和 BTC 的交易复盘。这里汇总公开持仓、多空方向与可用的交易样本。",
     trading: "Eth孙满仓在币安广场简介中将空仓描述为常态，强调等待合适的开仓机会。",
-    coverage: monitoredCoverage,
+    coverage: "当前持仓来自币安公开组合或监测快照，按可取得的公开记录统计交易概况。",
     squareUrl: "https://www.binance.com/zh-CN/square/profile/Square-Creator-20fb2c78da6c1",
   },
 };
