@@ -2,7 +2,7 @@ import { getCache } from "@vercel/functions";
 import { storedFeed } from "./archive.ts";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
-import { binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
+import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
@@ -144,7 +144,7 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   return emptyOkx ?? { state: profile.okxCode ? "unavailable" : "unsupported", snapshot: null };
 }
 
-async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
+export async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
   try {
     if (profile.source === "telegram") return feed === "history" ? await liuyuanEventHistory(cursor) : await liuyuanPositions(previous);
     const [reading, roi] = await Promise.all([readPositions(profile, feed, cursor), feed === "current" ? officialPerformance(profile) : undefined]);
@@ -241,6 +241,12 @@ export async function activityFeed(channel: ActivitySource, offset: number) {
 async function binancePage(offset: number, size: number, origin = original) {
   const query = new URLSearchParams({ limit: "1", offset: "0", positionLimit: String(size), positionOffset: String(offset), muteLimit: "1", muteOffset: "0" });
   return reportsPage(await json(origin + "messages?" + query, 60, 3500));
+}
+
+export async function collectBinanceArchive(cursor?: string) {
+  const offset = Number(cursor?.slice("signals:".length) ?? 0);
+  const page = await binancePage(offset, 100).catch(() => binancePage(offset, 100, "https://qwer22.com/api/ao-ying/"));
+  return binanceArchivePage(page, offset);
 }
 
 async function binanceChangeFeed(cursor?: string) {

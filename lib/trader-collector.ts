@@ -1,0 +1,175 @@
+import type { Profile } from "./catalog.ts";
+import { db } from "./db.ts";
+import { timeMs, type ChangesPage, type Position, type Reading, type Snapshot, type Source } from "./model.ts";
+import { compareHoldings } from "./position-changes.ts";
+import { hasHistory } from "./site.ts";
+import { quantities } from "./telegram/events.ts";
+import {
+  archivedTraders, prepareTraderArchive, saveTraderArchive, traderCheckMaxAge, traderProgress,
+  type TraderArchiveEvent, type TraderArchiveProgress,
+} from "./trader-archive.ts";
+import { collectBinanceArchive, collectPositions, feedKeys } from "./upstream.ts";
+
+const unavailable = { state: "unavailable", snapshot: null } as const;
+type Batch = { snapshots: Snapshot[]; events: Map<string, TraderArchiveEvent> };
+
+function addEvent(batch: Batch, event: TraderArchiveEvent) {
+  const key = event.source + "\n" + event.id;
+  batch.events.set(key, { ...batch.events.get(key), ...event });
+}
+
+function addCloses(batch: Batch, snapshot: Snapshot) {
+  for (const close of snapshot.positions) {
+    const at = timeMs(close.closedAt);
+    if (!at || !close.id) continue;
+    const { id, instrument, side, quantity, unit } = close;
+    const event: TraderArchiveEvent = { source: snapshot.source, id, at, kind: "close", close };
+    if (side && quantity && quantity > 0 && unit) {
+      event.change = { id, instrument, side, unit, at, kind: "close", before: quantity, after: 0, source: snapshot.source };
+    }
+    addEvent(batch, event);
+  }
+}
+
+function addChanges(batch: Batch, snapshot: ChangesPage) {
+  const observed = snapshot.basis === "snapshots";
+  const source = snapshot.source ?? (observed ? "公开监测快照" : "公开平仓信号");
+  for (const change of snapshot.changes) {
+    addEvent(batch, {
+      source, id: change.id, at: change.at, kind: change.kind, change: { ...change, source, observed },
+    });
+  }
+}
+
+async function seedFromArchive(profile: Profile, batch: Batch) {
+  const currentKey = feedKeys.position(profile, "current");
+  const historyKey = feedKeys.position(profile, "history");
+  const changesKey = feedKeys.change(profile);
+  const keys = [currentKey, historyKey, changesKey];
+  const rows = await db()`
+    SELECT feed_key, collected_at, packet FROM watch_daily WHERE feed_key = ANY(${keys}::text[])
+    UNION ALL
+    SELECT feed_key, collected_at, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])
+    ORDER BY collected_at NULLS FIRST`;
+  let current: Reading = unavailable;
+  let history: TraderArchiveProgress["history"];
+  for (const row of rows) {
+    if (row.feed_key === changesKey) {
+      const reading = row.packet as { snapshot: ChangesPage | null } | null;
+      if (reading?.snapshot) addChanges(batch, reading.snapshot);
+      continue;
+    }
+    const reading = row.packet as Reading | null;
+    if (!reading?.snapshot) continue;
+    if (row.feed_key === historyKey) {
+      addCloses(batch, reading.snapshot);
+      history = { source: reading.snapshot.source, updatedAt: reading.snapshot.updatedAt, state: "stale", ready: false };
+    } else {
+      batch.snapshots.push(reading.snapshot);
+      current = reading;
+    }
+  }
+  return { current, history };
+}
+
+function retainedCurrent(incoming: Reading, previous: Reading): Reading {
+  if (!previous.snapshot || incoming.state === "unsupported") return incoming;
+  const older = incoming.snapshot?.source === previous.snapshot.source && incoming.snapshot.updatedAt < previous.snapshot.updatedAt;
+  return incoming.state === "unavailable" || older ? { state: "stale", snapshot: previous.snapshot } : incoming;
+}
+
+function signature(positions: Position[]) {
+  return positions.map(row => JSON.stringify([row.instrument, row.side, row.unit, row.quantity, row.entry, row.leverage])).sort().join("\n");
+}
+
+function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous: Reading) {
+  const next = current.snapshot;
+  if (!next) return;
+  const last = previous.snapshot;
+  if (!last || last.source !== next.source || next.updatedAt.slice(0, 10) !== last.updatedAt.slice(0, 10) ||
+    signature(next.positions) !== signature(last.positions)) batch.snapshots.push(next);
+
+  if (current.state !== "fresh" || previous.state !== "fresh" || last?.source !== next.source) return;
+  const at = Date.parse(next.updatedAt), before = Date.parse(last.updatedAt);
+  if (at <= before || at - before > traderCheckMaxAge) return;
+  const oldHoldings = quantities(last), newHoldings = quantities(next);
+  if (!oldHoldings || !newHoldings) return;
+  const changes = compareHoldings({ id: last.updatedAt, at: before, holdings: oldHoldings },
+    { id: next.updatedAt, at, holdings: newHoldings });
+  for (const row of changes) {
+    if (profile.key !== "aoying-binance" && hasHistory(profile) && (row.kind === "close" || row.kind === "open")) continue;
+    const change = { ...row, id: "observed:" + row.id, source: next.source, observed: true };
+    addEvent(batch, { source: next.source, id: change.id, at, kind: change.kind, change });
+  }
+}
+
+async function readHistory(profile: Profile, batch: Batch, cursor?: string) {
+  const aoying = profile.key === "aoying-binance";
+  const page = aoying ? await collectBinanceArchive(cursor) : await collectPositions(profile, "history", cursor);
+  if (!page.snapshot) throw new Error("Public trade history unavailable");
+  addCloses(batch, page.snapshot);
+  if ("signals" in page) {
+    addChanges(batch, page.signals);
+    for (const { id, at, ...leverage } of page.leverage) {
+      addEvent(batch, { source: page.snapshot.source, id, at, kind: "leverage", leverage });
+    }
+    batch.snapshots.push(...page.holdings);
+  }
+  return {
+    source: page.snapshot.source, cursor: page.snapshot.nextCursor, updatedAt: page.snapshot.updatedAt,
+    stale: page.state === "stale", incomplete: "signals" in page && Boolean(page.signals.incomplete),
+  };
+}
+
+async function collectHistory(profile: Profile, batch: Batch, previous: TraderArchiveProgress["history"]) {
+  let history = previous;
+  try {
+    const head = await readHistory(profile, batch);
+    const sameSource = previous?.source === head.source;
+    history = {
+      source: head.source, updatedAt: head.updatedAt, state: head.stale ? "stale" : "fresh",
+      cursor: sameSource ? previous.cursor ?? head.cursor : head.cursor,
+      ready: Boolean(sameSource && previous.ready), incomplete: head.incomplete,
+    };
+    // Check new records on every tick. Resume older pages from the last committed cursor.
+    const deadline = Date.now() + 22_000;
+    for (let i = 0; history.cursor && i < 3 && Date.now() < deadline; i++) {
+      const older = await readHistory(profile, batch, history.cursor);
+      if (older.source !== history.source || older.cursor === history.cursor) throw new Error("History cursor did not advance");
+      history.cursor = older.cursor;
+      if (older.stale) history.state = "stale";
+      history.incomplete ||= older.incomplete;
+    }
+    history.ready ||= !history.cursor;
+  } catch (error) {
+    console.warn("Trader history collection delayed", profile.key, error instanceof Error ? error.message : "source failed");
+    if (history) history = { ...history, state: "stale" };
+  }
+  return history;
+}
+
+async function collectTrader(profile: Profile) {
+  const batch: Batch = { snapshots: [], events: new Map() };
+  const previous = await traderProgress(profile);
+  const baseline = previous ?? await seedFromArchive(profile, batch);
+  const [incoming, history] = await Promise.all([
+    collectPositions(profile, "current"),
+    hasHistory(profile) ? collectHistory(profile, batch, baseline.history) : undefined,
+  ]);
+  const current = retainedCurrent(incoming, baseline.current);
+  saveCurrent(profile, batch, current, baseline.current);
+  const progress = { current, history, checkedAt: new Date().toISOString() };
+  const wrote = await saveTraderArchive(profile, previous, progress, batch.snapshots, [...batch.events.values()]);
+  return { ...wrote, current: current.state, history: history?.state, backfilled: history?.ready };
+}
+
+export async function collectTraderArchives() {
+  await prepareTraderArchive();
+  const results = await Promise.allSettled(archivedTraders.map(collectTrader));
+  return Object.fromEntries(results.map((result, index) => {
+    const key = archivedTraders[index].key;
+    if (result.status === "fulfilled") return [key, result.value];
+    console.warn("Trader archive write failed", key, result.reason instanceof Error ? result.reason.message : "write failed");
+    return [key, { failed: true }];
+  }));
+}

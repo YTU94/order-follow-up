@@ -1,4 +1,4 @@
-import { decimal, isoTime, timeMs, type ChangesPage, type Holding, type Position, type PositionChange, type Reading, type State } from "./model.ts";
+import { decimal, isoTime, timeMs, type ChangesPage, type Holding, type Position, type PositionChange, type Reading, type Snapshot, type State } from "./model.ts";
 
 export type HoldingsReport = { id: string; at: number; holdings: Holding[] };
 
@@ -27,7 +27,7 @@ function observationTime(text: string) {
   return at && at <= Date.now() + 60_000 ? at : null;
 }
 
-function parseBinanceReport(raw: unknown): HoldingsReport | null {
+function parseBinanceReport(raw: unknown): (HoldingsReport & { snapshot: Snapshot }) | null {
   const row = raw as { id?: unknown; type?: unknown; text?: unknown } | null;
   if (row?.type !== "position" || !/^\d{1,24}$/.test(String(row.id)) || typeof row.text !== "string") return null;
   const text = row.text.normalize("NFKC").replace(/\r/g, "");
@@ -38,6 +38,7 @@ function parseBinanceReport(raw: unknown): HoldingsReport | null {
   if (!at || count !== blocks.length || (!count && !/^当前无持仓[ \t]*$/m.test(text))) return null;
 
   const holdings: Holding[] = [];
+  const positions: Position[] = [];
   const keys = new Set<string>();
   for (const block of blocks) {
     const instrument = /^币种:[ \t]*([A-Z0-9_-]{2,48})\s/.exec(block)?.[1];
@@ -48,9 +49,19 @@ function parseBinanceReport(raw: unknown): HoldingsReport | null {
     const id = instrument + ":" + direction;
     if (keys.has(id)) return null;
     keys.add(id);
-    holdings.push({ instrument, side: direction === "做多" ? "long" : "short", unit: amount[2], quantity });
+    const holding = { instrument, side: direction === "做多" ? "long" : "short", unit: amount[2], quantity } as const;
+    holdings.push(holding);
+    const fields = new Map([...block.matchAll(/^([^:\n]+):[ \t]*([^\n]*)/gm)].map(([, key, value]) => [key, value]));
+    const numeric = (key: string) => decimal(fields.get(key)?.match(/^[+-]?\d+(?:\.\d+)?/)?.[0]);
+    const rate = decimal(fields.get("浮动收益")?.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1]);
+    positions.push({
+      id, ...holding, currency: instrument.match(/USDT$|USDC$/)?.[0] ?? "",
+      leverage: numeric("实际杠杆"), entry: numeric("开仓均价"), price: numeric("标记价格"),
+      margin: numeric("保证金"), pnl: numeric("浮动收益"), roi: rate === null ? null : rate / 100,
+      openedAt: null, closedAt: null,
+    });
   }
-  return { id: String(row.id), at, holdings };
+  return { id: String(row.id), at, holdings, snapshot: { source: "公开监测快照", updatedAt: isoTime(at), positions } };
 }
 
 type SourceRow = { id?: unknown; type?: unknown; text?: unknown };
@@ -87,7 +98,7 @@ function tradeSignal(id: unknown, text: string): PositionChange | null {
   return { id: "signal:" + id, at, instrument, side: direction.endsWith("多") ? "long" : "short", kind, before, after, unit };
 }
 
-export function signalPage(data: ReportsPage, offset: number) {
+export function signalPage(data: ReportsPage, offset: number, limit = 15) {
   const changes: PositionChange[] = [];
   let incomplete = false, used = 0;
   for (const row of data.positions) {
@@ -96,11 +107,39 @@ export function signalPage(data: ReportsPage, offset: number) {
     const signal = tradeSignal(row.id, row.text.normalize("NFKC"));
     if (signal) changes.push(signal);
     else incomplete = true;
-    if (changes.length === 15) break;
+    if (changes.length === limit) break;
   }
   const more = used > 0 && (used < data.positions.length || data.positionHasMore);
   const snapshot: ChangesPage = { basis: "signal", changes, incomplete, nextCursor: more ? "signals:" + (offset + used) : undefined };
   return { state: reportState(data), snapshot };
+}
+
+export function binanceArchivePage(data: ReportsPage, offset: number) {
+  const history = closedSignalsPage(data, offset);
+  const signals = signalPage(data, offset, Infinity).snapshot;
+  const reports = data.positions.filter((row): row is SourceRow & { text: string } =>
+    row?.type === "position" && typeof row.text === "string" && row.text.startsWith("熬鹰交易信号"));
+  const leverage = reports.flatMap(row => {
+    const text = row.text.normalize("NFKC");
+    const update = /注意[,，][ \t]*持仓更新[ \t]*\(杠杆[ \t]*(\d+(?:\.\d+)?)x[ \t]*->[ \t]*(\d+(?:\.\d+)?)x\)/.exec(text);
+    const instrument = /^币种:[ \t]*([A-Z0-9_-]{2,48})\s/m.exec(text)?.[1];
+    const side = /^方向:[ \t]*做(多|空)(?=\s|$)/m.exec(text)?.[1];
+    const amount = /^现仓位:[ \t]*(\d+(?:\.\d+)?)[ \t]+([A-Za-z0-9_-]{1,32})[ \t]*$/m.exec(text);
+    const at = observationTime(text);
+    if (!update || !instrument || !side || !amount || !at || !/^\d{1,24}$/.test(String(row.id))) return [];
+    return [{
+      id: "signal:" + row.id, at, instrument, side: side === "多" ? "long" as const : "short" as const,
+      quantity: Number(amount[1]), unit: amount[2], before: Number(update[1]), after: Number(update[2]),
+    }];
+  });
+  signals.incomplete = reports.length > signals.changes.length + leverage.length;
+  return {
+    ...history, signals, leverage,
+    holdings: data.positions.flatMap(row => {
+      const report = parseBinanceReport(row);
+      return report ? [report.snapshot] : [];
+    }),
+  };
 }
 
 export function closedSignalsPage(data: ReportsPage, offset: number) {

@@ -64,6 +64,7 @@ export function qwerPositions(payload: unknown, profile: Profile): Reading {
     row = object(object(body.leaders)[profile.key]);
     if (row.key !== profile.key) throw new Error("Mismatched lead account");
   }
+  if (!Array.isArray(row.positions)) throw new Error("Missing monitored positions");
   const updatedAt = isoTime(profile.source === "native" ? row.positionsObservedAt : row.observedAt);
   const estimated = profile.source === "native";
   const positions = list(row.positions).map((item, index) => position(item, `position-${index}`, null, estimated));
@@ -77,7 +78,7 @@ export function qwerPositions(payload: unknown, profile: Profile): Reading {
 
 export function qwerHistory(payload: unknown, key: string): Reading {
   const body = object(payload);
-  if (body.source !== key) throw new Error("Mismatched history source");
+  if (body.source !== key || !Array.isArray(body.records)) throw new Error("Invalid monitored history");
   const records = list(body.records).map(object);
   const seen = new Set<string>();
   const positions: Position[] = [];

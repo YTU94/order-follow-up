@@ -75,6 +75,8 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   before: number;
   after: number;
   at: number;
+  source?: Source;
+  observed?: boolean;
 };
 export type ChangesPage = { source?: Source; changes: PositionChange[]; basis?: "signal" | "snapshots"; nextCursor?: string; incomplete?: boolean };
 
