@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { type TopicAccounts } from "../lib/topic-data";
 import { siteName, pageHref } from "../lib/site";
-import { topicText, type Topic } from "../lib/topics";
+import { topicText, traderIntros, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
-import { Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionsTable } from "./positions-table";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
@@ -23,6 +23,7 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [router]);
   const { title, description } = topicText(topic, t, language === "en");
+  const intro = topic.kind === "trader" ? traderIntros[topic.slug] : undefined;
   const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
   const sides = (["long", "short", null] as const).map(side => ({
     side, count: positions.filter(p => p.side === side).length, label: t(side === "long" ? "多仓" : side === "short" ? "空仓" : "方向未披露"),
@@ -32,6 +33,19 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
     <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link></nav>
       <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div></header>
     <section className="topic-intro"><h1>{title}</h1><p>{description}</p>{topic.kind !== "strategy" && <SubscribeLink targetId={topic.slug} />}</section>
+    {intro && <section className="panel topic-section" aria-labelledby="trader-intro-title">
+      <header><h2 id="trader-intro-title">{t("交易员介绍")}</h2></header>
+      <dl className="trader-summary">
+        <div><dt>{t("交易特点")}</dt><dd>{t(intro.trading)}</dd></div>
+        <div><dt>{t("记录口径")}</dt><dd>{t(intro.coverage)}</dd></div>
+      </dl>
+      <div className="source-links">
+        {accounts.map(({ profile }) => <OriginLink key={profile.key} href={profile.url}>
+          {profile.source === "telegram" ? t("查看 Telegram 频道") : `${t(profile.platform)} ${t("带单主页")}`}
+        </OriginLink>)}
+        {intro.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}
+      </div>
+    </section>}
     {sides.length > 0 && <figure className="side-chart"><figcaption>{t("公开持仓方向分布")}</figcaption>
       <div className="side-chart-bar" aria-hidden="true">{sides.map(s => <i key={s.label} data-side={s.side} style={{ flexGrow: s.count }} />)}</div>
       <div className="side-chart-legend">{sides.map(s => <span key={s.label}>{s.label} · {s.count} {t("笔")}</span>)}</div></figure>}

@@ -232,7 +232,10 @@ export default function Dashboard({ view, selected, channel, position, activity,
                   <div><dt>{t(telegramPositions ? "仓位快照时间" : "最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
                   {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
                 </dl>
-                <OriginLink className="text-link" href={selected.url}>{t(selected.source === "telegram" ? "查看 Telegram 频道" : "查看平台账户")}</OriginLink>
+                <div className="source-links">
+                  <Link prefetch={false} href={`/trader/${traderSlug(selected)}`}>{t("交易员介绍")}</Link>
+                  <OriginLink href={selected.url}>{t(selected.source === "telegram" ? "查看 Telegram 频道" : "查看平台账户")}</OriginLink>
+                </div>
               </section>
               <section className="panel companion-card activity-card">
                 <div className="companion-heading"><span className="icon-tile blue"><Activity size={17} /></span><h2>{t("公开动态")}</h2></div>
