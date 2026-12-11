@@ -1,7 +1,7 @@
 import { channels, profiles } from "../../../../lib/catalog";
 import { db } from "../../../../lib/db";
 import { pollSubscribers } from "../../../../lib/telegram/poller";
-import { wakeLiuyuanPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule";
+import { scheduleNextTraderPoll, wakeLiuyuanPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule";
 import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events";
 import { collectTraderArchives } from "../../../../lib/trader-collector";
 import { trimArchive } from "../../../../lib/archive";
@@ -44,9 +44,10 @@ export async function POST(request: Request) {
     return Response.json(result);
   }
   if (body.pollTraders === true) {
-    await wakeTraderPoll();
+    const nextInSeconds = await scheduleNextTraderPoll();
+    if (nextInSeconds === null) return Response.json({ skipped: true });
     const result = await collectTraderArchives();
-    console.info("Trader archive polling completed", result);
+    console.info("Trader archive polling completed", { nextInSeconds, accounts: result });
     return Response.json(result);
   }
   if (body.pollX === true) {

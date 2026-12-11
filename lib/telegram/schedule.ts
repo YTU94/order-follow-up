@@ -1,11 +1,14 @@
 import { QueueClient } from "@vercel/queue";
+import { db } from "../db.ts";
 
 const queue = new QueueClient({ region: "iad1" });
 const topic = "telegram-position-poll";
 export const pollIntervalMs = 120_000;
+const traderPollKey = "job/trader-archive-schedule";
+const traderPoll = { pollTraders: true } as const;
 
 async function schedulePoll(
-  message: { poll: true } | { pollX: true } | { pollLiuyuan: true } | { pollTraders: true }, key: string, updateId?: number,
+  message: { poll: true } | { pollX: true } | { pollLiuyuan: true }, key: string, updateId?: number,
 ) {
   const now = Date.now();
   const slot = Math.floor(now / pollIntervalMs) + 1;
@@ -19,7 +22,40 @@ async function schedulePoll(
 export const wakePoll = (updateId?: number) => schedulePoll({ poll: true }, "tick-", updateId);
 export const wakeXPoll = () => schedulePoll({ pollX: true }, "x-tick-");
 export const wakeLiuyuanPoll = () => schedulePoll({ pollLiuyuan: true }, "liuyuan-tick-");
-export const wakeTraderPoll = () => schedulePoll({ pollTraders: true }, "trader-archive-tick-");
+
+export async function wakeTraderPoll() {
+  const [row] = await db()`SELECT refresh_after > now() - interval '15 seconds' AS scheduled
+    FROM watch_feed WHERE feed_key = ${traderPollKey}`;
+  if (row?.scheduled) return;
+  await queue.send(topic, traderPoll, {
+    idempotencyKey: "trader-archive-recovery-" + Math.floor(Date.now() / pollIntervalMs),
+    retentionSeconds: 3600,
+  });
+}
+
+export async function scheduleNextTraderPoll() {
+  const delaySeconds = 57 + Math.floor(Math.random() * 7);
+  const lease = crypto.randomUUID();
+  const sql = db();
+  // Queue retries and recovery messages share one due time.
+  const [claimed] = await sql`
+    INSERT INTO watch_feed (feed_key, lease_id, refresh_after)
+    VALUES (${traderPollKey}, ${lease}, now() + make_interval(secs => ${delaySeconds}::int))
+    ON CONFLICT (feed_key) DO UPDATE SET lease_id = EXCLUDED.lease_id, refresh_after = EXCLUDED.refresh_after
+    WHERE watch_feed.refresh_after <= now()
+    RETURNING lease_id`;
+  if (!claimed) return null;
+  try {
+    await queue.send(topic, traderPoll, {
+      idempotencyKey: "trader-archive-tick-" + lease, delaySeconds, retentionSeconds: 3600,
+    });
+  } catch (error) {
+    await sql`UPDATE watch_feed SET refresh_after = '-infinity', lease_id = NULL
+      WHERE feed_key = ${traderPollKey} AND lease_id = ${lease}`.catch(() => console.warn("Trader archive schedule release failed"));
+    throw error;
+  }
+  return delaySeconds;
+}
 
 export async function wakeDeliveries(batchId: string) {
   await queue.send(topic, { drain: true }, {

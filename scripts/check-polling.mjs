@@ -231,3 +231,64 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   assert.deepEqual(await pollSubscribers(batchId), { active: false, sent: 0 });
   assert.deepEqual(queued, []);
 });
+
+test("Trader archive ticks jitter within 57–63 seconds and share a single schedule", async t => {
+  const previousUrl = process.env.DATABASE_URL;
+  const previousFetch = neonConfig.fetchFunction;
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+    neonConfig.fetchFunction = previousFetch;
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  let random = 0;
+  t.mock.method(Math, "random", () => random);
+  const queued = [];
+  let failSend = false;
+  t.mock.module("@vercel/queue", { exports: { QueueClient: class {
+    async send(topic, message, options) {
+      assert.equal(topic, "telegram-position-poll");
+      assert.deepEqual(message, { pollTraders: true });
+      if (failSend) throw new Error("queue offline");
+      queued.push(options);
+    }
+  } } });
+  const { scheduleNextTraderPoll, wakeTraderPoll } = await import("../lib/telegram/schedule.ts?traders");
+  let due = -Infinity;
+  let lease;
+  const response = (name, type, rows) => Response.json({ fields: [{ name, dataTypeID: type }], rows });
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    const { query, params } = JSON.parse(body);
+    assert.equal(params[0], "job/trader-archive-schedule");
+    if (query.startsWith("SELECT refresh_after")) return response("scheduled", 16, [[due + 15_000 > Date.now() ? "t" : "f"]]);
+    if (query.trimStart().startsWith("INSERT INTO watch_feed")) {
+      if (due > Date.now()) return response("lease_id", 2950, []);
+      lease = params[1];
+      due = Date.now() + Number(params[2]) * 1000;
+      return response("lease_id", 2950, [[lease]]);
+    }
+    assert.match(query, /^UPDATE watch_feed/);
+    assert.equal(params[1], lease);
+    due = -Infinity;
+    return Response.json({ fields: [], rows: [] });
+  };
+
+  assert.deepEqual(await Promise.all([scheduleNextTraderPoll(), scheduleNextTraderPoll()]), [57, null]);
+  await wakeTraderPoll();
+  assert.deepEqual(queued.map(options => options.delaySeconds), [57]);
+  t.mock.timers.tick(57_000);
+  random = 0.999;
+  assert.equal(await scheduleNextTraderPoll(), 63);
+  await wakeTraderPoll();
+  assert.deepEqual(queued.map(options => options.delaySeconds), [57, 63]);
+  t.mock.timers.tick(78_000);
+  await wakeTraderPoll();
+  assert.match(queued.at(-1).idempotencyKey, /^trader-archive-recovery-/);
+
+  random = 0.5;
+  failSend = true;
+  await assert.rejects(scheduleNextTraderPoll(), /queue offline/);
+  failSend = false;
+  assert.equal(await scheduleNextTraderPoll(), 60);
+});
