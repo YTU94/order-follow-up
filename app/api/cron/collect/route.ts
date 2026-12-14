@@ -1,6 +1,7 @@
 import { channels, profiles } from "../../../../lib/catalog.ts";
 import { db } from "../../../../lib/db.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
+import { configureTelegramInline, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
 import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
 import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events.ts";
 import { collectTraderArchives } from "../../../../lib/trader-collector.ts";
@@ -74,7 +75,11 @@ export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const day = new Date().toISOString().slice(0, 10);
   try {
-    await Promise.all([seedXPoll(), seedTraderPoll()]);
+    await Promise.all([
+      seedXPoll(), seedTraderPoll(),
+      configureTelegramInline().catch(error => console.warn("Telegram inline setup could not be completed",
+        error instanceof TelegramInlineSetupError ? error.message : "environment or database unavailable")),
+    ]);
     const feeds = [
       ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
       ...profiles.filter(hasHistory).flatMap(p => {

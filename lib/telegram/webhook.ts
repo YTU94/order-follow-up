@@ -1,11 +1,13 @@
 import { db } from "../db.ts";
+import { answerInlineQuery } from "./inline.ts";
 import { appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
 type User = { id?: number; username?: string; is_bot?: boolean };
 export type Update = { update_id?: number; message?: { chat?: Chat; from?: User; text?: string };
+  inline_query?: Parameters<typeof answerInlineQuery>[0];
   callback_query?: { id?: string; from?: User; data?: string; message?: { chat?: Chat } } };
-type Button = { text: string; url?: string; callback_data?: string };
+type Button = { text: string; url?: string; callback_data?: string; switch_inline_query?: string };
 type Command = "start" | "sub" | "list" | "unsub" | "threshold" | "help";
 export function parseAction(input: string, callback: boolean) {
   const text = input.trim();
@@ -17,8 +19,10 @@ export function parseAction(input: string, callback: boolean) {
   return { cmd: (text === "/list" && !callback ? "list" : text === "/start" && !callback ? "start" : "help") as Command, target: undefined, threshold: 5 };
 }
 export async function processUpdate(update: Update) {
+  if (!Number.isSafeInteger(update.update_id)) return {};
+  if (update.inline_query) return { reply: await answerInlineQuery(update.inline_query) };
   const cb = update.callback_query, chat = cb ? cb.message?.chat : update.message?.chat, from = cb ? cb.from : update.message?.from;
-  if (!Number.isSafeInteger(update.update_id) || chat?.type !== "private" || !Number.isSafeInteger(chat.id) ||
+  if (chat?.type !== "private" || !Number.isSafeInteger(chat.id) ||
     !from || from.is_bot || from.id !== chat.id || (cb && typeof cb.id !== "string")) return {};
   const input = cb?.data ?? update.message?.text;
   const { cmd, target, threshold } = parseAction(typeof input === "string" ? input.slice(0,220) : "", Boolean(cb));
@@ -46,8 +50,8 @@ export async function processUpdate(update: Update) {
   const row = rows.find(r => r.target_id === targetId);
   if (cb) return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, text: cmd === "unsub" ? "已取消订阅" :
     cmd === "threshold" ? (row ? `阈值已调整为 ${threshold}%` : "此订阅已取消") : "此按钮已失效" } };
-  let text = "欢迎使用持仓观察。请在网站上选择交易员或标的，点击「订阅实时异动」。";
-  let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }]];
+  let text = "欢迎使用持仓观察。可以在其他聊天中查询公开仓位，也可以在网站上选择交易员或标的订阅异动。";
+  let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }]];
   if (cmd === "list") {
     text = rows.length ? "当前订阅（变动阈值 / 冷却时间）" : "你目前没有订阅。可以前往网站选择交易员或标的。";
     if (rows.length) keyboard = rows.map(r => {

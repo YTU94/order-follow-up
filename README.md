@@ -88,4 +88,10 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 
 发送前会持久化投递尝试。Telegram 明确返回可重试的错误时按退避补投。请求超时或发送结果无法写回时，该条投递保留在数据库供排查，自动补投暂停，因此这类异常可能漏发。
 
+### Telegram 内联查询
+
+在允许内联机器人的 Telegram 聊天输入 `@positionWatchUp_bot 熬鹰` 或 `@positionWatchUp_bot BTC`，选择结果即可把公开仓位卡片发到当前会话。卡片带有采样时间和网站入口。查询读取已保存的快照，公开结果由 Telegram 和服务端短时缓存。
+
+生产用现有的每日任务完成一次内联开通，保留订阅消息和按钮回调的更新类型。已有凭据的本地环境也可用 `scripts/register-telegram.mjs` 注册或检查内联状态。[Telegram 内联模式](https://core.telegram.org/bots/inline)
+
 数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推、结果不明和限流补投。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。

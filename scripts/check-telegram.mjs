@@ -27,6 +27,11 @@ assert.equal(quantities({positions:[{quantity:null}]}),null);
 const escaped=messageFor({...changes[0],summary:"<unsafe> &"});assert.ok(escaped.text.includes("&lt;unsafe&gt; &amp;"));
 assert.ok(escaped.reply_markup.inline_keyboard[0][0].url.endsWith("/trader/aoying"));
 assert.deepEqual(await processUpdate({update_id:2,message:{chat:{id:2,type:"group"},from:{id:3},text:"/start"}}),{});
+const inline = await processUpdate({ update_id: 3, inline_query: { id: "fixture", query: "???" } });
+assert.equal(inline.wake, undefined);
+assert.equal(inline.reply.method, "answerInlineQuery");
+assert.equal(inline.reply.inline_query_id, "fixture");
+assert.deepEqual(inline.reply.results, []);
 console.log("Telegram targets, quantity changes, first observation, HTML and private chat checks passed.");
 
 if (process.argv.includes("--db")) {
