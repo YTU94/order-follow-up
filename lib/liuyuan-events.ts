@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { liuyuanSource } from "./catalog.ts";
 import { db } from "./db.ts";
-import { liuyuanEventPage, type LiuyuanEvent } from "./liuyuan-telegram.ts";
+import { liuyuanEventPage, type LiuyuanEvent, type LiuyuanPageReader } from "./liuyuan-telegram.ts";
 import type { ChangesPage, Reading, State } from "./model.ts";
 
 const account = "liuyuan";
@@ -18,11 +18,11 @@ type Progress = {
 };
 
 function inSync(progress: Progress | null) {
-  return progress?.lastSuccessAt && !progress.failed && !progress.scan &&
+  return progress?.lastSuccessAt && !progress.failed && !progress.scan && progress.unparsed.length === 0 &&
     Date.now() - Date.parse(progress.lastSuccessAt) < 6 * 60_000;
 }
 
-export async function collectLiuyuanEvents() {
+export async function collectLiuyuanEvents(read?: LiuyuanPageReader) {
   const sql = db();
   const [row] = await sql`SELECT packet FROM watch_feed WHERE feed_key = ${jobKey}`;
   const previous = row?.packet as Progress | undefined;
@@ -39,12 +39,12 @@ export async function collectLiuyuanEvents() {
   try {
     // Keep long backfills within the queue request deadline and resume at the next older page.
     for (let page = 0; page < 6 && Date.now() - startedAt < 28_000; page++) {
-      const incoming = await liuyuanEventPage(next.scan?.before);
+      const incoming = await liuyuanEventPage(next.scan?.before, read);
       const head = next.scan?.head ?? incoming.newestPostId;
       if (head < next.through) throw new Error("Telegram preview has regressed");
       events.push(...incoming.events);
       for (const id of incoming.unparsed) unparsed.add(id);
-      for (const event of incoming.events) unparsed.delete(event.messageId);
+      for (const id of incoming.resolved) unparsed.delete(id);
       if (!incoming.nextCursor || Number(incoming.nextCursor.slice(3)) <= next.through) {
         next.through = head;
         next.scan = null;

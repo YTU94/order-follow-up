@@ -24,7 +24,7 @@ assert.equal(pollReadiness([{ ...latest, state: "unavailable" }, previous, null]
 assert.equal(pollReadiness([{ ...latest, state: "active" }, { ...previous, state: "idle" }]), "pending");
 console.log("Daily archive completeness and consecutive queue checks passed.");
 
-await test("X and Liuyuan share one scheduled tick and an individual failure preserves the other result", async t => {
+await test("X and Liuyuan share a scheduled tick, storing current holdings and events from one Telegram preview", async t => {
   process.env.CRON_SECRET = "poll-fixture";
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.VERCEL_OIDC_TOKEN = "fixture." + Buffer.from(JSON.stringify({ exp: 4_102_444_800 })).toString("base64url") + ".fixture";
@@ -32,6 +32,8 @@ await test("X and Liuyuan share one scheduled tick and an individual failure pre
   const queued = [];
   const recorded = [];
   const sources = [];
+  const positions = [];
+  let postId = 42;
   let liuyuanUnavailable = false;
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
   const context = Symbol.for("@vercel/request-context");
@@ -55,7 +57,9 @@ await test("X and Liuyuan share one scheduled tick and an individual failure pre
     if (url.hostname === "t.me") {
       assert.equal(queued.length, 1, "Schedule the next tick before collecting Liuyuan");
       sources.push("liuyuan");
-      return new Response('<div data-post="liuyuan777/42"></div>', { headers: { "content-type": "text/html" } });
+      return new Response(`<div data-post="liuyuan777/${postId}"><div class="tgme_widget_message_text">` +
+        "【鎏渊（公域）币安实盘】<br>当前持仓 · 1 个<br>BTCUSDT · 多<br>【持仓量】 2 BTC · 【持仓均价】 30,000 USDT</div>" +
+        `<time datetime="${new Date().toISOString()}"></time></div>`, { headers: { "content-type": "text/html" } });
     }
     assert.equal(url.hostname, "api.invalid");
     const { query, params } = JSON.parse(body);
@@ -67,6 +71,7 @@ await test("X and Liuyuan share one scheduled tick and an individual failure pre
     }
     if (query.trimStart().startsWith("WITH claim AS")) return response("owner", 16, "t");
     assert.ok(query.trimStart().startsWith("WITH saved AS"));
+    if (params.includes("positions/liuyuan/current/telegram")) positions.push(JSON.parse(params[0]));
     return response("saved", 23, "1");
   });
 
@@ -84,10 +89,15 @@ await test("X and Liuyuan share one scheduled tick and an individual failure pre
 
   assert.deepEqual(await (await tick("pollX", "both")).json(), { state: "fresh" });
   assert.deepEqual(queued.splice(0), [canonical]);
+  assert.deepEqual(sources.sort(), ["liuyuan", "x"]);
+  assert.equal(positions[0].snapshot.telegramPostId, "42");
+  assert.equal(positions[0].snapshot.positions[0].quantity, 2);
   liuyuanUnavailable = true;
+  postId++;
   await assert.rejects(tick("pollX", "retry"), /Liuyuan fixture outage/);
   assert.deepEqual(queued, [canonical]);
-  assert.deepEqual(sources.sort(), ["liuyuan", "x", "x"]);
+  assert.equal(positions[1].snapshot.telegramPostId, "43");
+  assert.deepEqual(sources.sort(), ["liuyuan", "liuyuan", "x", "x"]);
   assert.deepEqual(recorded.filter(value => value.batchId), [
     { batchId: "both", state: "fresh" }, { batchId: "retry", state: "fresh" },
   ]);

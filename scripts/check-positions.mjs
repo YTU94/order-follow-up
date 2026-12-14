@@ -226,13 +226,22 @@ const telegramPage = '<a data-before="20"></a>' + tgPost(20, [
   tgPost(22, ['📈 加仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,100 ETH → 【现仓位】 1,200 ETH', tgTime,
     '【持仓快照】 2025/01/01 10:00:10（北京时间）', '当前持仓 · 1 个', ...tgSnapshot]);
 const incompletePost = tgPost(23, ['📉 减仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,200 ETH', tgTime, '当前持仓 · 2 个', ...tgSnapshot]);
+const tgPlaceholder = id => `<div class="tgme_widget_message text_not_supported_wrap" data-post="liuyuan777/${id}">` +
+  '<div class="message_media_not_supported_wrap">Please open Telegram to view this post</div><time datetime="2025-01-01T02:08:00+00:00"></time></div>';
+const canonicalPost = (id, lines) => `<meta property="og:description" content="【鎏渊（公域）币安实盘】&#10;&#10;${lines.join('&#10;')}">` +
+  `<script data-telegram-post="liuyuan777/${id}"></script>`;
 delete process.env.DATABASE_URL;
 try {
   let preview = telegramPage + incompletePost;
+  const canonical = new Map();
   globalThis.fetch = async (requested, options) => {
     const url = new URL(requested);
-    assert.equal(url.origin + url.pathname, liuyuanChannelUrl);
     assert.equal(options.cache, "no-store");
+    if (canonical.has(url.pathname)) {
+      assert.equal(url.origin, 'https://t.me');
+      return new Response(canonical.get(url.pathname), { headers: { "content-type": "text/html" } });
+    }
+    assert.equal(url.origin + url.pathname, liuyuanChannelUrl);
     if (preview === null) return new Response(null, { status: 503 });
     const before = url.searchParams.get("before");
     const page = before === "20" ? tgPost(19, [
@@ -260,6 +269,26 @@ try {
   const older = await liuyuanEventPage(telegram.nextCursor);
   assert.deepEqual(older.events.map(({ change }) => [change.kind, change.before, change.after]), [['reduce', 35, 25]]);
   assert.equal(older.nextCursor, undefined);
+
+  canonical.set('/liuyuan777/23', canonicalPost(23, ['📈 加仓 · MINIMAXUSDT · 成交笔数待确认', '【方向】 做多 🟩',
+    '【原仓位】 85.26 MINIMAX', '【现仓位】 5,000 MINIMAX', tgTime, '当前持仓 · 1 个',
+    'MINIMAXUSDT · 多', '【持仓量】 5,000 MINIMAX · 【持仓均价】 28.00 USDT', '【账户保证金】 751…']));
+  canonical.set('/liuyuan777/24', canonicalPost(23, ['当前持仓 · 0 个']));
+  canonical.set('/liuyuan777/25', canonicalPost(25, ['当前持仓 · 2 个', ...tgSnapshot]));
+  preview = telegramPage + tgPlaceholder(23) + tgPlaceholder(24) + tgPlaceholder(25);
+  const recovered = await positionFeed(liuyuan, 'current');
+  assert.equal(recovered.state, 'stale');
+  assert.equal(recovered.snapshot.telegramPostId, '23');
+  assert.equal(recovered.snapshot.updatedAt, '2025-01-01T02:08:00.000Z');
+  assert.deepEqual(recovered.snapshot.positions.map(row => [row.instrument, row.side, row.quantity, row.entry]),
+    [['MINIMAXUSDT', 'long', 5000, 28]]);
+  const recoveredEvents = await liuyuanEventPage();
+  assert.deepEqual(recoveredEvents.events[0].change, { id: 'tg:23', kind: 'add', instrument: 'MINIMAXUSDT',
+    side: 'long', before: 85.26, after: 5000, unit: 'MINIMAX', at: Date.parse('2025-01-01T02:00:00Z') });
+  assert.deepEqual(recoveredEvents.unparsed, [24]);
+  assert.ok(recoveredEvents.resolved.includes(23));
+  preview = telegramPage + tgPlaceholder(23);
+  assert.equal((await positionFeed(liuyuan, 'current')).state, 'quiet');
 
   preview = telegramPage + tgPost(24, ['频道公告']);
   assert.deepEqual(await positionFeed(liuyuan, 'current'), { ...current, state: 'quiet' });

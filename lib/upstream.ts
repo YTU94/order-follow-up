@@ -3,12 +3,12 @@ import { storedFeed } from "./archive.ts";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
-import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
+import { profiles, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import type { ActivityReading, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
 import { liuyuanEventChanges, liuyuanEventHistory } from "./liuyuan-events.ts";
-import { liuyuanPositions } from "./liuyuan-telegram.ts";
+import { liuyuanPositions, type LiuyuanPageReader } from "./liuyuan-telegram.ts";
 import { readTraderChanges, readTraderPositions } from "./trader-archive.ts";
 import { hasHistory } from "./site.ts";
 
@@ -20,6 +20,7 @@ export const feedKeys = {
   activity: (channel: ActivitySource) => `activity/${channel.key}`,
   change: (profile: Profile) => `changes/${profile.key}`,
 };
+const liuyuan = profiles.find(profile => profile.key === "liuyuan")!;
 
 function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
@@ -146,9 +147,10 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   return emptyOkx ?? { state: profile.okxCode ? "unavailable" : "unsupported", snapshot: null };
 }
 
-export async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null): Promise<Reading> {
+export async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null,
+  readLiuyuanPage?: LiuyuanPageReader): Promise<Reading> {
   try {
-    if (profile.source === "telegram") return feed === "history" ? await liuyuanEventHistory(cursor) : await liuyuanPositions(previous);
+    if (profile.source === "telegram") return feed === "history" ? await liuyuanEventHistory(cursor) : await liuyuanPositions(previous, readLiuyuanPage);
     const [reading, roi] = await Promise.all([readPositions(profile, feed, cursor), feed === "current" ? officialPerformance(profile) : undefined]);
     if (reading.snapshot && feed === "current") {
       reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
@@ -160,13 +162,18 @@ export async function collectPositions(profile: Profile, feed: Feed, cursor?: st
   }
 }
 
+export function liuyuanCurrentFeed(readPage?: LiuyuanPageReader) {
+  return storedFeed<Reading>(feedKeys.position(liuyuan, "current"), 55,
+    last => collectPositions(liuyuan, "current", undefined, last?.snapshot, readPage), { keepStatusWhileRefreshing: true });
+}
+
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
+  if (profile.source === "telegram" && feed === "current" && !cursor) return liuyuanCurrentFeed();
   const load = (last?: Reading): Promise<Reading> => profile.source !== "telegram" && process.env.DATABASE_URL
     ? readTraderPositions(profile, feed, cursor).catch(() => ({ state: "unavailable", snapshot: null }))
     : collectPositions(profile, feed, cursor, last?.snapshot);
   // Cache official current positions here so their original observation time survives cache hits.
-  return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load,
-    { keepStatusWhileRefreshing: profile.source === "telegram" && feed === "current" });
+  return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load);
 }
 
 async function collectActivity(channel: ActivitySource, offset: number): Promise<ActivityReading> {

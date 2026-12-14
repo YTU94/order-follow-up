@@ -6,7 +6,8 @@ export const telegramCursor = /^tg:[1-9]\d{0,9}$/;
 export const telegramRecentMs = 4 * 60_000;
 const channelPost = new RegExp('data-post="' + liuyuanChannel + '/([1-9]\\d{0,9})"');
 const publicHeader = "【鎏渊(公域)币安实盘】";
-const tradeHeading = /^(?:\S+\s+)?(开仓|加仓|减仓|平仓)\s*·\s*([A-Z0-9_-]{1,32}(?:USDT|USDC)) 永续\s*·\s*(?:做|平)(多|空)[ \t]*$/m;
+const tradeHeading = /^(?:\S+[ \t]+)?(开仓|加仓|减仓|平仓)[ \t]*·[ \t]*([A-Z0-9_-]{1,32}(?:USDT|USDC))(?: 永续[ \t]*·[ \t]*(?:做|平)(多|空)|[ \t]*·[ \t]*成交笔数待确认)[ \t]*$/m;
+const tradeLine = /^(?:\S+[ \t]+)?(?:开仓|加仓|减仓|平仓)[ \t]*·/m;
 const kinds = { 开仓: "open", 加仓: "add", 减仓: "reduce", 平仓: "close" } as const;
 type Report = { id: string; text: string; postedAt: string };
 export type LiuyuanEvent = { messageId: number; change: PositionChange; close?: Position };
@@ -37,9 +38,7 @@ function beijingTime(text = "") {
   return match ? timeMs(match[1] + "-" + match[2] + "-" + match[3] + "T" + match[4] + "+08:00") : null;
 }
 
-const readPage = cache(async (cursor?: string) => {
-  const url = new URL(liuyuanChannelUrl);
-  if (cursor) url.searchParams.set("before", cursor.slice(3));
+async function telegramHtml(url: URL) {
   const response = await fetch(url, {
     headers: { Accept: "text/html" },
     redirect: "error",
@@ -47,25 +46,67 @@ const readPage = cache(async (cursor?: string) => {
     cache: "no-store",
   });
   if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("Telegram preview unavailable");
-  const html = await response.text();
+  return response.text();
+}
+
+const entities: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+function normalizedText(text: string) {
+  return text.replace(/&(#(?:x[\da-f]{1,6}|\d{1,7})|amp|lt|gt|quot|apos|nbsp);/gi, (entity, key: string) => {
+    if (key[0] !== "#") return entities[key.toLowerCase()] ?? entity;
+    const code = /^#x/i.test(key) ? Number.parseInt(key.slice(2), 16) : Number(key.slice(1));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  }).replace(/\r\n?/g, "\n").normalize("NFKC").trim();
+}
+
+async function publicPostText(id: string) {
+  const html = await telegramHtml(new URL(`/${liuyuanChannel}/${id}`, liuyuanChannelUrl));
+  if (!html.includes(`data-telegram-post="${liuyuanChannel}/${id}"`)) return null;
+  const description = /<meta\s+property="og:description"\s+content="([^"]*)"/.exec(html)?.[1];
+  const text = description && normalizedText(description);
+  return text?.startsWith(publicHeader + "\n") ? text : null;
+}
+
+const readPage = cache(async (cursor?: string) => {
+  const url = new URL(liuyuanChannelUrl);
+  if (cursor) url.searchParams.set("before", cursor.slice(3));
+  const html = await telegramHtml(url);
   const parts = html.split(channelPost);
   if (parts.length === 1) throw new Error("Telegram preview has no channel posts");
   const reports = new Map<string, Report>();
+  const unreadable = new Set<number>();
+  const fallback: Promise<void>[] = [];
   let newestPostId = 0;
   for (let i = 1; i < parts.length; i += 2) {
     const id = parts[i], item = parts[i + 1];
     newestPostId = Math.max(newestPostId, Number(id));
     const body = /class="tgme_widget_message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(item)?.[1];
     const postedAt = /<time datetime="([^"]+)"/.exec(item)?.[1];
-    if (!body || !postedAt) continue;
-    const text = body.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")
-      .replace(/&nbsp;|&#160;/g, " ").normalize("NFKC").trim();
+    if (!body || !postedAt) {
+      if (/\b(?:text_not_supported_wrap|message_media_not_supported_wrap)\b/.test(item)) {
+        unreadable.add(Number(id));
+        if (postedAt) fallback.push(publicPostText(id).then(text => {
+          if (!text) return;
+          reports.set(id, { id, text, postedAt });
+          unreadable.delete(Number(id));
+        }).catch(() => { /* Keep the ID unresolved when the single-post page is unavailable. */ }));
+      }
+      continue;
+    }
+    const text = normalizedText(body.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""));
     if (text.startsWith(publicHeader + "\n")) reports.set(id, { id, text, postedAt });
   }
+  await Promise.all(fallback);
   const older = /<a\b[^>]*\bdata-before="([1-9]\d{0,9})"/.exec(html)?.[1];
   const nextCursor = older && (!cursor || Number(older) < Number(cursor.slice(3))) ? "tg:" + older : undefined;
-  return { reports: [...reports.values()].sort((a, b) => Number(b.id) - Number(a.id)), newestPostId, nextCursor };
+  return { reports: [...reports.values()].sort((a, b) => Number(b.id) - Number(a.id)), unreadable: [...unreadable], newestPostId, nextCursor };
 });
+
+export type LiuyuanPageReader = typeof readPage;
+
+export function createLiuyuanReader(): LiuyuanPageReader {
+  let head: ReturnType<LiuyuanPageReader> | undefined;
+  return cursor => cursor ? readPage(cursor) : head ??= readPage();
+}
 
 function holdings(report: Report) {
   const count = /^(?:当前持仓\s*·\s*(\d+)\s*个|【持仓数量】\s*(\d+))[ \t]*$/m.exec(report.text);
@@ -97,23 +138,24 @@ function holdings(report: Report) {
 
 function trade(report: Report): LiuyuanEvent | null | undefined {
   const header = tradeHeading.exec(report.text);
-  if (!header) return undefined;
+  if (!header) return tradeLine.test(report.text) ? null : undefined;
   const end = report.text.search(/^当前持仓\s*·|^【持仓快照】/m);
   const info = end < 0 ? report.text : report.text.slice(0, end);
   const at = beijingTime(info);
   const data = fields(info);
+  const direction = header[3] ?? /^(?:做|平)(多|空)(?:\s|$)/.exec(data.get("方向") ?? "")?.[1];
   const kind = kinds[header[1] as keyof typeof kinds];
   const previous = amount(data.get(kind === "close" ? "平仓量" : "原仓位"));
   const current = amount(data.get(kind === "open" ? "开仓量" : "现仓位"));
   const before = kind === "open" ? 0 : previous?.value;
   const after = kind === "close" ? 0 : current?.value;
   const unit = (previous ?? current)?.unit;
-  if (at === null || at > Date.now() + 60_000 || before === undefined || after === undefined ||
+  if (!direction || at === null || at > Date.now() + 60_000 || before === undefined || after === undefined ||
       !unit || (previous && current && previous.unit !== current.unit) || before < 0 || after < 0 ||
       (kind === "open" && after === 0) || (kind === "close" && (before === 0 || !data.get("平仓量")?.includes("已全部平仓"))) ||
       (kind === "add" && (before === 0 || after <= before)) || (kind === "reduce" && (after === 0 || after >= before))) return null;
   const change: PositionChange = {
-    id: "tg:" + report.id, instrument: header[2], side: header[3] === "多" ? "long" : "short", kind, before, after, unit, at,
+    id: "tg:" + report.id, instrument: header[2], side: direction === "多" ? "long" : "short", kind, before, after, unit, at,
   };
   const event: LiuyuanEvent = { messageId: Number(report.id), change };
   if (kind === "close") {
@@ -127,32 +169,33 @@ function trade(report: Report): LiuyuanEvent | null | undefined {
   return event;
 }
 
-export async function liuyuanEventPage(cursor?: string) {
-  const { reports, newestPostId, nextCursor } = await readPage(cursor);
+export async function liuyuanEventPage(cursor?: string, read: LiuyuanPageReader = readPage) {
+  const { reports, unreadable, newestPostId, nextCursor } = await read(cursor);
   if (cursor && newestPostId >= Number(cursor.slice(3))) throw new Error("Telegram returned an out-of-order page");
-  const events: LiuyuanEvent[] = [], unparsed: number[] = [];
+  const events: LiuyuanEvent[] = [], unparsed = [...unreadable], resolved: number[] = [];
   for (const report of reports) {
     const event = trade(report);
     if (event) events.push(event);
-    else if (event === null) unparsed.push(Number(report.id));
+    if (event === null) unparsed.push(Number(report.id));
+    else resolved.push(Number(report.id));
   }
-  return { events, unparsed, newestPostId, nextCursor };
+  return { events, unparsed, resolved, newestPostId, nextCursor };
 }
 
-export async function liuyuanPositions(previous?: Snapshot | null): Promise<Reading> {
-  const { reports } = await readPage();
+export async function liuyuanPositions(previous?: Snapshot | null, read: LiuyuanPageReader = readPage): Promise<Reading> {
+  const { reports, unreadable } = await read();
   let behind = false;
   const previousPostId = Number(previous?.telegramPostId ?? 0);
   for (const report of reports) {
     const snapshot = holdings(report);
     if (!snapshot) {
-      behind ||= /^(?:当前持仓\s*·|【持仓(?:快照|数量)】)/m.test(report.text) || tradeHeading.test(report.text);
+      behind ||= /^(?:当前持仓\s*·|【持仓(?:快照|数量)】)/m.test(report.text) || tradeLine.test(report.text);
       continue;
     }
     if (previous && (snapshot.updatedAt < previous.updatedAt || Number(report.id) < previousPostId)) {
       return { state: "stale", snapshot: previous };
     }
-    if (behind) return { state: "stale", snapshot };
+    if (behind || unreadable.some(id => id > Number(report.id))) return { state: "stale", snapshot };
     // Older archived snapshots only have the observation time.
     const unchanged = (!previousPostId || report.id === previous?.telegramPostId) && snapshot.updatedAt === previous?.updatedAt;
     const recent = Date.now() - Date.parse(report.postedAt) <= telegramRecentMs;
