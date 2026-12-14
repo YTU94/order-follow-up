@@ -192,6 +192,7 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   neonConfig.fetchFunction = async (_url, { body }) => {
     const { query, params } = JSON.parse(body);
     if (query.startsWith("SELECT DISTINCT s.target_id")) {
+      assert.match(query, /SELECT DISTINCT f\.trader_id, NULL::boolean, true, EXISTS/);
       if (!databaseAvailable) throw new Error("fixture database outage");
       assert.match(query, /FROM notification_channels/);
       assert.match(query, /FROM user_follows f JOIN users u/);

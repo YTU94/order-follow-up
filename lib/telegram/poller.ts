@@ -41,7 +41,7 @@ export async function pollSubscribers(batchId: string) {
       WHERE u.is_active AND s.target_id=ANY(${subscriptionTargetIds}::text[])
       UNION ALL SELECT DISTINCT target_id, false, false, false FROM notification_channels
       WHERE target_id=ANY(${subscriptionTargetIds}::text[])
-      UNION ALL SELECT DISTINCT f.trader_id, NULL, true, EXISTS (
+      UNION ALL SELECT DISTINCT f.trader_id, NULL::boolean, true, EXISTS (
         SELECT 1 FROM follow_exit_deliveries d JOIN user_follows pending ON pending.id=d.follow_id
         JOIN users recipient ON recipient.id=pending.user_id
         WHERE d.status='pending' AND d.due_at<=now() AND d.occurred_at>=now()-interval '30 minutes'
