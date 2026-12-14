@@ -4,9 +4,11 @@ import Link from "next/link";
 import type { Profile } from "../lib/catalog";
 import { assetOf, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, valueText } from "../lib/numbers";
+import { followTarget } from "../lib/position-follow";
 import { reportHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
 import { timeText } from "./feed-ui";
+import { FollowButton } from "./follow-button";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 
@@ -38,6 +40,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: { ro
         const profit = row.pnl === null ? "" : row.pnl > 0 ? "positive" : row.pnl < 0 ? "negative" : "";
         const origin = row.source ?? source;
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
+        const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
             <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small></span></span></th>
@@ -48,12 +51,14 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: { ro
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
           <td className="time-cell">{timeText(history ? row.closedAt : row.openedAt, language)}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
-            <ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
+            <div className="position-actions"><ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
               label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
               detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
               timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
               at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
-              tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} /></td>
+              tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} />
+              {target && <FollowButton key={target.ref} trader={profile.key} target={target} />}
+            </div></td>
         </tr>;
       })}</tbody>
     </table>

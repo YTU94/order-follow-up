@@ -1,0 +1,144 @@
+"use client";
+
+import { CircleCheck, Plus, X } from "lucide-react";
+import { createElement, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import type { AltchaWidgetElement } from "altcha";
+import { signFollowRequests, type FollowTarget } from "../lib/position-follow";
+import { timeText } from "./feed-ui";
+import { useLanguage } from "./language";
+
+const endpoint = "/api/position-follows";
+const messages: Record<string, string> = {
+  invalid_input: "请核对 UID 和只读 API 凭证。",
+  invalid_origin: "请从当前仓位重新打开核验。",
+  captcha_invalid: "人机验证已失效，请重新验证。",
+  captcha_reused: "此次验证已使用，请重新验证。",
+  authorization_invalid: "交易所拒绝了授权，请检查 API Key、Secret、密码短语或 IP 限制。",
+  authorization_expired: "签名时间已过期，请校准设备时间后重试。",
+  read_only_required: "请使用只开通读取权限的 API Key。",
+  uid_mismatch: "授权账户的 UID 与填写的 UID 不一致。",
+  position_not_found: "此账户当前没有同合约、同方向的未平仓仓位。",
+  target_unavailable: "该交易员仓位暂不可核验，请刷新看板后重试。",
+  platform_unavailable: "交易平台暂时无法核验，请稍后重试。",
+  service_unavailable: "仓位核验未能保存，请稍后重试。",
+};
+
+type Receipt = { quantity: string; entry: string; unit: string; verifiedAt: string };
+
+function FollowDialog({ trader, target, close, verified }: {
+  trader: string; target: FollowTarget; close: () => void; verified: () => void;
+}) {
+  const { language, t } = useLanguage();
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const widget = useRef<AltchaWidgetElement>(null);
+  const secret = useRef<HTMLInputElement>(null);
+  const passphrase = useRef<HTMLInputElement>(null);
+  const apiKey = useRef<HTMLInputElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const [loader, setLoader] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<Receipt>();
+  const okx = target.platform === "okx";
+
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    let active = true;
+    import("altcha/i18n").then(
+      () => { if (active) setLoader("ready"); },
+      () => { if (active) setLoader("error"); },
+    );
+    return () => { active = false; };
+  }, [attempt]);
+  useEffect(() => { if (error || receipt) notice.current?.focus(); }, [error, receipt]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const values = new FormData(event.currentTarget);
+    const captcha = values.get("captcha");
+    if (typeof captcha !== "string" || !captcha) {
+      setError("请先完成人机验证。");
+      return;
+    }
+    const uid = String(values.get("uid") ?? "").trim();
+    setBusy(true);
+    setError("");
+    try {
+      const timestamp = Date.now();
+      const signatures = await signFollowRequests(target, timestamp, secret.current!.value.trim());
+      const response = await fetch(endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(25_000),
+        body: JSON.stringify({ trader, position: target.ref, uid, timestamp, signatures, captcha,
+          apiKey: apiKey.current!.value.trim(), passphrase: passphrase.current?.value }),
+      });
+      const body = await response.json();
+      if (response.ok && body.status === "verified") {
+        setReceipt({ quantity: body.quantity, entry: body.entry, unit: body.unit, verifiedAt: body.verifiedAt });
+        verified();
+      } else {
+        setError(typeof body.error === "string" && Object.hasOwn(messages, body.error) ? messages[body.error] : messages.service_unavailable);
+      }
+    } catch {
+      setError(messages.service_unavailable);
+    } finally {
+      widget.current?.reset();
+      setBusy(false);
+    }
+  }
+
+  return <dialog className="report-dialog follow-dialog" ref={dialog} aria-labelledby={titleId} onClose={close}
+    onCancel={event => { if (busy) event.preventDefault(); }}>
+    <header className="report-heading">
+      <h2 id={titleId}>{t("我跟了")}</h2>
+      <button type="button" aria-label={t("关闭")} disabled={busy} onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+    </header>
+    <p className="follow-contract">{okx ? "OKX" : t("币安")} · {target.instrument} · {t(target.side === "long" ? "做多" : "做空")}</p>
+    {receipt ? <>
+      <p className="follow-confirmed" ref={notice} tabIndex={-1} role="status"><CircleCheck size={18} aria-hidden="true" />{t("持仓已核实")}</p>
+      <dl className="follow-receipt">
+        <div><dt>{t("实际持仓量")}</dt><dd>{receipt.quantity} {t(receipt.unit)}</dd></div>
+        <div><dt>{t("开仓均价")}</dt><dd>{receipt.entry}</dd></div>
+        <div><dt>{t("核验时间")}</dt><dd><time dateTime={receipt.verifiedAt}>{timeText(receipt.verifiedAt, language)} UTC+8</time></dd></div>
+      </dl>
+    </> : <>
+      <p className="follow-hint">{t("用本人账户创建仅有读取权限的 HMAC API Key。Secret 只在当前浏览器签名。")}</p>
+      <form method="post" onSubmit={submit} aria-busy={busy} autoComplete="off">
+        <fieldset className="follow-fields" disabled={busy}>
+          <label>{t("交易所 UID")}<input name="uid" inputMode="numeric" pattern="[1-9][0-9]{0,24}" maxLength={25} required /></label>
+          <label>{t("只读 API Key")}<input ref={apiKey} type="password" autoComplete="off" autoCapitalize="none" maxLength={128} required /></label>
+          <label>API Secret<input ref={secret} type="password" autoComplete="off" autoCapitalize="none" maxLength={128} required /></label>
+          {okx && <label>{t("API 密码短语")}<input ref={passphrase} type="password" autoComplete="off" maxLength={128} required /></label>}
+        </fieldset>
+        <div className="follow-proof" inert={busy}>
+          {loader === "ready" ? createElement("altcha-widget", {
+            ref: widget, challenge: endpoint, language: language === "en" ? "en" : "zh-cn", name: "captcha",
+            configuration: '{"humanInteractionSignature":false}',
+          }) : loader === "error" ? <button className="button" type="button" onClick={() => {
+            setLoader("loading");
+            setAttempt(attempt => attempt + 1);
+          }}>{t("重新加载验证")}</button> : <p role="status">{t("正在加载人机验证…")}</p>}
+        </div>
+        {error && <p className="follow-error" ref={notice} tabIndex={-1} role="alert">{t(error)}</p>}
+        <button className="button follow-submit" type="submit" disabled={busy || loader !== "ready"}>
+          {t(busy ? "正在核验持仓…" : "核验并记录")}
+        </button>
+      </form>
+    </>}
+  </dialog>;
+}
+
+export function FollowButton({ trader, target }: { trader: string; target: FollowTarget }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [verified, setVerified] = useState(false);
+  return <>
+    <button type="button" className={`follow-trigger${verified ? " follow-verified" : ""}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      {verified ? <CircleCheck size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+      {t(verified ? "持仓已核实" : "我跟了")}
+    </button>
+    {open && <FollowDialog trader={trader} target={target} close={() => setOpen(false)} verified={() => setVerified(true)} />}
+  </>;
+}
