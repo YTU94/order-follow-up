@@ -6,12 +6,14 @@ import { traderSlug } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
+import { ConsensusCard } from "./consensus-card";
+import type { Consensus } from "../lib/consensus";
 import { number, money, percent, valueText } from "../lib/numbers";
 import { defaultProfile, hasChanges, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import {
-  Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
+  Activity, Bell, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
   Layers, LayoutGrid, Plus, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
@@ -83,8 +85,8 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   return { ...page, positions: [...known.values()] };
 }
 
-export default function Dashboard({ view, selected, channel, position, activity, initialQuery }: {
-  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading;
+export default function Dashboard({ view, selected, channel, position, activity, consensus, initialQuery }: {
+  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Consensus;
 }) {
   const { t, language } = useLanguage();
   const [query, setQuery] = useState(initialQuery);
@@ -148,6 +150,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
         {nav.map(({ key, label: title, icon: Icon }) => <Link prefetch={false} key={key} href={pageHref(key, selected.key)} aria-current={view === key ? "page" : undefined}>
           <Icon size={19} strokeWidth={1.85} />{t(title)}
         </Link>)}
+        <Link prefetch={false} href="/notifications">
+          <Bell size={19} strokeWidth={1.85} aria-hidden="true" />{language === "en" ? "Alerts" : "通知渠道"}
+        </Link>
       </nav>
       <nav className="owner-links" aria-label={t("站长联系方式")}>
         <OriginLink href="https://x.com/y_jianking"><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("关注我的 X")}<small>@y_jianking</small></span></OriginLink>
@@ -169,6 +174,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
         </section>}
 
+        {consensus && <ConsensusCard data={consensus} />}
         {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact profile-heading">

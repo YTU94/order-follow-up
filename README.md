@@ -62,6 +62,8 @@ Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检�
 
 在账户收益、持仓、平仓或仓位变动旁点击“生成战报”可预览并保存 PNG。图片保留当前所见数值、数据口径、来源和北京时间，二维码回到对应账户。支持系统分享或图片剪贴板的浏览器会提供对应按钮。扫码链接带有 `utm_source=position_card` 和 `utm_medium=qr`。
 
+首页「多空共识」汇总现有监测账户的有效公开快照，按仓位笔数统计多空，并展示样本覆盖范围、采样时间和热门标的。共识战报在浏览器生成 PNG 和发布文案，北京时间 16:00 切换早盘、晚盘模板，可下载后发布到币安广场或 X。首页和 Telegram 内联查询复用同一份短时缓存。
+
 ## Telegram 持仓订阅
 
 交易员和标的专题提供「订阅实时异动」。在 Telegram 点击 Start 后，Bot 会确认监控对象、5% 数量变动阈值和 15 分钟冷却。可用按钮调整到 10% 或 20%，用 /list 查看和取消订阅。推送按钮返回同一专题。首次观察、数据源切换和超过 30 分钟的采样间隔只更新基线。开仓按 +100%、平仓按 −100%、加减仓按相对上次持仓数量计算；相邻快照之间的净变动可能合并多次交易。
@@ -95,3 +97,9 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 生产用现有的每日任务完成一次内联开通，保留订阅消息和按钮回调的更新类型。已有凭据的本地环境也可用 `scripts/register-telegram.mjs` 注册或检查内联状态。[Telegram 内联模式](https://core.telegram.org/bots/inline)
 
 数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推、结果不明和限流补投。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。
+
+## Discord、Bark 和飞书通知
+
+在 `/notifications` 通过 Telegram 私聊授权即可免费注册。每个账号可为每种渠道配置一个官方 Webhook，选择交易员或标的并设置数量变动阈值。每个渠道冷却 15 分钟。配置页支持发送测试通知和移除渠道。飞书自定义机器人可填签名密钥。Bark 支持 `api.day.app` 官方服务。
+
+通知复用已有仓位异动和投递队列。明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。生产发布前先执行 `db/006-notification-channels.sql` 和 `db/007-notification-accounts.sql`，并设置独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。该密钥用于登录签名和加密 Webhook 凭据，替换密钥前需迁移旧凭据。

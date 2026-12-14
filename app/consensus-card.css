@@ -1,0 +1,22 @@
+.consensus { display: grid; gap: 12px; margin-top: 16px; padding: 15px clamp(14px, 2.2vw, 22px); scroll-margin-top: 12px; }
+.consensus-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 3px 12px; }
+.consensus-heading h2 { color: var(--ink); font-size: 1.125rem; letter-spacing: -.025em; }
+.consensus-heading p, .consensus-empty, .consensus-sources { color: var(--muted); font-size: .8rem; line-height: 1.55; }
+.consensus-heading p { margin-top: 3px; }
+.consensus-grid { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
+.consensus-mix { flex: 1 1 180px; }
+.consensus-mix > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-weight: 720; font-variant-numeric: tabular-nums; }
+.consensus-bar { overflow: hidden; height: 6px; margin-top: 6px; border-radius: 5px; background: #b44767; }
+.consensus-bar i { display: block; height: 100%; background: #278364; }
+.consensus-assets { display: flex; flex: 1 1 254px; flex-wrap: wrap; gap: 5px 16px; margin: 0; padding: 0; list-style: none; }
+.consensus-assets li { display: grid; gap: 2px; max-width: 100%; font-size: .8rem; }
+.consensus-assets li strong { overflow-wrap: anywhere; }
+.consensus-assets span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.consensus-sources { border-top: 1px solid var(--line); padding-top: 6px; }
+.consensus-sources summary, .report-caption summary { cursor: pointer; width: fit-content; }
+.consensus-sources p { margin-top: 5px; }
+.consensus-sources ul { display: grid; gap: 3px; margin: 7px 0 0; padding: 0; list-style: none; }
+.consensus-sources li { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.consensus-sources li strong { color: var(--ink); }
+.report-caption { margin-top: 13px; font-size: .85rem; color: var(--muted); }
+.report-caption textarea { display: block; width: 100%; margin-top: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--canvas); resize: vertical; font: inherit; }

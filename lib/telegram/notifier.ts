@@ -1,5 +1,6 @@
 import { wakeDeliveries } from "./schedule.ts";
 import { db } from "../db.ts";
+import { deliverWebhooks, webhookBatchSize } from "../notifications/delivery.ts";
 import { messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
 import { subscriptionTargetIds } from "./targets.ts";
 
@@ -77,12 +78,20 @@ export async function deliverAlerts(send: Sender = sendAlert) {
 
 export async function notifyPositionChange(event: PositionEvent) {
   const data = prepareEvent(event);
-  await db()`SELECT telegram_enqueue(${JSON.stringify([data])}::jsonb)`;
+  const batch = JSON.stringify([data]);
+  await db()`SELECT telegram_enqueue(${batch}::jsonb), notification_enqueue(${batch}::jsonb)`;
   return flushAlerts(data.eventKey);
 }
 
-export async function flushAlerts(batchId: string) {
-  const result = await deliverAlerts();
-  if (result.claimed === 12) await wakeDeliveries(batchId);
-  return result;
+export async function flushAlerts(batchId: string, telegram = true, webhooks = true) {
+  const empty = { claimed: 0, sent: 0 };
+  const [telegramResult, webhookResult] = await Promise.allSettled([
+    telegram ? deliverAlerts() : empty,
+    webhooks ? deliverWebhooks() : empty,
+  ]);
+  if (webhookResult.status === "rejected") console.warn("Notification webhook delivery could not be completed");
+  if ((telegramResult.status === "fulfilled" && telegramResult.value.claimed === 12) ||
+      (webhookResult.status === "fulfilled" && webhookResult.value.claimed === webhookBatchSize)) await wakeDeliveries(batchId);
+  if (telegramResult.status === "rejected") throw telegramResult.reason;
+  return telegramResult.value;
 }

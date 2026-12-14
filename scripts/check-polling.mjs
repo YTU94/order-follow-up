@@ -178,12 +178,16 @@ test("Telegram renews its tick beyond message retention and resumes collection w
 
   let databaseAvailable = false;
   let active = true;
+  let webhookOnly = false;
   const observed = [];
+  let webhookEnqueue = false;
   neonConfig.fetchFunction = async (_url, { body }) => {
     const { query, params } = JSON.parse(body);
     if (query.startsWith("SELECT DISTINCT s.target_id")) {
       if (!databaseAvailable) throw new Error("fixture database outage");
-      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }], rows: active ? [["btc_xingchen"]] : [] });
+      assert.match(query, /FROM notification_channels/);
+      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }, { name: "telegram", dataTypeID: 16 }],
+        rows: active ? [["btc_xingchen", webhookOnly ? "f" : "t"]] : [] });
     }
     if (query.trimStart().startsWith("WITH claim AS")) {
       return Response.json({ fields: [{ name: "owner", dataTypeID: 16 }], rows: [["t"]] });
@@ -199,7 +203,10 @@ test("Telegram renews its tick beyond message retention and resumes collection w
       } } };
       return Response.json({ fields: [{ name: "packet", dataTypeID: 3802 }], rows: [[JSON.stringify(progress)]] });
     }
-    if (query.includes("INSERT INTO telegram_observations")) observed.push(params[0]);
+    if (query.includes("INSERT INTO telegram_observations")) {
+      observed.push(params[0]);
+      webhookEnqueue = params[6] === "true" && query.includes("notification_enqueue");
+    }
     return Response.json({ fields: [], rows: [] });
   };
   t.mock.method(globalThis, "fetch", () => assert.fail("The observer should use the account archive"));
@@ -225,6 +232,13 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   databaseAvailable = true;
   assert.deepEqual(await pollSubscribers(batchId), { active: true, sent: 0 });
   assert.deepEqual(observed, ["btc_xingchen"]);
+  assert.equal(webhookEnqueue, false);
+  batchId = nextTick();
+
+  webhookOnly = true;
+  assert.deepEqual(await pollSubscribers(batchId), { active: false, sent: 0 });
+  assert.deepEqual(observed, ["btc_xingchen", "btc_xingchen"]);
+  assert.equal(webhookEnqueue, true);
   batchId = nextTick();
 
   active = false;

@@ -1,0 +1,131 @@
+.notification-settings {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+  padding: 22px clamp(16px, 4vw, 34px) 48px;
+}
+.notification-nav, .notification-intro, .notification-panel-title, .notification-actions, .notification-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notification-nav, .notification-panel-title, .notification-save {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.notification-nav { margin-bottom: clamp(22px, 4vw, 38px); }
+.notification-back {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 650;
+}
+.notification-back:hover { color: var(--blue); text-decoration: underline; }
+.notification-intro { align-items: flex-start; gap: 14px; margin-bottom: 20px; }
+.notification-mark {
+  display: grid;
+  flex: 0 0 45px;
+  height: 45px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--blue);
+  background: #e0e8ff;
+}
+.notification-intro h1 { font-size: clamp(1.55rem, 4vw, 2.1rem); letter-spacing: -.035em; line-height: 1.2; }
+.notification-intro p, .notification-panel p { color: var(--muted); font-size: .875rem; line-height: 1.55; }
+.notification-intro p { margin-top: 5px; }
+.notification-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 14px;
+}
+.notification-panel { padding: clamp(16px, 3vw, 25px); }
+.notification-panel h2 { font-size: 1.075rem; letter-spacing: -.022em; }
+.notification-panel p { margin-top: 6px; }
+.notification-panel > .button, .notification-login .notification-actions { margin-top: 14px; }
+.notification-login { max-width: 600px; }
+.notification-actions { flex-wrap: wrap; }
+.notification-actions .button, .notification-save .button { min-height: 42px; }
+.notification-settings .notification-primary {
+  border-color: var(--blue);
+  color: #fff;
+  background: var(--blue);
+}
+.notification-settings .notification-primary:hover:enabled, .notification-settings a.notification-primary:hover {
+  border-color: #253e91;
+  background: #253e91;
+}
+.notification-settings .notification-danger { color: #8c3151; }
+.notification-settings .notification-danger:hover:enabled { background: #fae7ed; border-color: #edc6d3; }
+.notification-text {
+  min-height: 40px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--blue);
+  font-size: .8125rem;
+  font-weight: 650;
+}
+.notification-text:hover:enabled { text-decoration: underline; }
+.notification-channels { list-style: none; margin: 5px 0 0; padding: 0; }
+.notification-channels li { padding: 14px 0; border-top: 1px solid var(--line); }
+.notification-channels li:last-child { padding-bottom: 0; }
+.notification-channels h3 { font-size: .95rem; }
+.notification-channels p { margin-top: 3px; font-size: .8125rem; }
+.notification-channels time { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
+.notification-channels .notification-actions { margin-top: 8px; }
+.notification-panel .notification-empty { padding-top: 10px; border-top: 1px solid var(--line); }
+.notification-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.notification-fields .notification-full { grid-column: 1 / -1; }
+.notification-fields label { min-width: 0; font-size: .875rem; font-weight: 650; }
+.notification-fields input, .notification-fields select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 5px;
+  padding: 8px 10px;
+  border: 1px solid #ccd5e7;
+  border-radius: 9px;
+  color: var(--ink);
+  background: #fff;
+  font-weight: 500;
+}
+.notification-hint {
+  display: grid;
+  gap: 3px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 450;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.notification-hint code { font-family: inherit; }
+.notification-save { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.notification-save p { margin-top: 0; font-size: .78rem; }
+.notification-feedback {
+  margin: 0 0 12px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: #fff2ec;
+  color: #854130;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.notification-feedback.success { background: #e6f5ee; color: #22684e; }
+
+@media (max-width: 680px) {
+  .notification-grid { grid-template-columns: minmax(0, 1fr); }
+}

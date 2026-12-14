@@ -31,13 +31,25 @@ function ReportPreview({ report, language, close }: { report: Report; language: 
       if (!(e instanceof Error && e.name === "AbortError")) setMessage("请下载 PNG 后分享。");
     }
   }
+  async function copyCaption(caption: string) {
+    try {
+      await navigator.clipboard.writeText(caption);
+      setMessage("文案已复制");
+    } catch {
+      setMessage("可选中下方文案手动复制。");
+    }
+  }
   return <dialog className="report-dialog" ref={dialog} aria-label={t("战报预览")} onClose={close}>
     <div className="report-heading"><h2>{t("战报预览")}</h2><button type="button" autoFocus onClick={() => dialog.current?.close()} aria-label={t("关闭")}><X size={20} /></button></div>
     {image ? <><img className="report-preview" src={image.url} alt={[report.account, report.title, report.label, report.value, report.detail, report.source].join(" · ")} />
       <div className="report-actions"><a className="button" href={image.url} download={image.file.name}>{t("下载 PNG")}</a>
         {typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function" && <button type="button" className="button" onClick={() => void share(true)}>{t("复制图片")}</button>}
         {navigator.canShare?.({ files: [image.file] }) && <button type="button" className="button" onClick={() => void share(false)}>{t("分享图片")}</button>}
+        {report.caption && <button type="button" className="button" onClick={() => void copyCaption(report.caption!)}>{t("复制发布文案")}</button>}
       </div></> : !message && <p role="status">{t("正在生成图片")}</p>}
+    {report.caption && <details className="report-caption"><summary>{t("发布文案")}</summary>
+      <textarea readOnly rows={4} value={report.caption} aria-label={t("发布文案")} />
+    </details>}
     {message && <p role="status">{t(message)}</p>}
   </dialog>;
 }
@@ -52,9 +64,10 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
   </SelectReport.Provider>;
 }
 
-export function ReportButton({ report }: { report: Report }) {
+export function ReportButton({ report, label }: { report: Report; label?: string }) {
   const { t, language } = useLanguage();
   const select = useContext(SelectReport);
-  return <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("生成战报")} · ${report.title}`}
-    onClick={() => select?.({ report, language })}><ImageDown aria-hidden="true" size={15} />{t("生成战报")}</button>;
+  const action = label ?? t("生成战报");
+  return <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${action} · ${report.title}`}
+    onClick={() => select?.({ report, language })}><ImageDown aria-hidden="true" size={15} />{action}</button>;
 }

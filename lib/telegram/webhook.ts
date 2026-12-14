@@ -1,4 +1,5 @@
 import { db } from "../db.ts";
+import { authorizeNotificationLogin } from "../notifications/auth.ts";
 import { answerInlineQuery } from "./inline.ts";
 import { appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
 
@@ -25,8 +26,16 @@ export async function processUpdate(update: Update) {
   if (chat?.type !== "private" || !Number.isSafeInteger(chat.id) ||
     !from || from.is_bot || from.id !== chat.id || (cb && typeof cb.id !== "string")) return {};
   const input = cb?.data ?? update.message?.text;
-  const { cmd, target, threshold } = parseAction(typeof input === "string" ? input.slice(0,220) : "", Boolean(cb));
-  const sql = db(), id = String(chat.id), targetId = target?.slug ?? "";
+  const textInput = typeof input === "string" ? input.slice(0,220).trim() : "";
+  const id = String(chat.id);
+  const login = !cb && /^\/start\s+hooks_([\w-]{1,58})$/.exec(textInput);
+  if (login && chat.id! > 0) {
+    const authorized = await authorizeNotificationLogin(login[1], id);
+    return { reply: { method: "sendMessage", chat_id: id, text: authorized ?
+      "已授权。请回到原来的网页，点击「完成授权，继续」。" : "这次授权已失效。请在网站重新生成登录链接。" } };
+  }
+  const { cmd, target, threshold } = parseAction(textInput, Boolean(cb));
+  const sql = db(), targetId = target?.slug ?? "";
   // Serialize actions from the same chat; Telegram can retry a previously handled update.
   const queries = [
     sql`SELECT pg_advisory_xact_lock(${id}::bigint)`,
@@ -51,7 +60,8 @@ export async function processUpdate(update: Update) {
   if (cb) return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, text: cmd === "unsub" ? "已取消订阅" :
     cmd === "threshold" ? (row ? `阈值已调整为 ${threshold}%` : "此订阅已取消") : "此按钮已失效" } };
   let text = "欢迎使用持仓观察。可以在其他聊天中查询公开仓位，也可以在网站上选择交易员或标的订阅异动。";
-  let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }]];
+  let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }],
+    [{ text: "配置 Webhook 通知", url: appLink("/notifications") }]];
   if (cmd === "list") {
     text = rows.length ? "当前订阅（变动阈值 / 冷却时间）" : "你目前没有订阅。可以前往网站选择交易员或标的。";
     if (rows.length) keyboard = rows.map(r => {

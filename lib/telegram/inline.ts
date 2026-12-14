@@ -1,26 +1,15 @@
-import { getCache } from "@vercel/functions";
 import { profiles, type Profile } from "../catalog.ts";
-import { db } from "../db.ts";
-import { assetOf, type Position, type Reading, type Snapshot } from "../model.ts";
+import { assetOf, type Position } from "../model.ts";
 import { valueText } from "../numbers.ts";
+import { savedPositionCacheSeconds, savedPositions, type SavedPositions, type SnapshotCache } from "../saved-positions.ts";
 import { pageHref } from "../site.ts";
-import { readTraderArchiveProgress, traderCheckMaxAge } from "../trader-archive.ts";
+import { traderCheckMaxAge } from "../trader-archive.ts";
 import { appLink } from "./targets.ts";
 
 export type InlineQuery = { id?: string; query?: string; offset?: string; from?: { is_bot?: boolean } };
 type InlinePosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage">;
-type SavedPosition = {
-  state: Reading["state"];
-  checkedAt: string | null;
-  updatedAt?: string;
-  source?: Snapshot["source"];
-  positions?: InlinePosition[];
-};
-type SavedPositions = Record<string, SavedPosition | undefined>;
-type InlineDependencies = { cache?: Pick<ReturnType<typeof getCache>, "get" | "set">; now?: () => number };
+type InlineDependencies = { cache?: SnapshotCache; now?: () => number };
 
-const cacheKey = "telegram/inline/positions/v1";
-const cacheSeconds = 45;
 const archiveTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hourCycle: "h23",
 });
@@ -31,46 +20,6 @@ const aliases: Record<string, readonly string[]> = {
   liuyuan: ["鎏渊", "binance"],
   chaodi_jiedao: ["binance", "孙满仓"],
 };
-
-async function savedLiuyuanPosition(): Promise<SavedPosition | undefined> {
-  const [row] = await db()`SELECT packet, collected_at FROM watch_feed WHERE feed_key = 'positions/liuyuan/current/telegram'`;
-  if (!row?.packet) return;
-  return snapshotForInline(row.packet as Reading, row.collected_at ? new Date(row.collected_at).toISOString() : null);
-}
-
-function snapshotForInline({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
-  return {
-    state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage }) =>
-      ({ instrument, side, quantity, unit, leverage })) : undefined,
-  };
-}
-
-async function readSavedPositions(): Promise<SavedPositions> {
-  if (!process.env.DATABASE_URL) return {};
-  const [exchange, liuyuan] = await Promise.allSettled([readTraderArchiveProgress(), savedLiuyuanPosition()]);
-  const positions: SavedPositions = {};
-  if (exchange.status === "fulfilled") {
-    for (const [key, progress] of exchange.value) {
-      if (progress?.current) positions[key] = snapshotForInline(progress.current, progress.checkedAt);
-    }
-  }
-  if (liuyuan.status === "fulfilled" && liuyuan.value) positions.liuyuan = liuyuan.value;
-  return positions;
-}
-
-async function savedPositions(cache: InlineDependencies["cache"]) {
-  try {
-    cache ??= getCache();
-    const saved = await cache.get(cacheKey);
-    if (saved) return saved as SavedPositions;
-  } catch {
-    // A cache failure falls back to a read of saved snapshots.
-  }
-  const saved = await readSavedPositions();
-  if (Object.keys(saved).length) await cache?.set(cacheKey, saved, { ttl: cacheSeconds }).catch(() => undefined);
-  return saved;
-}
 
 function contractKey(symbol: string) {
   return symbol.toUpperCase().replace(/-SWAP$/, "").replaceAll("-", "");
@@ -83,7 +32,7 @@ function positionLine(position: InlinePosition) {
   return `${position.instrument.slice(0, 48)} · ${direction} · ${quantity}${leverage}`;
 }
 
-function article(profile: Profile, position: SavedPosition | undefined, symbol: string | undefined, now: number) {
+function article(profile: Profile, position: SavedPositions[string], symbol: string | undefined, now: number) {
   const title = `${profile.name} · ${profile.platform}`;
   const rows = position?.positions;
   const observedAt = Date.parse(position?.updatedAt ?? "");
@@ -116,7 +65,7 @@ function article(profile: Profile, position: SavedPosition | undefined, symbol: 
 
 export async function answerInlineQuery(inline: InlineQuery, deps: InlineDependencies = {}) {
   if (typeof inline.id !== "string" || !inline.id.length || inline.id.length > 128 || inline.from?.is_bot) return;
-  const reply = { method: "answerInlineQuery", inline_query_id: inline.id, cache_time: cacheSeconds, is_personal: false, next_offset: "" };
+  const reply = { method: "answerInlineQuery", inline_query_id: inline.id, cache_time: savedPositionCacheSeconds, is_personal: false, next_offset: "" };
   const input = typeof inline.query === "string" ? inline.query.trim() : "";
   if (inline.offset || input.length > 48) return { ...reply, results: [] };
   const query = input.normalize("NFKC").replace(/\s+/g, "").toLowerCase();

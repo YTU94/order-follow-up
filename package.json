@@ -10,7 +10,7 @@
     "dev": "next dev",
     "build": "npm run check && next build",
     "start": "next start",
-    "check": "node --experimental-strip-types scripts/check-positions.mjs && node --experimental-strip-types scripts/check-telegram.mjs && node --experimental-test-module-mocks --test scripts/check-polling.mjs && node --experimental-strip-types scripts/check-production.mjs && node --experimental-strip-types --test scripts/check-trader-verification.mjs scripts/check-trader-requests.mjs scripts/check-telegram-inline.mjs scripts/check-telegram-inline-setup.mjs"
+    "check": "node --experimental-strip-types scripts/check-positions.mjs && node --experimental-strip-types scripts/check-telegram.mjs && node --experimental-test-module-mocks --test scripts/check-polling.mjs && node --experimental-strip-types scripts/check-production.mjs && node --experimental-strip-types --test scripts/check-trader-verification.mjs scripts/check-trader-requests.mjs scripts/check-telegram-inline.mjs scripts/check-telegram-inline-setup.mjs scripts/check-consensus.mjs scripts/check-notification-accounts.mjs scripts/check-notification-delivery.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
