@@ -3,6 +3,7 @@ import { compareHoldings } from "../position-changes.ts";
 import { traderSlug, topicPath } from "../topics.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { followInstrument } from "../position-follow.ts";
+import { myFollowsPath } from "../site.ts";
 import { appLink, targetById } from "./targets.ts";
 
 export type PositionEvent = {
@@ -69,7 +70,7 @@ export function messageFor(event: Alert, followExit = false) {
   const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false }).format(new Date(event.at));
   const title = `${followExit ? "逃顶提醒 · " : ""}${event.action} · ${escapeHtml(event.symbol)}`;
   const context = followExit ? "\n公开仓位异动已触发提醒。请查看你的模拟跟单。" : "";
-  const button = followExit ? { text: "查看我的跟单", url: appLink("/#my-follows") } : { text: "查看完整持仓与图表", url: appLink(event.detailUrl) };
+  const button = followExit ? { text: "查看我的跟单", url: appLink(myFollowsPath) } : { text: "查看完整持仓与图表", url: appLink(event.detailUrl) };
   return { parse_mode: "HTML", text: `<b>${title}</b>\n${escapeHtml(event.targetName)} · 仓位数量变动 ${pct}%\n${escapeHtml(event.summary)}\n${time}（北京时间）${context}`,
     reply_markup: { inline_keyboard: [[button]] } };
 }

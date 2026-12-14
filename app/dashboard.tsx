@@ -7,13 +7,9 @@ import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
-import { MySimulatedFollows } from "./my-simulated-follows";
-import { useSimulatedFollows } from "./simulated-follows-state";
 import type { Consensus } from "../lib/consensus";
-import type { FollowMark } from "../lib/follows/types";
-import { followTarget } from "../lib/position-follow";
 import { number, money, percent, valueText } from "../lib/numbers";
-import { defaultProfile, hasChanges, pageHref, pageTitle, type View } from "../lib/site";
+import { defaultProfile, hasChanges, myFollowsPath, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import {
@@ -89,9 +85,8 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   return { ...page, positions: [...known.values()] };
 }
 
-export default function Dashboard({ view, selected, channel, position, activity, consensus, initialQuery, initialMarks = [], sessionHint = false, bindingHint = false }: {
+export default function Dashboard({ view, selected, channel, position, activity, consensus, initialQuery }: {
   view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Consensus;
-  initialMarks?: FollowMark[]; sessionHint?: boolean; bindingHint?: boolean;
 }) {
   const { t, language } = useLanguage();
   const [query, setQuery] = useState(initialQuery);
@@ -99,29 +94,16 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const [days, setDays] = useState(30);
   const [limit, setLimit] = useState(15);
   const history = view === "history";
-  const follows = useSimulatedFollows(view === "overview", sessionHint, bindingHint);
-  const hasOpenFollows = follows.data.follows.some(row => row.status === "OPEN");
   const isPosition = view === "overview" || history;
   const telegramPositions = view === "overview" && selected.source === "telegram";
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
-  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url && hasOpenFollows ? `${url}&followMarks=1` : url,
-    history ? 120_000 : 60_000, mergeHistory, position, url);
+  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
   const showChanges = view === "overview" && hasChanges(selected);
   const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000, mergeChanges);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
-  const marks = [...(snapshot?.followMarks ?? initialMarks)];
-  if (view === "overview" && updatedAt) {
-    for (const row of rows) {
-      if (row.price === null || row.price <= 0) continue;
-      const target = followTarget(selected.platform, row);
-      if (!target) continue;
-      marks.push({ traderId: selected.key, symbol: target.instrument, side: target.side, price: row.price, at: updatedAt,
-        stale: reading?.state !== "fresh" });
-    }
-  }
   const performance = snapshot?.performance;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && snapshot?.storage === "neon";
@@ -129,6 +111,10 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
   useEffect(() => {
     function openLegacyLink() {
+      if (window.location.hash === "#my-follows") {
+        window.location.replace(myFollowsPath);
+        return;
+      }
       const [section, subject] = window.location.hash.slice(1).split("/");
       if (!nav.some(item => item.key === section)) return;
       const destination = section === "activity" && subject === "position" ? pageHref("overview", defaultProfile.key) :
@@ -171,7 +157,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
         <Link prefetch={false} href="/notifications">
           <Bell size={19} strokeWidth={1.85} aria-hidden="true" />{language === "en" ? "Alerts" : "通知渠道"}
         </Link>
-        <Link prefetch={false} href={view === "overview" ? "#my-follows" : "/#my-follows"}>
+        <Link prefetch={false} href={myFollowsPath}>
           <Wallet size={19} strokeWidth={1.85} aria-hidden="true" />{t("我的跟单")}
         </Link>
       </nav>
@@ -229,7 +215,6 @@ export default function Dashboard({ view, selected, channel, position, activity,
             </Metric>}
           </div>}
 
-          {!history && <MySimulatedFollows workspace={follows} marks={marks} />}
           <div className="workspace">
             <section className="panel positions-panel" aria-labelledby="positions-title">
               <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
@@ -245,7 +230,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
                 </select><ChevronDown size={15} aria-hidden="true" /></label>
               </div>}
               {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
-                stale={reading?.state === "stale" || reading?.state === "quiet"} follows={follows} /> :
+                stale={reading?.state === "stale" || reading?.state === "quiet"} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
                   <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>
                   {unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&

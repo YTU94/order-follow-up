@@ -1,0 +1,51 @@
+.my-follows-page {
+  width: min(100%, 1080px);
+  margin-inline: auto;
+  padding: 22px clamp(14px, 4vw, 36px) 48px;
+}
+.my-follows-page-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.my-follows-back { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.my-follows-back:hover { color: var(--blue); text-decoration: underline; }
+.my-follows-page h1 { margin: clamp(20px, 4vw, 34px) 0 18px; font-size: clamp(1.55rem, 4vw, 2.1rem); letter-spacing: -.035em; }
+.my-follows-create { margin-bottom: 16px; padding: clamp(14px, 3vw, 22px); }
+.my-follows-create h2 { font-size: 1.0625rem; }
+.my-follows-picker, .my-follows-create .follow-editor { max-width: 560px; }
+.my-follows-picker { display: grid; gap: 5px; margin-top: 12px; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.my-follows-picker select { min-width: 0; min-height: 42px; padding: 8px 11px; border: 1px solid #ccd5e7; border-radius: 9px; background: #fff; color: var(--ink); }
+.my-follows-create > .follow-hint { margin-top: 9px; }
+
+.follow-hint, .follow-proof, .follow-error { color: var(--muted); font-size: .82rem; line-height: 1.5; }
+.follow-fields { display: grid; gap: 9px; margin: 14px 0; padding: 0; border: 0; min-width: 0; }
+.follow-fields label { display: grid; gap: 4px; font-size: .84rem; font-weight: 650; }
+.follow-fields input { min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid #dbe2f0; border-radius: 8px; color: var(--ink); background: var(--canvas); }
+.follow-editor .follow-error { color: #9f294f; }
+.follow-submit { margin-top: 12px; }
+.follow-confirmed { display: flex; align-items: center; gap: 6px; color: #246448; font-weight: 700; }
+.follow-receipt { display: grid; gap: 9px; margin-top: 14px; font-size: .88rem; }
+.follow-receipt div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.follow-receipt dt { color: var(--muted); }
+.follow-receipt dd { font-weight: 650; }
+.follow-count { white-space: nowrap; color: var(--muted); font-size: .72rem; }
+.follow-editor .follow-price { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font-size: .85rem; }
+.follow-price span { color: var(--muted); }
+.follow-price .follow-count { margin-inline-start: auto; }
+.follow-editor .follow-notify { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
+.follow-editor .follow-notify input { width: auto; margin: 3px 0 0; accent-color: var(--blue); }
+.follow-editor .follow-notify small { display: block; color: var(--muted); font-weight: 400; }
+.follow-primary { width: 100%; background: #263e85; border-color: #263e85; color: white; }
+.follow-primary:hover:not(:disabled) { background: #1b2f6e; color: white; }
+.follow-connect { margin-top: 12px; }
+.follow-binding { display: grid; justify-items: start; gap: 6px; }
+.follow-binding .follow-hint, .follow-binding .follow-error { margin: 0; }
+.follow-connect > .follow-hint { margin-bottom: 6px; }
+.follow-bind-button, .follow-open-telegram { display: inline-flex; align-items: center; gap: 6px; }
+.follow-pairing { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.follow-pairing p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.follow-pairing-code { letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.follow-pairing .follow-hint { flex-basis: 100%; }
+.follow-advanced { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
+.follow-advanced summary { cursor: pointer; width: fit-content; }
+.follow-links, .follow-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.follow-links { justify-content: space-between; margin-top: 12px; }
+.follow-links a, .follow-saved a { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: .8rem; }
+.follow-saved { margin-top: 10px; }

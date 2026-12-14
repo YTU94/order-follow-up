@@ -1,5 +1,4 @@
 import type { liuyuanSource } from "./catalog.ts";
-import type { FollowMark } from "./follows/types.ts";
 
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
@@ -32,7 +31,6 @@ export type Snapshot = {
   performance?: Performance;
   nextCursor?: string;
   storage?: "neon";
-  followMarks?: FollowMark[];
 };
 export type Reading = { state: TelegramPositionState; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {

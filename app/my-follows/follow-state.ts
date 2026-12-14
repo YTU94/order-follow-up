@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { FollowCount, FollowOverview, SimulatedFollow } from "../lib/follows/types";
+import type { FollowCount, FollowOverview, SimulatedFollow } from "../../lib/follows/types";
 
 const followsEndpoint = "/api/simulated-follows";
 const accountEndpoint = "/api/follow-account";

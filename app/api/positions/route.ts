@@ -3,8 +3,6 @@ import { changeFeed, positionFeed } from "../../../lib/upstream";
 import { hasChanges } from "../../../lib/site";
 import { telegramCursor } from "../../../lib/liuyuan-telegram";
 import { isTraderArchiveCursor } from "../../../lib/trader-archive";
-import { followMarks } from "../../../lib/follows/market";
-import { savedPositions } from "../../../lib/saved-positions";
 
 function positionResponse(reading: { state: string; snapshot: unknown }, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -39,9 +37,5 @@ export async function GET(request: Request) {
     if (feed !== "history" || (!valid && !fromArchive)) return invalid();
   }
   const reading = await positionFeed(profile, feed, cursor);
-  if (feed === "current" && reading.snapshot && query.get("followMarks") === "1") {
-    const snapshot = { ...reading.snapshot, followMarks: followMarks(await savedPositions()) };
-    return positionResponse({ state: reading.state, snapshot }, 200);
-  }
   return positionResponse(reading, reading.state === "unavailable" ? 503 : 200);
 }

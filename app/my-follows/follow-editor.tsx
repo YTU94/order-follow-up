@@ -1,14 +1,13 @@
 "use client";
 
-import { ArrowUpRight, CircleCheck, Plus, Send, X } from "lucide-react";
-import { createElement, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, CircleCheck, Send } from "lucide-react";
+import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
-import { signFollowRequests, type FollowTarget } from "../lib/position-follow";
-import { valueText } from "../lib/numbers";
-import { pageHref } from "../lib/site";
-import { timeText } from "./feed-ui";
-import { useLanguage } from "./language";
-import { followError, followKey, type SimulatedFollowWorkspace } from "./simulated-follows-state";
+import { signFollowRequests, type FollowTarget } from "../../lib/position-follow";
+import { valueText } from "../../lib/numbers";
+import { timeText } from "../feed-ui";
+import { useLanguage } from "../language";
+import { followError, followKey, type SimulatedFollowWorkspace } from "./follow-state";
 
 const endpoint = "/api/position-follows";
 const messages: Record<string, string> = {
@@ -173,23 +172,17 @@ type FollowProps = {
   workspace: SimulatedFollowWorkspace;
 };
 
-function SimulatedFollowDialog({ trader, target, referencePrice, stale, workspace, onClose, identityError, complete }: FollowProps & {
-  onClose: () => void; identityError: string; complete: boolean;
-}) {
-  const { t } = useLanguage();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+export function SimulatedFollowEditor({ trader, target, referencePrice, stale, workspace }: FollowProps) {
+  const { t, language } = useLanguage();
   const [saving, setSaving] = useState(false);
   const [notifyOnExit, setNotifyOnExit] = useState(true);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
-  const exchange = target.platform === "okx" ? "OKX" : t("币安");
   const links = exchangeLinks(target);
-  const watching = complete || workspace.data.follows.some(row => row.status === "OPEN" && row.traderId === trader &&
-    row.symbol === target.instrument && row.side === target.side);
+  const key = followKey({ traderId: trader, symbol: target.instrument, side: target.side });
+  const watching = workspace.data.follows.some(row => row.status === "OPEN" && followKey(row) === key);
+  const count = Math.max(workspace.counts?.get(key) ?? 0, Number(watching));
   const alertActive = workspace.data.telegramBound && workspace.data.telegramActive;
-
-  useEffect(() => { dialog.current?.showModal(); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,17 +195,15 @@ function SimulatedFollowDialog({ trader, target, referencePrice, stale, workspac
     finally { setSaving(false); }
   }
 
-  return <dialog className="report-dialog follow-dialog simulation-dialog" ref={dialog} aria-labelledby={titleId} onClose={onClose}
-    onCancel={event => { if (saving) event.preventDefault(); }}>
-    <header className="report-heading">
-      <h2 id={titleId}>{t("模拟跟单")}</h2>
-      <button type="button" aria-label={t("关闭")} disabled={saving} onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
-    </header>
-    <p className="follow-contract">{exchange} · {target.instrument} · {t(target.side === "long" ? "做多" : "做空")}</p>
-    <div className="follow-price"><span>{t("参考价")}{stale ? ` · ${t("上次快照")}` : ""}</span><strong>{valueText(referencePrice)}</strong></div>
+  return <div className="follow-editor">
+    <div className="follow-price">
+      <span>{t("参考价")}{stale && referencePrice !== null ? ` · ${t("上次快照")}` : ""}</span>
+      <strong>{valueText(referencePrice)}</strong>
+      {count > 0 && <small className="follow-count">{language === "en" ? `${count} following` : `已有 ${count} 人跟了`}</small>}
+    </div>
     {watching ? <div className="follow-saved">
       <p className="follow-confirmed" role="status"><CircleCheck size={18} aria-hidden="true" />{t("已记录模拟跟单")}</p>
-      <a href={`${pageHref("overview", trader)}#my-follows`} onClick={() => dialog.current?.close()}>{t("查看我的跟单")}</a>
+      <a href="#my-follows">{t("查看我的跟单")}</a>
     </div> : <form onSubmit={submit} aria-busy={saving}>
       <fieldset className="follow-fields" disabled={saving}>
         <label>{t("虚拟本金（U）")}
@@ -223,7 +214,7 @@ function SimulatedFollowDialog({ trader, target, referencePrice, stale, workspac
           <span>{t("大户平仓 TG 喊我跑")}<small>{t("交易员减仓 ≥50% 或平仓时提醒")}</small></span>
         </label>
       </fieldset>
-      {(error || identityError) && <p className="follow-error" role="alert">{t(error || identityError)}</p>}
+      {error && <p className="follow-error" role="alert">{t(error)}</p>}
       {referencePrice === null && <p className="follow-hint">{t("此仓位暂缺参考价。")}</p>}
       <button className="button follow-primary" type="submit" disabled={saving || referencePrice === null}>
         {t(saving ? "正在记录…" : "记录模拟跟单")}
@@ -243,30 +234,5 @@ function SimulatedFollowDialog({ trader, target, referencePrice, stale, workspac
       </a>
       {links.registration && <a href={links.registration} target="_blank" rel="sponsored noreferrer">{t("注册链接（含返佣码）")}</a>}
     </footer>
-  </dialog>;
-}
-
-export function FollowButton(props: FollowProps) {
-  const { t, language } = useLanguage();
-  const { trader, target, workspace } = props;
-  const [open, setOpen] = useState(false);
-  const [identityError, setIdentityError] = useState("");
-  const key = followKey({ traderId: trader, symbol: target.instrument, side: target.side });
-  const tracked = workspace.data.follows.some(row => row.status === "OPEN" && followKey(row) === key);
-  const count = Math.max(workspace.counts?.get(key) ?? 0, Number(tracked));
-
-  function activate() {
-    setOpen(true);
-    setIdentityError("");
-    void workspace.ensure().catch(error => setIdentityError(followError(error)));
-  }
-
-  return <span className="follow-cta">
-    <button type="button" className={`follow-trigger${tracked ? " follow-verified" : ""}`} aria-haspopup="dialog" onClick={activate}>
-      {tracked ? <CircleCheck size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
-      {t(tracked ? "已模拟跟单" : "我跟了")}
-    </button>
-    {count > 0 && <small className="follow-count">{language === "en" ? `${count} following` : `已有 ${count} 人跟了`}</small>}
-    {open && <SimulatedFollowDialog {...props} identityError={identityError} complete={tracked} onClose={() => setOpen(false)} />}
-  </span>;
+  </div>;
 }

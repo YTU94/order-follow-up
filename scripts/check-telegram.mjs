@@ -34,7 +34,7 @@ assert.equal(exits[0].side, "long");
 assert.equal(followExitEvents(observationEvents(profile, prev, obs(0, stamp)))[0].action, "平仓");
 const exitText = messageFor({ ...exits[0], summary: "<unsafe>" }, true);
 assert.match(exitText.text, /逃顶提醒.*&lt;unsafe&gt;/s);
-assert.ok(exitText.reply_markup.inline_keyboard[0][0].url.endsWith("/#my-follows"));
+assert.equal(new URL(exitText.reply_markup.inline_keyboard[0][0].url).pathname, "/my-follows");
 assert.deepEqual(await processUpdate({update_id:2,message:{chat:{id:2,type:"group"},from:{id:3},text:"/start"}}),{});
 const inline = await processUpdate({ update_id: 3, inline_query: { id: "fixture", query: "???" } });
 assert.equal(inline.wake, undefined);

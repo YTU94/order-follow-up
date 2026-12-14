@@ -3,12 +3,17 @@ import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
 export const siteUrl = "https://aoying-position-watch.vercel.app";
 export const siteName = "熬鹰仓位观察";
 export const siteDescription = "持仓方向、浮动盈亏与平仓历史，一处查看";
+export const myFollowsPath = "/my-follows";
 export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
 export type View = "overview" | "history" | "activity" | "sources";
 
 export function pageHref(view: View, account = defaultProfile.key, channel: Channel["key"] = "x") {
   const path = view === "overview" ? "/" : view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
   return account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
+}
+
+export function myFollowsHref(trader: string, position: string) {
+  return `${myFollowsPath}?${new URLSearchParams({ trader, position })}`;
 }
 
 export function reportHref(account: string, instrument: string, section: "current" | "history" | "changes") {

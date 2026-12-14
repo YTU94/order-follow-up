@@ -5,13 +5,11 @@ import type { Profile } from "../lib/catalog";
 import { assetOf, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
-import { reportHref } from "../lib/site";
+import { myFollowsHref, reportHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
 import { timeText } from "./feed-ui";
-import { FollowButton } from "./follow-button";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
-import type { SimulatedFollowWorkspace } from "./simulated-follows-state";
 
 function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   const detected = source === "监测平仓记录";
@@ -24,8 +22,8 @@ function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   };
 }
 
-export function PositionsTable({ rows, history, snapshot, profile, stale, follows }: {
-  rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean; follows: SimulatedFollowWorkspace;
+export function PositionsTable({ rows, history, snapshot, profile, stale }: {
+  rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean;
 }) {
   const { source, estimated } = snapshot;
   const { t, language } = useLanguage();
@@ -44,7 +42,6 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, follow
         const origin = row.source ?? source;
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
-        const referencePrice = row.price && row.price > 0 ? row.price : row.entry && row.entry > 0 ? row.entry : null;
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
             <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small></span></span></th>
@@ -61,7 +58,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, follow
               timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
               at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
               tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} />
-              {target && <FollowButton key={target.ref} trader={profile.key} target={target} referencePrice={referencePrice} stale={stale} workspace={follows} />}
+              {target && <Link prefetch={false} className="follow-trigger" href={myFollowsHref(profile.key, target.ref)}>{t("我跟了")}</Link>}
             </div></td>
         </tr>;
       })}</tbody>

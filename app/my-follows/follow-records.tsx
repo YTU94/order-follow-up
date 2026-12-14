@@ -1,17 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { profiles } from "../lib/catalog";
-import { markForFollow, simulatedPnl } from "../lib/follows/quotes";
-import type { FollowMark, SimulatedFollow } from "../lib/follows/types";
-import { money, percent, valueText } from "../lib/numbers";
-import type { Report } from "../lib/report-image";
-import { timeText } from "./feed-ui";
-import { FollowBinding } from "./follow-button";
-import { useLanguage } from "./language";
-import { ReportButton } from "./report-button";
-import { followError, type SimulatedFollowWorkspace } from "./simulated-follows-state";
-import "./my-simulated-follows.css";
+import { profiles } from "../../lib/catalog";
+import { markForFollow, simulatedPnl } from "../../lib/follows/quotes";
+import type { FollowMark, SimulatedFollow } from "../../lib/follows/types";
+import { money, percent, valueText } from "../../lib/numbers";
+import type { Report } from "../../lib/report-image";
+import { myFollowsPath } from "../../lib/site";
+import { timeText } from "../feed-ui";
+import { useLanguage } from "../language";
+import { ReportButton } from "../report-button";
+import { FollowBinding } from "./follow-editor";
+import { followError, type SimulatedFollowWorkspace } from "./follow-state";
+import "./follow-records.css";
 
 export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedFollowWorkspace; marks: FollowMark[] }) {
   const { language, t } = useLanguage();
@@ -42,7 +43,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
     source: text("按公开标记价估算 · 不计杠杆、手续费及资金费", "Public mark estimates · No leverage, fees or funding"),
     timeLabel: text("生成时间", "Generated at"),
     at: Date.now(),
-    href: "/#my-follows",
+    href: myFollowsPath,
     tone: priced.length && total ? total > 0 ? "gain" : "loss" : undefined,
   };
 
@@ -72,7 +73,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
     </div>}
     {!displayed.length && <p className="my-follows-feedback" role="status">{workspace.loading ? text("正在读取跟单记录…", "Loading your follows…") :
       tab === "CLOSED" ? text("暂无已结束的模拟跟单。", "No closed simulations yet.") :
-      text("在仓位旁点「我跟了」，开始一笔模拟跟单。", "Select “I followed” beside a position to start a simulation.")}</p>}
+      text("在上方选择仓位，开始一笔模拟跟单。", "Choose a position above to start a simulation.")}</p>}
     {displayed.length > 0 && <ul className="my-follows-list">
       {displayed.map(({ follow, mark, pnl }) => {
         const profile = profiles.find(profile => profile.key === follow.traderId);

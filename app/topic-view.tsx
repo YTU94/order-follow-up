@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import type { TopicAccounts, TraderStats } from "../lib/topic-data";
-import { siteName, pageHref } from "../lib/site";
+import { siteName, myFollowsPath, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -12,7 +12,6 @@ import { PositionsTable } from "./positions-table";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { TraderStatsSummary } from "./trader-stats";
-import { useSimulatedFollows } from "./simulated-follows-state";
 
 export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: TopicAccounts; stats?: TraderStats }) {
   const { t, language } = useLanguage();
@@ -27,13 +26,13 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
   const { title, description } = topicText(topic, t, language === "en");
   const intro = topic.kind === "trader" ? traderIntros[topic.slug] : undefined;
   const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
-  const follows = useSimulatedFollows(positions.length > 0, false, false);
   const sides = (["long", "short", null] as const).map(side => ({
     side, count: positions.filter(p => p.side === side).length, label: t(side === "long" ? "多仓" : side === "short" ? "空仓" : "方向未披露"),
   })).filter(item => item.count);
   return <main id="content" className="topic-page">
     <title>{title + " | " + t(siteName)}</title>
-    <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link></nav>
+    <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link><span> / </span>
+      <Link prefetch={false} href={myFollowsPath}>{t("我的跟单")}</Link></nav>
       <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div></header>
     <section className="topic-intro"><h1>{title}</h1><p>{description}</p>{topic.kind !== "strategy" && <SubscribeLink targetId={topic.slug} />}</section>
     {intro && <section className="panel topic-section" aria-labelledby="trader-intro-title">
@@ -68,7 +67,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
             <Link prefetch={false} href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)} ↗</Link>
             <small>{t(snapshot.source)} · <time dateTime={snapshot.updatedAt}>{timeText(snapshot.updatedAt, language)} UTC+8</time></small></div>
             <Status {...statusOf(reading!.state, !history && profile.source === "telegram")} /></div>
-            <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile} follows={follows}
+            <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile}
               stale={reading!.state === "stale" || reading!.state === "quiet"} />
             {snapshot.positions.length > 8 && <Link className="topic-more" href={pageHref(history ? "history" : "overview", profile.key)}>{t("查看账户全部记录")} ↗</Link>}
           </article>;
