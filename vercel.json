@@ -6,6 +6,9 @@
     }
   ],
   "functions": {
+    "app/api/position-follows/route.ts": {
+      "regions": ["fra1"]
+    },
     "app/api/telegram/poll/route.ts": {
       "experimentalTriggers": [
         {

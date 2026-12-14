@@ -64,7 +64,8 @@ export async function verifyPositionFollow(target: FollowTarget, uid: string, au
     const response = await fetch(okx ? url : `${url}&signature=${signature}`, {
       headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(4200),
     });
-    if (response.status === 429 || response.status === 451 || response.status >= 500) {
+    if (response.status === 418 || response.status === 429 || response.status === 451 || response.status >= 500) {
+      console.warn("Position exchange unavailable", target.platform, response.status);
       throw new ExchangeRejected("platform_unavailable");
     }
     // Binance's UID is a JSON int64. Keep the digits even if they exceed Number's precision.
