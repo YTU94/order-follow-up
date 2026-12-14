@@ -46,7 +46,7 @@ const deps = { now, cache: {
   set: async (key, value, options) => {
     assert.equal(options.ttl, 45);
     const serialized = JSON.stringify(value);
-    assert.doesNotMatch(serialized, /performance|12345|inline-fixture/);
+    assert.doesNotMatch(serialized, /performance|inline-fixture/);
     cache.set(key, value);
   },
 } };

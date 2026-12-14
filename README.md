@@ -22,7 +22,11 @@ X 动态与鎏渊历史共用 Vercel Queues 的两分钟轮询。X 首屏快照�
 
 「申请追踪交易员」接收币安公开带单组合 ID 和 OKX 带单员代码。服务端用交易平台的公开接口核实后，将申请保存到 Neon 供收录。ALTCHA 在本站签发挑战，签名密钥由现有 `CRON_SECRET` 派生。挑战通过后先登记为已使用，再查询平台。申请按平台和交易员 ID 去重。首次通过验证码的提交可初始化所需表，也可提前执行 [数据库迁移](db/005-trader-requests.sql)。
 
-「我跟了」位于当前仓位行。用户填写本人 UID 和同交易所的只读 HMAC API 凭证。API Secret 在浏览器内生成短时签名。服务端核对账户 UID 和只读权限，通过交易所 API 核验同合约、同方向的未平仓量和开仓均价。OKX 数量按张，币安 USDⓈ-M 仓位按标的计量。多个匹配仓位按数量加权计算均价。核验成功后，[Neon 跟单记录](db/008-position-follows.sql) 保存脱敏账户标识、交易员仓位、实际持仓和核验时间，同一账户再次核验同一仓位时保留最新结果。
+「我跟了」默认记录模拟仓位。首次点击创建匿名账号，签名 HttpOnly Cookie 随访问续期 400 天，当前浏览器保留找回凭据。Telegram 授权链接五分钟有效，在私聊核对网页上的确认码并确认后，可跨设备找回已绑定账号并合并当前匿名记录。相同交易员账户、合约和方向只保留一条进行中的模拟仓位，合并时保留重复记录作为历史。
+
+「我的跟单」用已有行情在浏览器计算 1 倍名义仓位的浮动盈亏。默认虚拟本金为 1000 U，参考价优先采用保存的标记价，缺失时采用同一公开仓位的开仓均价。仓位旁的跟单人数按进行中记录统计，公开接口缓存 60 秒。绑定 Telegram 并开启提醒后，同一交易员账户、合约和方向在相邻快照中减仓至少 50% 或平仓时会发出逃顶提醒。推送复用现有两分钟任务，模拟仓位可由用户手动结束。
+
+高级版保留 UID 和只读 HMAC API 凭证核验。API Secret 在浏览器内生成短时签名。服务端核验实际未平仓量和开仓均价，将脱敏核验结果写入 [高级核验表](db/008-position-follows.sql)。
 
 Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。`watch_daily` 每天为每条数据流保留首份新鲜快照。先取得延迟快照时会暂存，等当天首份新鲜快照到达后替换。归档覆盖首次采集之后的每日样本，按 UTC 日期保留 90 天。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
 
@@ -105,3 +109,5 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 在 `/notifications` 通过 Telegram 私聊授权即可免费注册。每个账号可为每种渠道配置一个官方 Webhook，选择交易员或标的并设置数量变动阈值。每个渠道冷却 15 分钟。配置页支持发送测试通知和移除渠道。飞书自定义机器人可填签名密钥。Bark 支持 `api.day.app` 官方服务。
 
 通知复用已有仓位异动和投递队列。明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。生产发布前先执行 `db/006-notification-channels.sql` 和 `db/007-notification-accounts.sql`，并设置独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。该密钥用于登录签名和加密 Webhook 凭据，替换密钥前需迁移旧凭据。
+
+模拟跟单上线前依次执行 `db/009-simulated-follows.sql` 和 `db/010-follow-exits.sql`。模拟跟单 Cookie 和浏览器找回凭据使用 `NOTIFICATION_CREDENTIALS_KEY` 的独立签名用途。轮换此密钥后，可通过 Telegram 找回已绑定记录。可选的 `NEXT_PUBLIC_BINANCE_REFERRAL_CODE` 和 `NEXT_PUBLIC_OKX_REFERRAL_CODE` 用于显示对应交易所的邀请注册链接。

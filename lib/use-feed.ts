@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { applyFeedPage, type Packet } from "./feed-page";
 
-export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T, initial?: Packet<T>) {
-  const [cache, setCache] = useState<Record<string, Packet<T>>>(() => url && initial ? { [url]: initial } : {});
+export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T,
+  initial?: Packet<T>, cacheKey = url) {
+  const [cache, setCache] = useState<Record<string, Packet<T>>>(() => cacheKey && initial ? { [cacheKey]: initial } : {});
   const [pending, setPending] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const load = useCallback(async (cursor?: string) => {
-    if (!url || request.current) return;
+    if (!url || !cacheKey || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(url);
@@ -21,13 +22,13 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
       const result: Packet<T> = await response.json();
       if ((!result.snapshot && result.state !== "unsupported") || (cursor && !result.snapshot)) throw new Error("Invalid feed response");
       if (request.current !== controller) return;
-      setCache(previous => ({ ...previous, [url]: applyFeedPage(previous[url], result, cursor, merge) }));
+      setCache(previous => ({ ...previous, [cacheKey]: applyFeedPage(previous[cacheKey], result, cursor, merge) }));
     } catch {
       if (request.current === controller) {
         if (cursor) setPageError(url);
         else setCache(previous => {
-          const last = previous[url]?.snapshot ?? null;
-          return { ...previous, [url]: { ...previous[url], state: last ? "stale" : "unavailable", snapshot: last } };
+          const last = previous[cacheKey]?.snapshot ?? null;
+          return { ...previous, [cacheKey]: { ...previous[cacheKey], state: last ? "stale" : "unavailable", snapshot: last } };
         });
       }
     } finally {
@@ -37,7 +38,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
         setPending(null);
       }
     }
-  }, [merge, url]);
+  }, [cacheKey, merge, url]);
 
   useEffect(() => {
     if (!url) return;
@@ -53,5 +54,5 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
     };
   }, [initial, interval, load, url]);
 
-  return { reading: (url && cache[url]) || null, busy: Boolean(url && url === pending), pagingError: Boolean(url && url === pageError), load };
+  return { reading: (cacheKey && cache[cacheKey]) || null, busy: Boolean(url && url === pending), pagingError: Boolean(url && url === pageError), load };
 }

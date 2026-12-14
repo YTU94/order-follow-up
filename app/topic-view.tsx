@@ -12,6 +12,7 @@ import { PositionsTable } from "./positions-table";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { TraderStatsSummary } from "./trader-stats";
+import { useSimulatedFollows } from "./simulated-follows-state";
 
 export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: TopicAccounts; stats?: TraderStats }) {
   const { t, language } = useLanguage();
@@ -26,6 +27,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
   const { title, description } = topicText(topic, t, language === "en");
   const intro = topic.kind === "trader" ? traderIntros[topic.slug] : undefined;
   const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
+  const follows = useSimulatedFollows(positions.length > 0, false, false);
   const sides = (["long", "short", null] as const).map(side => ({
     side, count: positions.filter(p => p.side === side).length, label: t(side === "long" ? "多仓" : side === "short" ? "空仓" : "方向未披露"),
   })).filter(item => item.count);
@@ -66,7 +68,8 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
             <Link prefetch={false} href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)} ↗</Link>
             <small>{t(snapshot.source)} · <time dateTime={snapshot.updatedAt}>{timeText(snapshot.updatedAt, language)} UTC+8</time></small></div>
             <Status {...statusOf(reading!.state, !history && profile.source === "telegram")} /></div>
-            <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile} stale={reading!.state === "stale"} />
+            <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile} follows={follows}
+              stale={reading!.state === "stale" || reading!.state === "quiet"} />
             {snapshot.positions.length > 8 && <Link className="topic-more" href={pageHref(history ? "history" : "overview", profile.key)}>{t("查看账户全部记录")} ↗</Link>}
           </article>;
         })}

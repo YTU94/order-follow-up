@@ -11,6 +11,7 @@ import { timeText } from "./feed-ui";
 import { FollowButton } from "./follow-button";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
+import type { SimulatedFollowWorkspace } from "./simulated-follows-state";
 
 function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   const detected = source === "监测平仓记录";
@@ -23,7 +24,9 @@ function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   };
 }
 
-export function PositionsTable({ rows, history, snapshot, profile, stale }: { rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean }) {
+export function PositionsTable({ rows, history, snapshot, profile, stale, follows }: {
+  rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean; follows: SimulatedFollowWorkspace;
+}) {
   const { source, estimated } = snapshot;
   const { t, language } = useLanguage();
   const labels = fieldLabels(source, history, estimated);
@@ -41,6 +44,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: { ro
         const origin = row.source ?? source;
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
+        const referencePrice = row.price && row.price > 0 ? row.price : row.entry && row.entry > 0 ? row.entry : null;
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
             <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small></span></span></th>
@@ -57,7 +61,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: { ro
               timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
               at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
               tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} />
-              {target && <FollowButton key={target.ref} trader={profile.key} target={target} />}
+              {target && <FollowButton key={target.ref} trader={profile.key} target={target} referencePrice={referencePrice} stale={stale} workspace={follows} />}
             </div></td>
         </tr>;
       })}</tbody>

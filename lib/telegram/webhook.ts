@@ -1,4 +1,5 @@
 import { db } from "../db.ts";
+import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
 import { authorizeNotificationLogin } from "../notifications/auth.ts";
 import { answerInlineQuery } from "./inline.ts";
 import { appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
@@ -28,6 +29,21 @@ export async function processUpdate(update: Update) {
   const input = cb?.data ?? update.message?.text;
   const textInput = typeof input === "string" ? input.slice(0,220).trim() : "";
   const id = String(chat.id);
+  const followBinding = !cb && /^\/start\s+bind_([\w-]{32})$/.exec(textInput);
+  if (followBinding && chat.id! > 0) {
+    const pending = await prepareFollowConfirmation(followBinding[1], id);
+    return { reply: { method: "sendMessage", chat_id: id, text: pending ?
+      `确认码 ${pending.code}。确认后，发起操作的浏览器可以访问此 Telegram 账号的模拟跟单记录。请只确认自己从「我的跟单」网页发起、且确认码一致的请求。` :
+      "此绑定链接已失效。请从自己的跟单页面重新发起绑定。", ...(pending ? {
+        reply_markup: { inline_keyboard: [[{ text: "确认绑定或找回", callback_data: pending.callback }]] },
+      } : {}) } };
+  }
+  const followConfirmation = cb && /^fbind_([\w-]{32})\.([\w-]{22})$/.exec(textInput);
+  if (cb && followConfirmation && chat.id! > 0) {
+    const result = await authorizeFollowBinding(followConfirmation[1], followConfirmation[2], id, from.username);
+    return { wake: result?.wake, reply: { method: "answerCallbackQuery", callback_query_id: cb.id, show_alert: true, text: result ?
+      "跟单账号已关联。回到发起绑定的网页，即可查看记录。" : "此授权已失效。请从自己的跟单页面重新发起绑定。" } };
+  }
   const login = !cb && /^\/start\s+hooks_([\w-]{1,58})$/.exec(textInput);
   if (login && chat.id! > 0) {
     const authorized = await authorizeNotificationLogin(login[1], id);

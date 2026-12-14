@@ -344,6 +344,31 @@ tbody tr:hover { background: #fafbff; }
 .follow-receipt div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .follow-receipt dt { color: var(--muted); }
 .follow-receipt dd { font-weight: 650; }
+.follow-cta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+.follow-count { white-space: nowrap; color: var(--muted); font-size: .72rem; }
+.simulation-dialog .follow-price { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font-size: .85rem; }
+.follow-price span { color: var(--muted); }
+.simulation-dialog .follow-notify { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
+.simulation-dialog .follow-notify input { width: auto; margin: 3px 0 0; accent-color: var(--blue); }
+.simulation-dialog .follow-notify small { display: block; color: var(--muted); font-weight: 400; }
+.follow-primary { width: 100%; background: #263e85; border-color: #263e85; color: white; }
+.follow-primary:hover:not(:disabled) { background: #1b2f6e; color: white; }
+.follow-connect { margin-top: 12px; }
+.follow-binding { display: grid; justify-items: start; gap: 6px; }
+.follow-binding .follow-hint, .follow-binding .follow-error { margin: 0; }
+.follow-connect > .follow-hint { margin-bottom: 6px; }
+.follow-bind-button, .follow-open-telegram { display: inline-flex; align-items: center; gap: 6px; }
+.follow-pairing { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.follow-pairing p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.follow-pairing-code { letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.follow-pairing .follow-hint { flex-basis: 100%; }
+.follow-advanced { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
+.follow-advanced summary { cursor: pointer; width: fit-content; }
+.follow-links, .follow-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.follow-links { justify-content: space-between; margin-top: 12px; }
+.follow-links a, .follow-saved a { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: .8rem; }
+.follow-saved { margin-top: 10px; }
+.simulation-dialog .follow-saved p { margin: 0; }
 
 .subscribe-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; margin-top: 15px; border-radius: 12px; background: #304b9c; color: white; font-size: .89rem; font-weight: 650; }
 .subscribe-link:hover { background: #223b84; }

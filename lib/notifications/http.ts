@@ -14,17 +14,25 @@ function secureCookies(request: Request) {
   return Boolean(process.env.VERCEL_ENV) || protocol(request) === "https:";
 }
 
-function cookieName(request: Request, kind: Cookie) {
-  return `${secureCookies(request) ? "__Host-" : ""}pw_notification_${kind}`;
+function privateCookieName(request: Request, name: string) {
+  return `${secureCookies(request) ? "__Host-" : ""}${name}`;
 }
 
-export function readNotificationCookie(request: Request, kind: Cookie) {
-  const prefix = `${cookieName(request, kind)}=`;
+export function readPrivateCookie(request: Request, name: string) {
+  const prefix = `${privateCookieName(request, name)}=`;
   return request.headers.get("cookie")?.split(/;\s*/).find(cookie => cookie.startsWith(prefix))?.slice(prefix.length);
 }
 
+export function privateCookie(request: Request, name: string, value: string, age: number) {
+  return `${privateCookieName(request, name)}=${value}; Max-Age=${age}; Path=/; HttpOnly; SameSite=Lax${secureCookies(request) ? "; Secure" : ""}`;
+}
+
+export function readNotificationCookie(request: Request, kind: Cookie) {
+  return readPrivateCookie(request, `pw_notification_${kind}`);
+}
+
 export function notificationCookie(request: Request, kind: Cookie, value: string, age: number) {
-  return `${cookieName(request, kind)}=${value}; Max-Age=${age}; Path=/; HttpOnly; SameSite=Lax${secureCookies(request) ? "; Secure" : ""}`;
+  return privateCookie(request, `pw_notification_${kind}`, value, age);
 }
 
 export function notificationJson(body: unknown, status = 200, cookies: string[] = []) {

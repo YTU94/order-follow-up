@@ -1,19 +1,21 @@
 import { wakeDeliveries } from "./schedule.ts";
 import { db } from "../db.ts";
 import { deliverWebhooks, webhookBatchSize } from "../notifications/delivery.ts";
-import { messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
+import { followExitEvents, messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
 import { subscriptionTargetIds } from "./targets.ts";
 
 type Result = { ok: boolean; error_code?: number; parameters?: { retry_after?: number } };
 type Sender = (chat: string, event: Alert) => Promise<Result>;
-const sendAlert: Sender = async (chat, event) => {
+async function sendMessage(chat: string, event: Alert, followExit: boolean): Promise<Result> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Telegram token not configured");
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, ...messageFor(event) }),
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, ...messageFor(event, followExit) }),
     signal: AbortSignal.timeout(8000), cache: "no-store" });
   return response.json();
-};
+}
+const sendAlert: Sender = (chat, event) => sendMessage(chat, event, false);
+const sendFollowExit: Sender = (chat, event) => sendMessage(chat, event, true);
 
 export async function deliverAlerts(send: Sender = sendAlert) {
   const lease = crypto.randomUUID();
@@ -76,22 +78,72 @@ export async function deliverAlerts(send: Sender = sendAlert) {
   return { claimed: claimed.length, sent };
 }
 
+const exitBatchSize = 12;
+
+export async function deliverFollowExits(send: Sender = sendFollowExit) {
+  if (send === sendFollowExit && !process.env.TELEGRAM_BOT_TOKEN) return { claimed: 0, sent: 0 };
+  let claimed = 0;
+  let sent = 0;
+  for (let offset = 0; offset < exitBatchSize; offset += 4) {
+    // Park only attempts about to send. A retry cannot deliver a request with an unknown outcome.
+    const batch = await db()`WITH candidates AS (
+      SELECT d.id,u.id AS account_id,u.tg_chat_id FROM follow_exit_deliveries d
+      JOIN user_follows f ON f.id=d.follow_id AND f.status='OPEN' AND f.notify_on_exit
+      JOIN users u ON u.id=f.user_id AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
+      WHERE d.status='pending' AND d.due_at<=now() AND d.occurred_at>=now()-interval '30 minutes'
+      ORDER BY d.due_at,d.id LIMIT 4 FOR UPDATE OF d SKIP LOCKED
+    ) UPDATE follow_exit_deliveries d SET due_at='infinity',status='unknown'
+      FROM candidates c WHERE d.id=c.id RETURNING d.id,d.event,c.account_id,c.tg_chat_id`;
+    if (!batch.length) break;
+    claimed += batch.length;
+    const outcomes = await Promise.all(batch.map(async row => {
+      const result = await send(String(row.tg_chat_id), row.event as Alert).catch(() => undefined);
+      const rejected = result?.ok === false && Number.isInteger(result.error_code);
+      const blocked = rejected && result.error_code === 403;
+      const retry = rejected && result.error_code === 429 ?
+        Math.max(15, Math.min(86400, Math.ceil(Number(result.parameters?.retry_after)) || 60)) : null;
+      const status = result?.ok === true ? "sent" : retry !== null ? "pending" :
+        rejected && (result.error_code === 400 || blocked) ? "rejected" : "unknown";
+      return { id: String(row.id), account: row.account_id, chat: String(row.tg_chat_id), status, retry, blocked };
+    }));
+    const [saved] = await db()`WITH outcomes AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(outcomes)}::jsonb)
+        AS o(id bigint,account uuid,chat bigint,status text,retry int,blocked boolean)
+    ), deactivated AS (
+      UPDATE users u SET is_tg_active=false FROM outcomes o
+      WHERE o.blocked AND u.id=o.account AND u.tg_chat_id=o.chat
+    ), updated AS (
+      UPDATE follow_exit_deliveries d SET status=o.status,
+        due_at=CASE WHEN o.retry IS NULL THEN d.due_at ELSE now()+make_interval(secs=>o.retry) END
+      FROM outcomes o WHERE d.id=o.id RETURNING d.status
+    ) SELECT count(*) FILTER (WHERE status='sent')::int AS sent FROM updated`;
+    sent += saved.sent;
+    if (batch.length < 4) break;
+  }
+  return { claimed, sent };
+}
+
 export async function notifyPositionChange(event: PositionEvent) {
   const data = prepareEvent(event);
   const batch = JSON.stringify([data]);
-  await db()`SELECT telegram_enqueue(${batch}::jsonb), notification_enqueue(${batch}::jsonb)`;
+  const exits = followExitEvents([data]);
+  await db()`SELECT telegram_enqueue(${batch}::jsonb), notification_enqueue(${batch}::jsonb),
+    CASE WHEN ${exits.length > 0} THEN follow_exit_enqueue(${JSON.stringify(exits)}::jsonb) END`;
   return flushAlerts(data.eventKey);
 }
 
-export async function flushAlerts(batchId: string, telegram = true, webhooks = true) {
+export async function flushAlerts(batchId: string, telegram = true, webhooks = true, exits = true) {
   const empty = { claimed: 0, sent: 0 };
-  const [telegramResult, webhookResult] = await Promise.allSettled([
+  const [telegramResult, webhookResult, exitResult] = await Promise.allSettled([
     telegram ? deliverAlerts() : empty,
     webhooks ? deliverWebhooks() : empty,
+    exits ? deliverFollowExits() : empty,
   ]);
   if (webhookResult.status === "rejected") console.warn("Notification webhook delivery could not be completed");
   if ((telegramResult.status === "fulfilled" && telegramResult.value.claimed === 12) ||
-      (webhookResult.status === "fulfilled" && webhookResult.value.claimed === webhookBatchSize)) await wakeDeliveries(batchId);
+      (webhookResult.status === "fulfilled" && webhookResult.value.claimed === webhookBatchSize) ||
+      (exitResult.status === "fulfilled" && exitResult.value.claimed === exitBatchSize)) await wakeDeliveries(batchId);
   if (telegramResult.status === "rejected") throw telegramResult.reason;
-  return telegramResult.value;
+  if (exitResult.status === "rejected") throw exitResult.reason;
+  return { claimed: telegramResult.value.claimed + exitResult.value.claimed, sent: telegramResult.value.sent + exitResult.value.sent };
 }

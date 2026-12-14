@@ -9,16 +9,19 @@ export type FollowTarget = {
   ref: string;
 };
 
-export function followTarget(platform: Profile["platform"], position: Position): FollowTarget | null {
-  if (!position.side || position.closedAt !== null || !(Number(position.quantity) > 0)) return null;
-  const symbol = position.instrument;
-  const okx = platform === "OKX";
+export function followInstrument(platform: Profile["platform"], symbol: string) {
   const pair = /^([A-Z0-9_]{1,32})(USDT|USDC)$/.exec(symbol);
   const swap = /^[A-Z0-9]{1,32}-[A-Z0-9]{2,12}-SWAP$/.test(symbol);
-  const instrument = okx ? swap ? symbol : pair && `${pair[1]}-${pair[2]}-SWAP` : pair && symbol;
+  if (platform === "OKX") return swap ? symbol : pair && `${pair[1]}-${pair[2]}-SWAP`;
+  return pair && symbol;
+}
+
+export function followTarget(platform: Profile["platform"], position: Pick<Position, "side" | "closedAt" | "quantity" | "instrument" | "openedAt">): FollowTarget | null {
+  if (!position.side || position.closedAt !== null || !(Number(position.quantity) > 0)) return null;
+  const instrument = followInstrument(platform, position.instrument);
   if (!instrument) return null;
   return {
-    platform: okx ? "okx" : "binance", instrument, side: position.side,
+    platform: platform === "OKX" ? "okx" : "binance", instrument, side: position.side,
     ref: `${instrument}:${position.side}:${position.openedAt ?? ""}`,
   };
 }

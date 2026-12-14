@@ -98,7 +98,9 @@ export async function GET(request: Request) {
     await sql.transaction([sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
       sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`,
       sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days'`,
-      sql`DELETE FROM notification_logins WHERE expires_at < now()`]);
+      sql`DELETE FROM notification_logins WHERE expires_at < now()`,
+      sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM tg_bind_tokens WHERE expires_at < now()`]);
     const summary = await recordArchive(day, feeds.map(feed => feed.key),
       results.map(result => result.status === "fulfilled" ? result.value : undefined));
     if (process.env.TELEGRAM_BOT_TOKEN) {

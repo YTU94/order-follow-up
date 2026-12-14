@@ -3,7 +3,7 @@ import { db } from "./db.ts";
 import type { Position, Reading, Snapshot } from "./model.ts";
 import { readTraderArchiveProgress } from "./trader-archive.ts";
 
-type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage">;
+type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" | "openedAt" | "closedAt">;
 type SavedPosition = {
   state: Reading["state"];
   checkedAt: string | null;
@@ -14,15 +14,15 @@ type SavedPosition = {
 export type SavedPositions = Record<string, SavedPosition | undefined>;
 export type SnapshotCache = Pick<ReturnType<typeof getCache>, "get" | "set">;
 
-// Preserve the cache shared with Telegram's inline queries.
-const cacheKey = "telegram/inline/positions/v1";
+// The dashboard, simulations and Telegram inline queries share this saved snapshot.
+const cacheKey = "positions/public-snapshots/v2";
 export const savedPositionCacheSeconds = 45;
 
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage }) =>
-      ({ instrument, side, quantity, unit, leverage })) : undefined,
+    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt }) =>
+      ({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt })) : undefined,
   };
 }
 

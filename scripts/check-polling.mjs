@@ -163,6 +163,8 @@ test("Liuyuan history and changes paginate saved events during a Telegram outage
 
 test("Telegram renews its tick beyond message retention and resumes collection when Neon recovers", async t => {
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  const previousAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
   t.mock.timers.enable({ apis: ["Date"], now: start });
   const queued = [];
   t.mock.module("@vercel/queue", { namedExports: { QueueClient: class {
@@ -174,20 +176,28 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   } } });
   const { pollSubscribers } = await import("../lib/telegram/poller.ts");
   const originalFetch = neonConfig.fetchFunction;
-  t.after(() => { neonConfig.fetchFunction = originalFetch; });
+  t.after(() => {
+    neonConfig.fetchFunction = originalFetch;
+    if (previousAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previousAppUrl;
+  });
 
   let databaseAvailable = false;
   let active = true;
   let webhookOnly = false;
+  let followOnly = false;
   const observed = [];
   let webhookEnqueue = false;
+  let followExitEvents = [];
   neonConfig.fetchFunction = async (_url, { body }) => {
     const { query, params } = JSON.parse(body);
     if (query.startsWith("SELECT DISTINCT s.target_id")) {
       if (!databaseAvailable) throw new Error("fixture database outage");
       assert.match(query, /FROM notification_channels/);
-      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }, { name: "telegram", dataTypeID: 16 }],
-        rows: active ? [["btc_xingchen", webhookOnly ? "f" : "t"]] : [] });
+      assert.match(query, /FROM user_follows f JOIN users u/);
+      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }, { name: "telegram", dataTypeID: 16 },
+        { name: "follow_exit", dataTypeID: 16 }, { name: "exit_due", dataTypeID: 16 }],
+        rows: !active ? [] : followOnly ? [["aoying-okx", null, "t", "f"]] : [["btc_xingchen", webhookOnly ? "f" : "t", "f", "f"]] });
     }
     if (query.trimStart().startsWith("WITH claim AS")) {
       return Response.json({ fields: [{ name: "owner", dataTypeID: 16 }], rows: [["t"]] });
@@ -203,9 +213,14 @@ test("Telegram renews its tick beyond message retention and resumes collection w
       } } };
       return Response.json({ fields: [{ name: "packet", dataTypeID: 3802 }], rows: [[JSON.stringify(progress)]] });
     }
+    if (followOnly && query.startsWith("SELECT observed_at")) return Response.json({
+      fields: [{ name: "observed_at", dataTypeID: 25 }, { name: "source", dataTypeID: 25 }, { name: "holdings", dataTypeID: 3802 }],
+      rows: [[new Date(Date.now() - 60_000).toISOString(), "公开监测快照", JSON.stringify([{ instrument: "BTCUSDT", side: "long", unit: "BTC", quantity: 2 }])]],
+    });
     if (query.includes("INSERT INTO telegram_observations")) {
       observed.push(params[0]);
       webhookEnqueue = params[6] === "true" && query.includes("notification_enqueue");
+      followExitEvents = JSON.parse(params[9]);
     }
     return Response.json({ fields: [], rows: [] });
   };
@@ -239,6 +254,14 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   assert.deepEqual(await pollSubscribers(batchId), { active: false, sent: 0 });
   assert.deepEqual(observed, ["btc_xingchen", "btc_xingchen"]);
   assert.equal(webhookEnqueue, true);
+  batchId = nextTick();
+
+  followOnly = true;
+  assert.deepEqual(await pollSubscribers(batchId), { active: true, sent: 0 });
+  assert.deepEqual(observed, ["btc_xingchen", "btc_xingchen", "aoying-okx"]);
+  assert.equal(webhookEnqueue, false);
+  assert.deepEqual(followExitEvents.map(({ traderId, symbol, side, action, changePct }) => ({ traderId, symbol, side, action, changePct })),
+    [{ traderId: "aoying-okx", symbol: "BTC-USDT-SWAP", side: "long", action: "减仓", changePct: -50 }]);
   batchId = nextTick();
 
   active = false;
