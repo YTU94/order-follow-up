@@ -20,6 +20,8 @@ Gemini 风格的只读仓位看板。可筛选 5 个关注账户，查看公开�
 
 X 动态与鎏渊历史共用 Vercel Queues 的两分钟轮询。X 首屏快照先保存到 Neon，再写入 Vercel Runtime Cache。运行时缓存失效时，页面可从 Neon 读取最近快照。每日归档和 Telegram 轮询都可恢复中断的动态采集。帖子何时可见仍取决于公开索引收录时间。
 
+「申请追踪交易员」接收币安公开带单组合 ID 和 OKX 带单员代码。服务端用交易平台的公开接口核实后，将申请保存到 Neon 供收录。ALTCHA 在本站签发挑战，签名密钥由现有 `CRON_SECRET` 派生。挑战通过后先登记为已使用，再查询平台。申请按平台和交易员 ID 去重。首次通过验证码的提交可初始化所需表，也可提前执行 [数据库迁移](db/005-trader-requests.sql)。
+
 Vercel Cron 配置为北京时间 09:31，Hobby 套餐在 09:00–09:59 间调用 `/api/cron/collect`，使用生产环境的 `CRON_SECRET` 鉴权。`watch_daily` 每天为每条数据流保留首份新鲜快照。先取得延迟快照时会暂存，等当天首份新鲜快照到达后替换。归档覆盖首次采集之后的每日样本，按 UTC 日期保留 90 天。数据库结构见 [SQL 迁移](db/001-feeds.sql)。
 
 GitHub Actions 的 `Production health` 每天北京时间 10:17 检查当天的归档结果。漏跑、缺少快照、存在不可用数据流或所有数据流均延迟时，任务会失败并使用 GitHub Actions 的失败通知。任务日志显示新鲜、延迟、不可用和已入档的条数。通知方式在 [GitHub 通知设置](https://github.com/settings/notifications) 管理。

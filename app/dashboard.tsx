@@ -12,7 +12,7 @@ import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
-  Layers, LayoutGrid, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
+  Layers, LayoutGrid, Plus, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
@@ -171,7 +171,12 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
         {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">
-            <div className="section-heading compact"><h2 id="profile-title">{t("关注账户")}</h2></div>
+            <div className="section-heading compact profile-heading">
+              <h2 id="profile-title">{t("关注账户")}</h2>
+              <Link prefetch={false} href="/request-trader" className="profile-request-link">
+                <Plus size={15} aria-hidden="true" />{t("申请追踪交易员")}
+              </Link>
+            </div>
             <div className="profiles" role="group" aria-label={t("关注账户")}>
               {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>

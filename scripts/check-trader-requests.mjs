@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { neonConfig } from "@neondatabase/serverless";
+import { solveChallenge } from "altcha-lib";
+import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
+import { GET, POST } from "../app/api/trader-requests/route.ts";
+
+test("tracking requests verify once, check the exchange, and save each confirmed trader once", async t => {
+  const oldFetch = neonConfig.fetchFunction;
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  process.env.CRON_SECRET = "trader-request-fixture";
+  t.after(() => {
+    neonConfig.fetchFunction = oldFetch;
+    delete process.env.DATABASE_URL;
+    delete process.env.CRON_SECRET;
+  });
+
+  const account = "1234567890123456789";
+  const consumed = new Set();
+  const requests = new Map();
+  let exchangeCalls = 0;
+  let databaseCalls = 0;
+  const sqlResult = (name, dataTypeID, rows) => Response.json({ fields: [{ name, dataTypeID }], rows });
+  neonConfig.fetchFunction = async (_url, { body }) => {
+    databaseCalls++;
+    const { query, params } = JSON.parse(body);
+    if (query.startsWith("SELECT to_regclass")) return sqlResult("ready", 16, [["t"]]);
+    if (query.startsWith("WITH expired")) {
+      assert.match(query, /ON CONFLICT DO NOTHING/);
+      const [signature] = params;
+      if (consumed.has(signature)) return sqlResult("signature", 25, []);
+      consumed.add(signature);
+      return sqlResult("signature", 25, [[signature]]);
+    }
+    assert.match(query, /ON CONFLICT \(platform, trader_id\) DO NOTHING/);
+    const [platform, id, name] = params;
+    const identity = `${platform}/${id}`;
+    if (requests.has(identity)) return sqlResult("trader_id", 25, []);
+    requests.set(identity, name);
+    return sqlResult("trader_id", 25, [[id]]);
+  };
+  t.mock.method(globalThis, "fetch", async input => {
+    exchangeCalls++;
+    assert.equal(consumed.size, exchangeCalls, "Each provider call must first spend a separate challenge");
+    const url = new URL(input);
+    assert.equal(url.hostname, "www.binance.com");
+    const id = url.searchParams.get("portfolioId");
+    return id === account ? Response.json({ code: "000000", success: true,
+      data: { leadPortfolioId: id, portfolioType: "PUBLIC", nickname: "已核实交易员" } }) :
+      Response.json({ code: "11012030", success: false });
+  });
+
+  const origin = "https://fixture.invalid";
+  const submit = (body, from = origin) => POST(new Request("http://localhost/api/trader-requests", {
+    method: "POST", headers: { Origin: from, Host: "fixture.invalid", "X-Forwarded-Proto": "https", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  const reply = async (response, status, body) => {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), body);
+  };
+  const submission = { platform: "binance", traderId: account };
+  async function prove() {
+    const response = await GET();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const challenge = await response.json();
+    const solution = await solveChallenge({ challenge, deriveKey });
+    assert.ok(solution);
+    return { challenge, solution };
+  }
+  const base64 = proof => Buffer.from(JSON.stringify(proof)).toString("base64");
+
+  await reply(await submit(submission, "https://other.invalid"), 403, { error: "invalid_origin" });
+  await reply(await submit({ ...submission, note: "x".repeat(4096) }), 400, { error: "invalid_input" });
+  await reply(await submit({ ...submission, traderId: 123 }), 400, { error: "invalid_input" });
+  await reply(await submit(submission), 400, { error: "captcha_invalid" });
+  const proof = await prove();
+  const expired = structuredClone(proof);
+  expired.challenge.parameters.expiresAt = Math.floor(Date.now() / 1000) - 1;
+  await reply(await submit({ ...submission, captcha: base64(expired) }), 400, { error: "captcha_invalid" });
+  const tampered = structuredClone(proof);
+  tampered.challenge.signature = "0".repeat(64);
+  await reply(await submit({ ...submission, captcha: base64(tampered) }), 400, { error: "captcha_invalid" });
+  assert.equal(databaseCalls, 0);
+  assert.equal(exchangeCalls, 0);
+
+  const captcha = base64(proof);
+  const responses = await Promise.all([submit({ ...submission, captcha }), submit({ ...submission, captcha })]);
+  responses.sort((left, right) => left.status - right.status);
+  await reply(responses[0], 201, { status: "submitted", traderName: "已核实交易员" });
+  await reply(responses[1], 409, { error: "captcha_reused" });
+  await reply(await submit({ ...submission, captcha: base64(await prove()) }), 200,
+    { status: "duplicate", traderName: "已核实交易员" });
+
+  const unlisted = { ...submission, traderId: "1", captcha: base64(await prove()) };
+  await reply(await submit(unlisted), 404, { error: "trader_not_found" });
+  await reply(await submit({ ...unlisted, traderId: account }), 409, { error: "captcha_reused" });
+  assert.equal(exchangeCalls, 3);
+  assert.deepEqual([...requests], [[`binance/${account}`, "已核实交易员"]]);
+});

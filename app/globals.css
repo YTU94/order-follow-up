@@ -78,6 +78,9 @@ button:disabled { cursor: wait; opacity: .66; }
 .section-heading h2, .panel-heading h2, .companion-heading h2 { font-size: 1.125rem; font-weight: 750; letter-spacing: -.025em; }
 .section-heading p { margin-top: 6px; color: var(--muted); font-size: .938rem; }
 .section-heading.compact { margin-bottom: 11px; }
+.profile-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.profile-request-link { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 8px; border-radius: 8px; color: var(--muted); font-size: .8125rem; font-weight: 650; }
+.profile-request-link:hover { background: #e9edfe; color: var(--blue); }
 .profiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .profile { position: relative; display: flex; align-items: center; gap: 9px; min-height: 63px; padding: 10px 9px 10px 11px; text-align: left; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 15px; }
 .profile:hover { background: #f2f5ff; }
