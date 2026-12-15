@@ -209,7 +209,7 @@ console.log('Polling preserves paginated rows and cursors and resets on a comple
 const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyuanSource } = await import("../lib/catalog.ts");
 const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
-const { liuyuanEventPage } = await import("../lib/liuyuan-telegram.ts");
+const { liuyuanEventPage, liuyuanPositions } = await import("../lib/liuyuan-telegram.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 const tgPost = (id, lines, postedAt = '2025-01-01T02:01:00+00:00') => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
   '<b>【鎏渊（公域）币安实盘】</b><br/><br/>' + lines.join("<br/>") +
@@ -289,6 +289,20 @@ try {
   assert.ok(recoveredEvents.resolved.includes(23));
   preview = telegramPage + tgPlaceholder(23);
   assert.equal((await positionFeed(liuyuan, 'current')).state, 'quiet');
+
+  canonical.set('/liuyuan777/27', '<meta property="og:description" content="手续费折扣推广">' +
+    '<script data-telegram-post="liuyuan777/27"></script>');
+  canonical.set('/liuyuan777/28', canonicalPost(28, ['【持仓数量】 1', 'ZECUSDT · 空', '【持仓量】…']));
+  preview = telegramPage + tgPlaceholder(27) + tgPlaceholder(28);
+  const afterPromo = await liuyuanEventPage();
+  assert.deepEqual(afterPromo.unparsed, []);
+  assert.ok(afterPromo.resolved.includes(27));
+  assert.equal((await liuyuanPositions()).state, 'stale');
+  const confirmed = { ...recovered.snapshot, telegramPostId: '28' };
+  assert.deepEqual(await liuyuanPositions(confirmed), { state: 'quiet', snapshot: confirmed });
+  canonical.set('/liuyuan777/29', canonicalPost(29, ['【持仓数量】 1', 'ZECUSDT · 空', '【持仓量】…']));
+  preview += tgPlaceholder(29);
+  assert.deepEqual(await liuyuanPositions(confirmed), { state: 'stale', snapshot: confirmed });
 
   preview = telegramPage + tgPost(24, ['频道公告']);
   assert.deepEqual(await positionFeed(liuyuan, 'current'), { ...current, state: 'quiet' });
