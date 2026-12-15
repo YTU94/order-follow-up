@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
 import { db } from "./db.ts";
 import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
+import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget, type QuantitySample } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 
 export const archivedTraders = profiles.filter(profile => profile.source !== "telegram");
@@ -186,4 +187,76 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
     }
   }
   return { state, snapshot: { changes, nextCursor, storage: "neon", incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
+}
+
+// Resolve the row in the public archive first. The client never supplies quantities or time bounds.
+export async function readPositionLifecycle(profile: Profile, feed: Feed,
+  ref: Pick<Position, "instrument" | "side" | "id"> & { source: string }) {
+  const sql = db(), telegram = profile.source === "telegram", history = feed === "history";
+  const [row] = await sql`
+    SELECT (SELECT packet FROM watch_feed WHERE feed_key =
+      ${telegram ? "job/liuyuan-position-events" : jobKey(profile.key)}) AS progress,
+      (SELECT packet FROM watch_feed WHERE ${telegram && !history} AND feed_key = 'positions/liuyuan/current/telegram') AS channel,
+      (SELECT event->'close' FROM position_events
+       WHERE ${history} AND account_key = ${profile.key} AND source = ${ref.source} AND kind = 'close'
+         AND event->'close'->>'id' = ${ref.id}) AS closed`;
+  const progress = row.progress;
+  const current: Reading | undefined = telegram ? row.channel : progress?.current;
+  const snapshot = current?.snapshot;
+  const matches = (p: Position) => p.instrument === ref.instrument && p.side === ref.side;
+  const candidates = snapshot?.positions.filter(matches) ?? [];
+  if (!history && snapshot?.source !== ref.source) return null;
+  // Monitored row IDs are array offsets and can change as other positions close.
+  const offset = ref.source === "公开监测快照" && /^position-\d+$/.test(ref.id);
+  const position: Position | undefined = history ? row.closed :
+    offset && candidates.length === 1 ? candidates[0] : candidates.find(p => p.id === ref.id);
+  if (!position || !matches(position)) return null;
+  const at = history ? position.closedAt : Date.parse(snapshot!.updatedAt);
+  if (!at || !Number.isFinite(at)) return null;
+  const incomplete = telegram ? !progress?.lastSuccessAt || progress.failed || !!progress.scan || !!progress.unparsed?.length :
+    hasHistory(profile) && (!progress?.history?.ready || progress.history.incomplete || progress.history.state === "stale");
+  const target: LifecycleTarget = { ...position, at, source: history ? ref.source as Source : snapshot!.source,
+    incomplete: incomplete || (!history && current?.state === "stale") };
+  if (!position.side || (!history && candidates.length > 1 && target.source !== "OKX 公开接口")) {
+    return buildLifecycle(target, []);
+  }
+
+  // OKX subpositions have their own IDs. Account-level net changes cannot be assigned to one subposition.
+  const subPosition = target.source === "OKX 公开接口";
+  const from = new Date(position.openedAt ?? 0).toISOString();
+  const until = new Date(at + (history ? matchWindowMs : 0)).toISOString();
+  const events = await sql`
+    SELECT source, event->'change' AS change, event->'close'->>'closedAt' AS closed_at
+    FROM position_events
+    WHERE account_key = ${profile.key} AND kind <> 'leverage' AND (source_event_id IS NOT NULL OR ${telegram})
+      AND event_at BETWEEN ${from}::timestamptz AND ${until}::timestamptz
+      AND coalesce(event->'change', event->'close')->>'instrument' = ${ref.instrument}
+      AND coalesce(event->'change', event->'close')->>'side' = ${position.side}
+      AND (NOT ${subPosition} OR (source = ${target.source} AND event->'close'->>'id' = ${ref.id}))
+    ORDER BY event_at DESC, message_id DESC, archive_id DESC LIMIT 500`;
+  // A close without a published quantity still separates two lifecycles.
+  const boundary = events.find(e => !e.change && e.closed_at && Number(e.closed_at) <= at);
+  const since = boundary ? Number(boundary.closed_at) + 1 : 0;
+  const changes = events.reverse().flatMap(e => e.change && e.change.at >= since
+    ? [{ ...e.change, source: e.source } as PositionChange] : []);
+  const result = buildLifecycle(target, changes);
+  if (telegram || result.coverage === "complete") return result;
+
+  // Sparse archives can contain quantity samples from before change collection was enabled.
+  const samples = await sql`
+    WITH recent AS (
+      SELECT observed_at, snapshot FROM position_snapshots
+      WHERE account_key = ${profile.key} AND source = ${snapshotSource(target.source)}
+        AND observed_at BETWEEN ${new Date(Math.max(position.openedAt ?? 0, since)).toISOString()}::timestamptz
+          AND ${new Date(at).toISOString()}::timestamptz
+      ORDER BY observed_at DESC LIMIT 500
+    )
+    SELECT (extract(epoch FROM observed_at) * 1000)::float8 AS at,
+      CASE WHEN NOT (snapshot ? 'nextCursor') AND (NOT ${subPosition} OR jsonb_array_length(snapshot->'positions') < 100)
+      THEN (SELECT CASE WHEN count(*) = 1 THEN max((p->>'quantity')::float8) END
+       FROM jsonb_array_elements(snapshot->'positions') p
+       WHERE p->>'instrument' = ${ref.instrument} AND p->>'side' = ${position.side} AND p->>'unit' = ${position.unit}
+         AND (NOT ${subPosition} OR p->>'id' = ${position.id})) END AS quantity
+    FROM recent ORDER BY observed_at`;
+  return buildLifecycle(target, changes, samples as QuantitySample[]);
 }

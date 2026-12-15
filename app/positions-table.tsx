@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import { ChartNoAxesCombined } from "lucide-react";
 import type { Profile } from "../lib/catalog";
 import { assetOf, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, valueText } from "../lib/numbers";
@@ -10,6 +13,8 @@ import { findTopic, topicPath } from "../lib/topics";
 import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
+
+const LifecycleDialog = dynamic(() => import("./position-lifecycle"), { ssr: false });
 
 function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   const detected = source === "监测平仓记录";
@@ -27,6 +32,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
 }) {
   const { source, estimated } = snapshot;
   const { t, language } = useLanguage();
+  const [selected, setSelected] = useState<{ row: Position; url: string } | null>(null);
   const labels = fieldLabels(source, history, estimated);
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
     <table>
@@ -44,7 +50,13 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
         const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small></span></span></th>
+            <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small>
+              <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
+                onClick={() => setSelected({ row, url: "/api/positions/lifecycle?" + new URLSearchParams({
+                  account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
+                  side: row.side ?? "unknown", id: row.id, source: origin,
+                }) })}><ChartNoAxesCombined size={14} aria-hidden="true" />{t("持仓过程")}</button>
+            </span></span></th>
           <td><span className={`direction ${row.side ?? ""}`}>{row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}</span>
             {row.leverage !== null && <small className="cell-meta">{valueText(row.leverage)}×</small>}</td>
           <td>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td>{valueText(row.entry)}</td><td>{valueText(row.price)}</td>
@@ -63,5 +75,6 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
         </tr>;
       })}</tbody>
     </table>
+    {selected && <LifecycleDialog {...selected} profile={profile} onClose={() => setSelected(null)} />}
   </div>;
 }

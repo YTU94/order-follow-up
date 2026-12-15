@@ -1,4 +1,6 @@
 import { useLanguage } from "./language";
+import { useMemo } from "react";
+import { dedupeChanges } from "../lib/position-lifecycle";
 import type { ChangesPage } from "../lib/model";
 import { liuyuanSource, type Profile } from "../lib/catalog";
 import { ReportButton } from "./report-button";
@@ -22,7 +24,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
 }) {
   const { t, language } = useLanguage();
   const telegram = profile.source === "telegram";
-  const all = page?.changes ?? [];
+  const all = useMemo(() => dedupeChanges(page?.changes ?? []), [page?.changes]);
   const rows = all.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction)).sort((a, b) => b.at - a.at);
 
   return <div className="position-changes" id="changes">
@@ -40,6 +42,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
         <strong className={'change-tag change-' + row.kind}>{t(labels[row.kind])}</strong>
         <div><strong>{row.instrument}</strong><span className="change-side">{side}</span>
           {observed && <span className="change-side">{t("快照推算")}</span>}
+          {row.observation && <span className="change-side">{t("信号与快照一致")}</span>}
           <p>{value} {t(row.unit)}</p></div>
         <div className="change-action"><time dateTime={new Date(row.at).toISOString()}>{timeText(row.at, language)}</time>
           <ReportButton report={{ account: t(profile.name) + " · " + t(profile.platform), title: row.instrument + " · " + t(labels[row.kind]),
