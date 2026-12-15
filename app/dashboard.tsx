@@ -177,7 +177,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
         {view !== "activity" && <section className="hero" aria-labelledby="title">
-          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p>{isPosition && <SubscribeLink targetId={traderSlug(selected)} />}</div>
+          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : view === "overview" && selected.key === defaultProfile.key ? "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p>{isPosition && <SubscribeLink targetId={traderSlug(selected)} />}</div>
           <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
         </section>}
 
