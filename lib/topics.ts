@@ -8,26 +8,26 @@ type TraderIntro = { title: string; summary: string; trading: string; coverage: 
 const monitoredCoverage = "持仓来自币安公开组合或监测快照。监测平仓按检测时间显示，标记价和浮盈取自平仓前的快照。";
 export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
   aoying: {
-    title: "熬鹰资本持仓与交易记录",
-    summary: "熬鹰资本（熬鹰，X @thankUcrypto）的币安合约跟单与 OKX 带单账户观察。按平台查看公开持仓、多空方向和近期平仓。",
+    title: "熬鹰资本持仓查询：币安与 OKX 历史交易记录",
+    summary: "对照熬鹰资本（@thankUcrypto）在币安和 OKX 的最新公开仓位，查看合约方向、数量与近期平仓。两边的账户分别统计，更新时间以各平台为准。",
     trading: "熬鹰在币安组合简介里提到使用较高杠杆，组合也标有 TradFi。下方记录可按合约核对方向和已披露的杠杆。",
     coverage: "币安平仓以公开交易信号为主。OKX 优先读取交易所公开带单记录，监测数据单独标注来源。",
   },
   btc_xingchen: {
-    title: "btc星辰币安合约持仓与平仓记录",
-    summary: "btc星辰是币安合约跟单交易员，公开组合标有 TradFi。这里汇总合约持仓、多空方向及近期公开监测到的平仓记录。",
+    title: "btc星辰持仓查询与币安合约平仓记录",
+    summary: "查看 btc星辰在币安的最新公开持仓、合约方向和数量。近期平仓记录会标明监测时间，方便核对平仓前的仓位和浮动盈亏。",
     trading: "btc星辰在币安带单简介中提到盈利后提取本金。组合收益与仓位盈亏分别在币安组合页和下方记录中查看。",
     coverage: monitoredCoverage,
   },
   liuyuan: {
-    title: "鎏渊公域持仓与交易记录",
-    summary: "鎏渊（公域）的币安合约持仓与交易记录来自 Telegram @liuyuan777。按合约查看多空方向、仓位快照和近期平仓播报。",
+    title: "鎏渊持仓查询与加减仓记录（公域）",
+    summary: "查看鎏渊公域频道 @liuyuan777 播报的币安持仓和近期平仓。进入账户概览可按播报时间追踪开仓、加仓和减仓，持仓快照以频道最近一次更新为准。",
     trading: "公开播报区分开仓、加仓、减仓和平仓，并标明合约和多空方向。可以按播报时间核对每次仓位调整。",
     coverage: "当前仓位取频道最近一份可识别的持仓快照，近期平仓取自已归档的频道播报。",
   },
   chaodi_jiedao: {
-    title: "Eth孙满仓币安合约持仓与交易概况",
-    summary: "Eth孙满仓是币安合约跟单交易员，在币安广场分享 ETH 和 BTC 的交易复盘。这里汇总公开持仓、多空方向与可用的交易样本。",
+    title: "Eth孙满仓持仓查询与币安合约仓位变化",
+    summary: "查看 Eth孙满仓在币安的公开合约持仓、多空方向和数量。进入账户概览可对照相邻快照中的仓位变化，快照之间的交易可能未被记录。",
     trading: "Eth孙满仓在币安广场简介中将空仓描述为常态，强调等待合适的开仓机会。",
     coverage: "当前持仓来自币安公开组合或监测快照，按可取得的公开记录统计交易概况。",
     squareUrl: "https://www.binance.com/zh-CN/square/profile/Square-Creator-20fb2c78da6c1",

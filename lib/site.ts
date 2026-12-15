@@ -43,7 +43,8 @@ export function hasChanges(profile: Profile) {
 }
 
 export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {
+  if (view === "overview" && profile.key === defaultProfile.key) return `${t("币安与 OKX 交易员持仓查询")} | ${t(siteName)}`;
   const section = view === "activity" ? `${t(channel.kind === "signal" ? "交易员信号" : "熬鹰")} · ${t(channel.name)}` :
-    view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t(view === "history" ? "已平仓记录" : "仓位概览")}`;
+    view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t(view === "history" ? "历史持仓与平仓记录" : "最新持仓与仓位变化")}`;
   return `${section} | ${t(siteName)}`;
 }
