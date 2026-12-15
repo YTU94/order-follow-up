@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseTraderRequestIdentity, verifyTraderRequest } from "../lib/trader-request-verification.ts";
+import { parseBinanceTraderName, parseTraderRequestIdentity, verifyBinanceTraderName, verifyTraderRequest } from "../lib/trader-request-verification.ts";
 
 const binance = parseTraderRequestIdentity("binance", " 5075281354358777856 ");
 const okx = parseTraderRequestIdentity("okx", " 10d55B51A3A16F9D ");
@@ -39,6 +39,48 @@ assert.deepEqual(await verifyTraderRequest(binance, fixture(binanceResponse({ ..
 assert.deepEqual(await verifyTraderRequest(binance, fixture(binanceResponse({ ...portfolio, leadPortfolioId: "42" }))), { state: "unavailable" });
 assert.deepEqual(await verifyTraderRequest(binance, fixture({ code: "11012030", success: false })), { state: "not_found" });
 assert.deepEqual(await verifyTraderRequest(binance, fixture({ code: "000002", success: false }, 400)), { state: "unavailable" });
+
+const trader = { nickname: "爽翻天", leadPortfolioId: "5170016259600335617", portfolioType: "PUBLIC" };
+const similar = { nickname: "爽翻翻", leadPortfolioId: "5261429206216458753", portfolioType: "PUBLIC" };
+assert.equal(parseBinanceTraderName(" 爽翻天 "), trader.nickname);
+assert.equal(parseBinanceTraderName("123"), "123");
+for (const nickname of [undefined, 123, " ", "爽\0翻天", "爽".repeat(81)]) assert.equal(parseBinanceTraderName(nickname), null);
+
+async function lookup(nickname, list, detail = trader) {
+  const requests = [];
+  const result = await verifyBinanceTraderName(nickname, async (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.origin, "https://www.binance.com");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.redirect, "error");
+    assert.ok(options.signal instanceof AbortSignal);
+    if (options.method === "POST") {
+      requests.push("search");
+      assert.ok(url.pathname.endsWith("/home-page/query-list"));
+      assert.deepEqual(JSON.parse(options.body), { pageNumber: 1, pageSize: 20, timeRange: "30D", dataType: "ROI",
+        favoriteOnly: false, hideFull: false, nickname, order: "DESC", apiKeyOnly: false });
+      return Response.json(binanceResponse({ total: list.length, list }));
+    }
+    requests.push("detail");
+    assert.ok(url.pathname.endsWith("/lead-portfolio/detail"));
+    assert.equal(url.searchParams.get("portfolioId"), trader.leadPortfolioId);
+    return Response.json(binanceResponse(detail));
+  });
+  return { result, requests };
+}
+
+assert.deepEqual(await lookup(trader.nickname, [similar, trader, trader]), {
+  result: { state: "verified", traderId: trader.leadPortfolioId, name: trader.nickname }, requests: ["search", "detail"],
+});
+assert.deepEqual(await lookup("爽翻", [trader, similar]), { result: { state: "not_found" }, requests: ["search"] });
+assert.deepEqual(await lookup(trader.nickname, [trader, { ...similar, nickname: trader.nickname }]), {
+  result: { state: "ambiguous" }, requests: ["search"],
+});
+for (const detail of [similar, { ...trader, nickname: similar.nickname }, { ...trader, portfolioType: "PRIVATE" }]) {
+  const { result, requests } = await lookup(trader.nickname, [similar, trader], detail);
+  assert.notEqual(result.state, "verified");
+  assert.deepEqual(requests, ["search", "detail"]);
+}
 
 const stats = { winRatio: "0", profitDays: "0", lossDays: "0" };
 assert.deepEqual(await verifyTraderRequest(okx, fixture({ code: "0", data: [stats] })), { state: "verified" });

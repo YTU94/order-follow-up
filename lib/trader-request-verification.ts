@@ -3,6 +3,8 @@ import { binanceVisibility } from "./binance.ts";
 export type TraderRequestPlatform = "binance" | "okx";
 type TraderRequestIdentity = { platform: TraderRequestPlatform; traderId: string };
 type Verification = { state: "verified"; name?: string } | { state: "not_found" | "unavailable" };
+type BinanceNameVerification = { state: "verified"; traderId: string; name: string } |
+  { state: "not_found" | "unavailable" | "ambiguous" };
 
 const unavailable = { state: "unavailable" } as const;
 const notFound = { state: "not_found" } as const;
@@ -15,6 +17,12 @@ export function parseTraderRequestIdentity(platform: unknown, traderId: unknown)
     ? /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9_223_372_036_854_775_807n
     : /^(?:[A-Za-z0-9]{16}|[A-Za-z0-9]{18})$/.test(id);
   return valid ? { platform, traderId: id } : null;
+}
+
+export function parseBinanceTraderName(input: unknown) {
+  if (typeof input !== "string") return null;
+  const name = input.trim().normalize("NFC");
+  return name.length > 0 && name.length <= 80 && !/\p{Cc}/u.test(name) ? name : null;
 }
 
 function verificationUrl({ platform, traderId }: TraderRequestIdentity) {
@@ -50,14 +58,62 @@ function verifyOkx(payload: unknown, traderId: string): Verification {
   return hasStats ? verified : unavailable;
 }
 
-export async function verifyTraderRequest(identity: TraderRequestIdentity, fetcher: typeof fetch = fetch): Promise<Verification> {
+async function exchangeJson(url: URL, fetcher: typeof fetch, signal: AbortSignal, body?: object): Promise<unknown> {
+  const response = await fetcher(url, {
+    headers: body ? { Accept: "application/json", "Content-Type": "application/json" } : { Accept: "application/json" },
+    ...(body && { method: "POST", body: JSON.stringify(body) }), redirect: "error", cache: "no-store", signal,
+  });
+  if (!response.ok || !response.headers.get("content-type")?.toLowerCase().includes("application/json")) return null;
+  return response.json();
+}
+
+export async function verifyTraderRequest(identity: TraderRequestIdentity, fetcher: typeof fetch = fetch,
+  signal = AbortSignal.timeout(5000)): Promise<Verification> {
   try {
-    const response = await fetcher(verificationUrl(identity), {
-      headers: { Accept: "application/json" }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok || !response.headers.get("content-type")?.toLowerCase().includes("application/json")) return unavailable;
-    const payload: unknown = await response.json();
+    const payload = await exchangeJson(verificationUrl(identity), fetcher, signal);
     return identity.platform === "binance" ? verifyBinance(payload, identity.traderId) : verifyOkx(payload, identity.traderId);
+  } catch {
+    return unavailable;
+  }
+}
+
+export async function verifyBinanceTraderName(name: string, fetcher: typeof fetch = fetch): Promise<BinanceNameVerification> {
+  const nickname = parseBinanceTraderName(name);
+  if (!nickname) return notFound;
+  const url = new URL("https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/home-page/query-list");
+  const signal = AbortSignal.timeout(7000);
+  const pageSize = 20;
+  const matches = new Set<string>();
+  try {
+    for (let pageNumber = 1; pageNumber <= 3; pageNumber++) {
+      const payload = await exchangeJson(url, fetcher, signal, {
+        pageNumber, pageSize, timeRange: "30D", dataType: "ROI", favoriteOnly: false,
+        hideFull: false, nickname, order: "DESC", apiKeyOnly: false,
+      }) as { code?: unknown; success?: unknown; data?: { total?: unknown; list?: unknown } } | null;
+      const total = payload?.data?.total;
+      const list = payload?.data?.list;
+      if (payload?.code !== "000000" || payload.success !== true || typeof total !== "number" ||
+          !Number.isSafeInteger(total) || total < 0 || !Array.isArray(list) ||
+          list.length !== Math.min(pageSize, Math.max(0, total - (pageNumber - 1) * pageSize))) return unavailable;
+
+      for (const row of list) {
+        const foundName = parseBinanceTraderName(row?.nickname);
+        if (foundName !== nickname || row.portfolioType === "PRIVATE") continue;
+        const identity = parseTraderRequestIdentity("binance", row.leadPortfolioId);
+        if (row.portfolioType !== "PUBLIC" || !identity) return unavailable;
+        matches.add(identity.traderId);
+      }
+      if (matches.size > 1) return { state: "ambiguous" };
+      if (pageNumber * pageSize < total) continue;
+      const [traderId] = matches;
+      if (!traderId) return notFound;
+      const result = await verifyTraderRequest({ platform: "binance", traderId }, fetcher, signal);
+      if (result.state !== "verified") return result;
+      if (!result.name || parseBinanceTraderName(result.name) !== nickname) return unavailable;
+      return { state: "verified", traderId, name: result.name };
+    }
+    // A partial search result cannot establish that a nickname is unique.
+    return unavailable;
   } catch {
     return unavailable;
   }

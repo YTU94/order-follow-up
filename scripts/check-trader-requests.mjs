@@ -5,7 +5,7 @@ import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/trader-requests/route.ts";
 
-test("tracking requests verify once, check the exchange, and save each confirmed trader once", async t => {
+test("tracking requests spend one proof and deduplicate a Binance nickname and ID", async t => {
   const oldFetch = neonConfig.fetchFunction;
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.CRON_SECRET = "trader-request-fixture";
@@ -15,10 +15,11 @@ test("tracking requests verify once, check the exchange, and save each confirmed
     delete process.env.CRON_SECRET;
   });
 
-  const account = "1234567890123456789";
+  const trader = { nickname: "爽翻天", leadPortfolioId: "5170016259600335617", portfolioType: "PUBLIC" };
+  const similar = { nickname: "爽翻翻", leadPortfolioId: "5261429206216458753", portfolioType: "PUBLIC" };
   const consumed = new Set();
   const requests = new Map();
-  let exchangeCalls = 0;
+  const exchangeCalls = [];
   let databaseCalls = 0;
   const sqlResult = (name, dataTypeID, rows) => Response.json({ fields: [{ name, dataTypeID }], rows });
   neonConfig.fetchFunction = async (_url, { body }) => {
@@ -39,14 +40,20 @@ test("tracking requests verify once, check the exchange, and save each confirmed
     requests.set(identity, name);
     return sqlResult("trader_id", 25, [[id]]);
   };
-  t.mock.method(globalThis, "fetch", async input => {
-    exchangeCalls++;
-    assert.equal(consumed.size, exchangeCalls, "Each provider call must first spend a separate challenge");
+  t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
     assert.equal(url.hostname, "www.binance.com");
+    if (url.pathname.endsWith("/home-page/query-list")) {
+      assert.equal(options.method, "POST");
+      const { nickname } = JSON.parse(options.body);
+      exchangeCalls.push({ nickname, proofCount: consumed.size });
+      const list = nickname === "同名交易员" ? [trader, similar].map(row => ({ ...row, nickname })) : [similar, trader];
+      return Response.json({ code: "000000", success: true, data: { total: list.length, list } });
+    }
+    assert.ok(url.pathname.endsWith("/lead-portfolio/detail"));
     const id = url.searchParams.get("portfolioId");
-    return id === account ? Response.json({ code: "000000", success: true,
-      data: { leadPortfolioId: id, portfolioType: "PUBLIC", nickname: "已核实交易员" } }) :
+    exchangeCalls.push({ id, proofCount: consumed.size });
+    return id === trader.leadPortfolioId ? Response.json({ code: "000000", success: true, data: trader }) :
       Response.json({ code: "11012030", success: false });
   });
 
@@ -60,7 +67,7 @@ test("tracking requests verify once, check the exchange, and save each confirmed
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), body);
   };
-  const submission = { platform: "binance", traderId: account };
+  const submission = { platform: "binance", traderName: ` ${trader.nickname} ` };
   async function prove() {
     const response = await GET();
     assert.equal(response.status, 200);
@@ -74,7 +81,7 @@ test("tracking requests verify once, check the exchange, and save each confirmed
 
   await reply(await submit(submission, "https://other.invalid"), 403, { error: "invalid_origin" });
   await reply(await submit({ ...submission, note: "x".repeat(4096) }), 400, { error: "invalid_input" });
-  await reply(await submit({ ...submission, traderId: 123 }), 400, { error: "invalid_input" });
+  await reply(await submit({ ...submission, traderName: 123 }), 400, { error: "invalid_input" });
   await reply(await submit(submission), 400, { error: "captcha_invalid" });
   const proof = await prove();
   const expired = structuredClone(proof);
@@ -84,19 +91,23 @@ test("tracking requests verify once, check the exchange, and save each confirmed
   tampered.challenge.signature = "0".repeat(64);
   await reply(await submit({ ...submission, captcha: base64(tampered) }), 400, { error: "captcha_invalid" });
   assert.equal(databaseCalls, 0);
-  assert.equal(exchangeCalls, 0);
+  assert.deepEqual(exchangeCalls, []);
 
   const captcha = base64(proof);
   const responses = await Promise.all([submit({ ...submission, captcha }), submit({ ...submission, captcha })]);
   responses.sort((left, right) => left.status - right.status);
-  await reply(responses[0], 201, { status: "submitted", traderName: "已核实交易员" });
+  await reply(responses[0], 201, { status: "submitted", traderName: trader.nickname });
   await reply(responses[1], 409, { error: "captcha_reused" });
-  await reply(await submit({ ...submission, captcha: base64(await prove()) }), 200,
-    { status: "duplicate", traderName: "已核实交易员" });
+  await reply(await submit({ platform: "binance", traderId: trader.leadPortfolioId, captcha: base64(await prove()) }), 200,
+    { status: "duplicate", traderName: trader.nickname });
 
-  const unlisted = { ...submission, traderId: "1", captcha: base64(await prove()) };
+  const unlisted = { ...submission, traderName: "爽翻", captcha: base64(await prove()) };
   await reply(await submit(unlisted), 404, { error: "trader_not_found" });
-  await reply(await submit({ ...unlisted, traderId: account }), 409, { error: "captcha_reused" });
-  assert.equal(exchangeCalls, 3);
-  assert.deepEqual([...requests], [[`binance/${account}`, "已核实交易员"]]);
+  await reply(await submit({ ...submission, captcha: unlisted.captcha }), 409, { error: "captcha_reused" });
+  await reply(await submit({ ...submission, traderName: "同名交易员", captcha: base64(await prove()) }), 409, { error: "ambiguous_trader" });
+  assert.deepEqual(exchangeCalls, [
+    { nickname: trader.nickname, proofCount: 1 }, { id: trader.leadPortfolioId, proofCount: 1 },
+    { id: trader.leadPortfolioId, proofCount: 2 }, { nickname: "爽翻", proofCount: 3 }, { nickname: "同名交易员", proofCount: 4 },
+  ]);
+  assert.deepEqual([...requests], [[`binance/${trader.leadPortfolioId}`, trader.nickname]]);
 });

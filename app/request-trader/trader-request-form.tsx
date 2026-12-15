@@ -7,17 +7,18 @@ import type { AltchaWidgetElement } from "altcha";
 import { LanguageSwitch, useLanguage } from "../language";
 
 const endpoint = "/api/trader-requests";
-const hints = {
-  binance: "填入币安公开合约带单主页的 leadPortfolioId。",
-  okx: "填入 OKX 公开带单主页的 uniqueCode。",
+const fields = {
+  binance: { name: "traderName", label: "交易员名称", hint: "填写币安合约跟单页面显示的完整名称，例如「爽翻天」。" },
+  okx: { name: "traderId", label: "交易员 ID", hint: "填入 OKX 公开带单主页的 uniqueCode。" },
 } as const;
-type Platform = keyof typeof hints;
+type Platform = keyof typeof fields;
 
 const messages = {
-  invalid_input: "请核对交易平台和交易员 ID。",
+  invalid_input: "请核对交易平台和交易员信息。",
   captcha_invalid: "人机验证已失效，请重新验证。",
   captcha_reused: "此次验证已使用，请重新验证。",
-  trader_not_found: "未找到这个公开带单账户，请核对 ID。",
+  trader_not_found: "未找到这个公开带单账户，请核对填写内容。",
+  ambiguous_trader: "币安有多个同名公开带单账户，暂时无法按名称确认。",
   platform_unavailable: "交易平台暂时无法核验，请稍后重试。",
   service_unavailable: "暂时无法提交，请稍后重试。",
   invalid_origin: "请从本站重新打开申请页。",
@@ -31,6 +32,7 @@ type Feedback = { message: string; success?: boolean; name?: string };
 export default function TraderRequestForm() {
   const { language, t } = useLanguage();
   const [platform, setPlatform] = useState<Platform>("binance");
+  const field = fields[platform];
   const [loader, setLoader] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pending, setPending] = useState(false);
@@ -67,7 +69,7 @@ export default function TraderRequestForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ platform, traderId: String(values.get("traderId") ?? "").trim(), captcha }),
+        body: JSON.stringify({ platform, [field.name]: String(values.get(field.name) ?? "").trim(), captcha }),
       });
       const result = await response.json() as { status?: unknown; error?: unknown; traderName?: unknown } | null;
       const status = result?.status;
@@ -110,11 +112,11 @@ export default function TraderRequestForm() {
               <option value="okx">OKX</option>
             </select>
           </label>
-          <label htmlFor="request-trader-id">{t("交易员 ID")}
-            <input id="request-trader-id" name="traderId" required maxLength={80}
-              inputMode={platform === "binance" ? "numeric" : "text"}
+          <label htmlFor="request-trader">{t(field.label)}
+            <input id="request-trader" name={field.name} required maxLength={80}
+              inputMode="text"
               autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="trader-request-hint" />
-            <span id="trader-request-hint" className="trader-request-hint">{t(hints[platform])}</span>
+            <span id="trader-request-hint" className="trader-request-hint">{t(field.hint)}</span>
           </label>
         </fieldset>
         {!feedback?.success && <div className="trader-request-actions">
