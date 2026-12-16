@@ -52,9 +52,9 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
-          <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong>
-          </span></th>
+          <th scope="row"><strong className="instrument">
+            {asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}
+          </strong></th>
           <td><span className={`direction ${row.side ?? ""}`}>
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
             {row.leverage !== null && ` ${valueText(row.leverage)}×`}

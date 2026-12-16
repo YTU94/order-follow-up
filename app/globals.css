@@ -122,21 +122,19 @@ button:disabled { cursor: wait; opacity: .66; }
 .table-scroll { overflow-x: auto; isolation: isolate; container: positions / inline-size; scrollbar-color: #c5cfea transparent; }
 .table-scroll:focus-visible { outline-offset: -2px; }
 .positions-table { width: 100%; min-width: 45rem; border-spacing: 0; font-size: .875rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
-.positions-table :is(th, td) { padding: 12px clamp(10px, 1.4cqi, 16px); border-top: 1px solid #ebeff6; vertical-align: middle; text-align: start; white-space: nowrap; }
-.positions-table th:first-child { padding-inline-start: 16px; }
+.positions-table :is(th, td) { padding: 12px clamp(12px, 1.6cqi, 18px); border-top: 1px solid #ebeff6; vertical-align: middle; text-align: start; white-space: nowrap; }
+.positions-table th:first-child { padding-inline-start: 18px; }
 .positions-table thead tr { background: #f5f7fc; color: #455571; }
 .positions-table thead th { font-size: .813rem; font-weight: 640; white-space: normal; word-break: keep-all; }
 .positions-table tbody tr { background: #fff; }
 .positions-table tbody tr:is(:hover, :focus-within) { background: #fafbff; }
 .positions-table .numeric-cell { text-align: end; }
 .positions-table .actions-cell {
-  position: sticky; inset-inline-end: 0; z-index: 1; width: 1%; padding-inline-end: 16px;
+  position: sticky; inset-inline-end: 0; z-index: 1; width: 1%; padding-inline-end: 18px;
   background: inherit; text-align: end; box-shadow: -1px 0 var(--line), -7px 0 10px -8px #25366960;
 }
-.instrument { display: flex; align-items: center; gap: 8px; }
-.positions-table .instrument strong { max-inline-size: 18ch; white-space: normal; overflow-wrap: break-word; }
+.positions-table .instrument { display: block; max-inline-size: 18ch; white-space: normal; overflow-wrap: break-word; }
 .cell-meta { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; font-weight: 500; }
-.coin { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 50%; background: #e8edff; color: #4461b4; font-size: .625rem; font-weight: 800; }
 .direction { display: inline-block; padding: 3px 6px; border-radius: 6px; background: #eff2f7; color: #4c5770; font-size: .813rem; }
 .direction.long { background: #e3f4eb; color: #1a664d; }
 .direction.short { background: #fae7ed; color: #983d57; }
