@@ -11,7 +11,7 @@ import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { ActivityImages } from "./activity-images";
 import "./activity.css";
 
-const eagle = channels.filter(channel => channel.kind !== "signal");
+const eagle = [...channels.filter(c => c.kind === "post"), ...channels.filter(c => c.kind === "chat")];
 const traders = channels.filter(channel => channel.kind === "signal");
 const dayOptions: Intl.DateTimeFormatOptions = { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" };
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -57,9 +57,9 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
 
   const post = channel.kind === "post";
   return <li className={post ? "social-entry" : "signal-entry"}>
-    <span className={post ? "post-avatar" : "signal-mark"} aria-hidden="true">{post ? t("鹰") : <RadioTower size={17} />}</span>
+    <span className={post ? "post-avatar" : "signal-mark"} aria-hidden="true">{post ? channel.key === "btc7875" ? t("星") : t("鹰") : <RadioTower size={17} />}</span>
     <div className="entry-copy">
-      <div className="entry-byline"><strong>{post ? t("熬鹰") : t(item.author)}</strong>{post && <span>{t(item.author)}</span>}<Clock at={item.postedAt} /></div>
+      <div className="entry-byline"><strong>{post ? t(channel.trader) : t(item.author)}</strong>{post && <span>{t(item.author)}</span>}<Clock at={item.postedAt} /></div>
       {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
       <ActivityImages item={item} />
       <OriginLink className="entry-link" href={item.url}>{post ? t("在 X 查看原帖") : t("查看原栏目")} <ArrowUpRight size={14} /></OriginLink>
@@ -92,7 +92,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
   }
   const dates = [...days.keys()];
   const dayLabel = (date: string) => dayFormats[language].format(days.get(date)![0].postedAt);
-  const groupName = signal ? "交易员信号" : "熬鹰";
+  const groupName = signal ? "交易员信号" : "公开频道";
   function jump(date: string) {
     const heading = document.getElementById(`feed-date-${date}`);
     heading?.focus({ preventScroll: true });
@@ -107,23 +107,23 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
 
     <nav className="source-switch" aria-label={t("动态分类")}>
       <Link prefetch={false} href={pageHref("activity", account, last.eagle)} aria-current={!signal ? "true" : undefined}>
-        <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("熬鹰")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
+        <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("公开频道")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
       </Link>
       <Link prefetch={false} href={pageHref("activity", account, last.trader)} aria-current={signal ? "true" : undefined}>
         <span className="switch-icon trader-icon"><RadioTower size={23} /></span><span><strong>{t("交易员信号")}</strong><small>{traders.length} {t("位交易员")}</small></span><ChevronRight size={16} />
       </Link>
     </nav>
 
-    <nav className="channel-strip" aria-label={signal ? t("交易员列表") : t("熬鹰频道")}>
+    <nav className="channel-strip" aria-label={signal ? t("交易员列表") : t("公开频道")}>
       {(signal ? traders : eagle).map(item => <Link prefetch={false} href={pageHref("activity", account, item.key)} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
-        {!signal && <ChannelIcon channel={item} />}{t(item.name)}
+        {!signal && <ChannelIcon channel={item} />}{t(item.kind === "post" ? item.trader : item.name)}
       </Link>)}
     </nav>
 
     <div className="activity-layout">
       <section className={`feed-pane feed-${channel.kind} channel-${channel.key}`} aria-labelledby="feed-title">
         <header className="feed-heading"><span className="channel-emblem"><ChannelIcon channel={channel} /></span>
-          <div><h2 id="feed-title">{t(channel.name)}</h2><span>{channel.kind === "post" ? "@thankUcrypto" : signal ? t("交易员信号帖") : t("熬鹰公开消息")}</span></div>
+          <div><h2 id="feed-title">{t(channel.name)}</h2><span>{channel.kind === "post" ? "@" + channel.handle : signal ? t("交易员信号帖") : t("熬鹰公开消息")}</span></div>
           <span className="ordering"><ArrowDown size={13} />{t("最新在前")}</span>
         </header>
         {translation.downloadable && <button className="button" type="button" onClick={translation.enable}>{language === "en" ? "Enable on-device post translation" : "启用设备端动态翻译"}</button>}

@@ -1,5 +1,5 @@
 import { useLanguage } from "./language";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { dedupeChanges } from "../lib/position-lifecycle";
 import type { ChangesPage } from "../lib/model";
 import { liuyuanSource, type Profile } from "../lib/catalog";
@@ -15,7 +15,7 @@ export function mergeChanges(previous: ChangesPage, page: ChangesPage): ChangesP
   if (previous.basis !== page.basis || previous.source !== page.source) return page;
   const known = new Map(previous.changes.map(change => [changeKey(change), change]));
   for (const change of page.changes) known.set(changeKey(change), change);
-  return { ...page, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
+  return { ...page, trades: page.trades ?? previous.trades, tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
 }
 
 export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction }: {
@@ -23,12 +23,30 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
   busy: boolean; load: (cursor?: string) => void; pagingError: boolean; term: string; direction: string;
 }) {
   const { t, language } = useLanguage();
+  const [showReports, setShowReports] = useState(false);
   const telegram = profile.source === "telegram";
   const all = useMemo(() => dedupeChanges(page?.changes ?? []), [page?.changes]);
   const rows = all.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction)).sort((a, b) => b.at - a.at);
 
+  const hasTrades = Boolean(page?.trades?.length);
+  const trades = page?.trades?.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction));
+  const exchange = profile.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录";
   return <div className="position-changes" id="changes">
-    <h3>{t("最近仓位变动")}</h3>
+    {hasTrades ? <div className="segments" role="group" aria-label={t("仓位变动记录")}>
+      <button type="button" aria-pressed={!showReports} onClick={() => setShowReports(false)}>{t("最新交易记录")}</button>
+      <button type="button" aria-pressed={showReports} onClick={() => setShowReports(true)}>{t("最近仓位变动")}</button>
+    </div> : <h3>{t("最近仓位变动")}</h3>}
+    {hasTrades && !showReports ? <>
+      <p className="changes-caption"><a href={profile.url} target="_blank" rel="noopener noreferrer">{t(exchange)} ↗</a>
+        {" · "}{t(profile.platform === "OKX" ? "操作时间" : "成交更新时间")}{page?.tradesStale && " · " + t("上次快照")}</p>
+      {trades?.length ? <ul aria-label={t("最新交易记录")}>{trades.map((trade, index) =>
+        <li key={trade.at + ":" + index}>
+          <strong className={"change-tag " + (trade.increase ? "change-add" : "change-reduce")}>{t(trade.increase ? "开/加仓" : "减/平仓")}</strong>
+          <div><strong>{trade.instrument}</strong><span className="change-side">{t(trade.side === "long" ? "多仓" : "空仓")}</span>
+            <p>{quantity.format(trade.quantity)} {t(trade.unit)}{trade.price != null && " · " + t("成交均价") + " " + quantity.format(trade.price)}</p></div>
+          <time dateTime={new Date(trade.at).toISOString()}>{timeText(trade.at, language)}</time>
+        </li>)}</ul> : <p className="changes-message">{t("没有符合筛选条件的变动")}</p>}
+    </> : <>
     <p className="changes-caption">{telegram ? t("显示 Telegram 频道记录的变动时间和前后持仓量。") : t("汇总公开播报、平仓记录和同源持仓快照。")}</p>
     {rows.length > 0 ? <ul aria-label={t("仓位变动记录")}>{rows.map(row => {
       const observed = row.observed || page?.basis === "snapshots";
@@ -58,5 +76,6 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
     {pagingError && <p className="changes-message" role="status">{t("更早变动读取失败，已保留当前记录。")}</p>}
     {(page?.nextCursor || state === "unavailable") && <button type="button" className="button" disabled={busy} onClick={() => load(page?.nextCursor)}>
       {page?.nextCursor ? t("加载更早变动") : t("重试仓位变动")}</button>}
+    </>}
   </div>;
 }

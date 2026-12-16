@@ -14,7 +14,7 @@
 .source-switch strong, .source-switch small { display: block; }
 .source-switch strong { font-size: 1.04rem; }
 .source-switch small { margin-top: 3px; color: var(--muted); font-size: .75rem; }
-.channel-strip { display: flex; align-items: stretch; gap: clamp(8px, 2.6vw, 34px); margin: 6px 0 21px; border-bottom: 1px solid #dce2ee; }
+.channel-strip { display: flex; overflow-x: auto; align-items: stretch; gap: clamp(8px, 2.6vw, 34px); margin: 6px 0 21px; border-bottom: 1px solid #dce2ee; }
 .channel-strip a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 5px; border-bottom: 3px solid transparent; color: #59667f; font-size: .88rem; white-space: nowrap; }
 .channel-strip a:hover { color: #344eaa; }
 .channel-strip a[aria-current] { border-color: #4863b8; color: #263e88; font-weight: 720; }

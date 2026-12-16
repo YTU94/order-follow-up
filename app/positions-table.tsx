@@ -50,7 +50,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
         const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong><small>{row.instrument}</small>
+            <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong>
               <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
                 onClick={() => setSelected({ row, url: "/api/positions/lifecycle?" + new URLSearchParams({
                   account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
@@ -62,7 +62,8 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
           <td>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td>{valueText(row.entry)}</td><td>{valueText(row.price)}</td>
           <td><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
-          <td className="time-cell">{timeText(history ? row.closedAt : row.openedAt, language)}
+          <td className="time-cell">{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
+            {!history && row.openingSource && <small className="cell-meta">{t(row.openingSource)}{row.openingSource === "币安最新交易记录" && t("（推算）")}</small>}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
             <div className="position-actions"><ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
               label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,

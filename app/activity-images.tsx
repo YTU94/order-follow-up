@@ -22,7 +22,7 @@ export function ActivityImages({ item }: { item: Activity }) {
     return attempts[url] === "alternate" ? url.replace("https://www.qwer22.com/", "https://qwer22.com/") : url;
   }
   function unavailable(url: string, requested: string) {
-    const state = requested === url ? "alternate" : "failed";
+    const state = requested === url && url.startsWith("https://www.qwer22.com/") ? "alternate" : "failed";
     setAttempts(previous => previous[url] === "failed" || previous[url] === state ? previous : { ...previous, [url]: state });
   }
   function move(by: number) {

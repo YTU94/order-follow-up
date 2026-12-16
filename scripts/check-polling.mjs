@@ -20,6 +20,7 @@ function exchangeFixture(url, quantity) {
   if (url.pathname.endsWith("/lead-data/positions")) {
     return { code: "000000", data: [{ symbol: "BTCUSDT", positionSide: "LONG", positionAmount: quantity }] };
   }
+  if (url.pathname.endsWith("-history")) return { code: "000000", data: { list: [] } };
   assert.fail("Unexpected fixture URL " + url);
 }
 
@@ -137,6 +138,9 @@ test("Liuyuan history and changes paginate saved events during a Telegram outage
     }
     if (query.trimStart().startsWith("WITH saved AS")) {
       return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
+    }
+    if (query.startsWith("SELECT packet FROM watch_feed WHERE feed_key") && params[0] === "copy-trades/liuyuan") {
+      return Response.json({ fields: [{ name: "packet", dataTypeID: 3802 }], rows: [] });
     }
     assert.ok(query.includes("FROM position_events"));
     const [, account, source, before, , closesOnly, limit] = params;

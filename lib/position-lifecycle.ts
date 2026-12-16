@@ -1,9 +1,9 @@
 import { liuyuanSource } from "./catalog.ts";
-import type { ChangesPage, Position, PositionChange, Source } from "./model.ts";
+import type { ChangesPage, CopyTrade, Position, PositionChange, Source } from "./model.ts";
 
 export const matchWindowMs = 90_000;
-export type LifecycleTarget = Pick<Position, "id" | "instrument" | "side" | "unit" | "openedAt" | "closedAt" | "quantity"> & {
-  at: number; source: Source; incomplete?: boolean;
+export type LifecycleTarget = Pick<Position, "id" | "instrument" | "side" | "unit" | "openedAt" | "openingSource" | "closedAt" | "quantity"> & {
+  at: number; source: Source; incomplete?: boolean; later?: CopyTrade[];
 };
 export type QuantitySample = { at: number; quantity: number | null };
 type Change = ChangesPage["changes"][number];
@@ -117,6 +117,8 @@ export function buildLifecycle(target: LifecycleTarget, events: Change[], sample
     continuous && !target.incomplete ? "complete" : "partial";
   return {
     closed, at, source, unit, coverage, initial: opening?.after ?? null, maximum, final,
+    openedAt: start, openingSource: start ? target.openingSource ?? (openedAt ? source : opening?.source) : undefined,
+    later: target.later,
     durationMs: start !== null && start <= at ? at - start : null,
     adds: changes.filter(c => c.kind === "add").length, reductions: changes.filter(c => c.kind === "reduce").length,
     changes, incomplete: Boolean(target.incomplete),

@@ -54,7 +54,7 @@ const signal = qwerActivity({ status:'ok', channel:'sanma', observedAt:Date.now(
 ] }, channels.find(channel=>channel.key==='sanma'));
 assert.equal(signal.snapshot.items[0].preview, 'BTC 合约笔记 确认成交记录');
 
-assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute']);
+assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute', 'btc7875']);
 assert.equal(channels.filter(channel => channel.kind === 'signal').length, 4);
 const bulletinChannel = legacyPositionChannel;
 function bulletin(text) {
@@ -144,7 +144,8 @@ const originalFetch = globalThis.fetch;
 const databaseUrl = process.env.DATABASE_URL;
 delete process.env.DATABASE_URL;
 try {
-  globalThis.fetch = async () => Response.json({
+  globalThis.fetch = async input => new URL(input).hostname === "www.binance.com" ?
+    Response.json({ code: "000000", data: { leadPortfolioId: primary.url.split("/").at(-1), portfolioType: "PRIVATE" } }) : Response.json({
     status: 'ok', lastSyncAt: now, positionHasMore: false,
     positions: [report(3, 3), report(2, 1), { id: 1, type: 'position', text: '熬鹰交易信号\n格式已变更' }],
   });
@@ -236,6 +237,8 @@ try {
   const canonical = new Map();
   globalThis.fetch = async (requested, options) => {
     const url = new URL(requested);
+    if (url.hostname === "www.binance.com") return Response.json({ code: "000000", data: {
+      leadPortfolioId: liuyuan.url.split("/").at(-1), portfolioType: "PRIVATE" } });
     assert.equal(options.cache, "no-store");
     if (canonical.has(url.pathname)) {
       assert.equal(url.origin, 'https://t.me');

@@ -54,6 +54,10 @@ await test("X and Liuyuan share a scheduled tick, storing current holdings and e
       sources.push("x");
       return Response.json({ status: "ok", lastSyncAt: Date.now(), posts: [] });
     }
+    if (url.hostname === "www.binance.com") {
+      assert.equal(url.searchParams.get("portfolioId"), "5108371059752839168");
+      return Response.json({ code: "000000", data: { leadPortfolioId: "5108371059752839168", portfolioType: "PRIVATE" } });
+    }
     if (url.hostname === "t.me") {
       assert.equal(queued.length, 1, "Schedule the next tick before collecting Liuyuan");
       sources.push("liuyuan");

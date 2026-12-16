@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
+import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { db } from "./db.ts";
 import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget, type QuantitySample } from "./position-lifecycle.ts";
@@ -197,6 +198,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     SELECT (SELECT packet FROM watch_feed WHERE feed_key =
       ${telegram ? "job/liuyuan-position-events" : jobKey(profile.key)}) AS progress,
       (SELECT packet FROM watch_feed WHERE ${telegram && !history} AND feed_key = 'positions/liuyuan/current/telegram') AS channel,
+      (SELECT packet->'snapshot' FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}) AS book,
       (SELECT event->'close' FROM position_events
        WHERE ${history} AND account_key = ${profile.key} AND source = ${ref.source} AND kind = 'close'
          AND event->'close'->>'id' = ${ref.id}) AS closed`;
@@ -221,9 +223,27 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     return buildLifecycle(target, []);
   }
 
+  const trace = profile.platform === "币安" && row.book ? tradeTrace(position, at, row.book as TradeBook) : undefined;
+  if (trace?.openedAt) {
+    target.openedAt = trace.openedAt;
+    target.openingSource = trace.openingSource;
+  }
+  if (trace?.later.length) target.later = trace.later;
+  const orders = trace?.changes ?? [];
+  if (orders.length) {
+    // Use the exchange sequence as a whole. A reported net change can cover several orders.
+    if (history) {
+      const close = orders[orders.length - 1];
+      target.id = close.id;
+      target.source = "币安最新交易记录";
+      target.at = target.closedAt = close.at;
+      target.quantity = close.before;
+    }
+    if (orders[0].before === 0) return buildLifecycle({ ...target, incomplete: false }, orders);
+  }
   // OKX subpositions have their own IDs. Account-level net changes cannot be assigned to one subposition.
   const subPosition = target.source === "OKX 公开接口";
-  const from = new Date(position.openedAt ?? 0).toISOString();
+  const from = new Date(target.openedAt ?? 0).toISOString();
   const until = new Date(at + (history ? matchWindowMs : 0)).toISOString();
   const events = await sql`
     SELECT source, event->'change' AS change, event->'close'->>'closedAt' AS closed_at
@@ -239,6 +259,12 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   const since = boundary ? Number(boundary.closed_at) + 1 : 0;
   const changes = events.reverse().flatMap(e => e.change && e.change.at >= since
     ? [{ ...e.change, source: e.source } as PositionChange] : []);
+  if (orders.length) {
+    // Keep older evidence only where it joins the first confirmed order without a quantity gap.
+    const earlier = changes.filter(c => c.at < orders[0].at - matchWindowMs);
+    const prefix = earlier.at(-1)?.after === orders[0].before ? earlier : [];
+    return buildLifecycle(target, [...prefix, ...orders]);
+  }
   const result = buildLifecycle(target, changes);
   if (telegram || result.coverage === "complete") return result;
 
@@ -247,7 +273,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     WITH recent AS (
       SELECT observed_at, snapshot FROM position_snapshots
       WHERE account_key = ${profile.key} AND source = ${snapshotSource(target.source)}
-        AND observed_at BETWEEN ${new Date(Math.max(position.openedAt ?? 0, since)).toISOString()}::timestamptz
+        AND observed_at BETWEEN ${new Date(Math.max(target.openedAt ?? 0, since)).toISOString()}::timestamptz
           AND ${new Date(at).toISOString()}::timestamptz
       ORDER BY observed_at DESC LIMIT 500
     )

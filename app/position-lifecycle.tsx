@@ -64,11 +64,14 @@ function Details({ data }: { data: PositionLifecycle }) {
     ["加仓次数", changes.length ? String(data.adds) : "—"], ["减仓次数", changes.length ? String(data.reductions) : "—"],
   ];
   const cutoff = !closed ? "快照时间" : data.source === "监测平仓记录" ? "平仓检测时间" :
-    data.source === "OKX 公开接口" ? "平仓时间" : "平仓信号时间";
+    data.source === "OKX 公开接口" || data.source === "币安最新交易记录" ? "平仓时间" : "平仓信号时间";
   return <>
     <div className="lifecycle-asof"><Status tone={tone} text={text} />
       <span>{t(cutoff)} {timeText(data.at, language)} · UTC+8</span></div>
-    {partial && <p className="lifecycle-note">{data.initial === null && t("缺少开仓记录。")}
+    <div className="lifecycle-asof"><span>{t("开仓时间")} {data.openedAt ? timeText(data.openedAt, language) : t("暂无开仓记录")}</span>
+      {data.openingSource && <span>{t(data.openingSource === "公开平仓信号" ? "公开交易信号" : data.openingSource)}
+        {data.openingSource === "币安最新交易记录" && t("（推算）")}</span>}</div>
+    {partial && <p className="lifecycle-note">{data.initial === null && t(data.openedAt ? "初始数量未披露。" : "缺少开仓记录。")}
       {changes.length > 0 && changes.at(-1)?.after !== data.final && t("最新数量与末次变动不一致。")}
       {data.incomplete && t("来源同步有延迟或有未解析的记录。")}
       {t("仅统计可确认的变动。")}</p>}
@@ -76,14 +79,20 @@ function Details({ data }: { data: PositionLifecycle }) {
       <dt>{t(label)}</dt><dd>{value}{i < 3 && value !== "—" && <small> {t(unit)}</small>}</dd>
     </div>)}</dl>
     <SizeChart data={data} />
-    <h3>{t("操作时间轴")}</h3>
+    <h3>{t("操作时间轴")} <small>{t("最新在前")}</small></h3>
+    {!!data.later?.length && <div className="lifecycle-note">
+      <strong>{t("快照后成交，未计入上述仓位")}</strong>
+      {data.later.map((trade, i) => <div className="lifecycle-evidence" key={i}>
+        <span>{timeText(trade.at, language)} · {t("币安最新交易记录")}</span>
+        <span>{trade.increase ? "+" : "−"}{number.format(trade.quantity)} {t(unit)} · {t("成交均价")} {valueText(trade.price)}</span>
+      </div>)}
+    </div>}
     {!changes.length && <p className="lifecycle-note">{t("暂无可确认的操作，已显示可用的仓位数据。")}</p>}
-    <ol className="lifecycle-events">{changes.map(c => {
+    <ol className="lifecycle-events">{changes.slice().reverse().map(c => {
       const detected = c.source === "监测平仓记录";
-      const label = c.observed ? "观测时间" : detected ? "平仓检测时间" : c.source === "OKX 公开接口" ? "操作时间" : "信号时间";
+      const label = c.source === "币安最新交易记录" ? "成交更新时间" : c.observed ? "观测时间" : detected ? "平仓检测时间" : c.source === "OKX 公开接口" ? "操作时间" : "信号时间";
       const source = c.source === "公开平仓信号" ? "公开交易信号" : c.source ?? data.source;
       return <li key={c.source + ":" + c.id}>
-        {c.gap && <span className="lifecycle-gap">{t("前后数量不连续，中间记录缺失。")}</span>}
         <div className="lifecycle-operation">
           <strong className={"change-tag change-" + c.kind}>{t(actions[c.kind])}</strong>
           <strong className={c.after > c.before ? "positive" : "negative"}>{valueText(c.after - c.before, number, true)} {t(unit)}</strong>
@@ -93,10 +102,12 @@ function Details({ data }: { data: PositionLifecycle }) {
           <time dateTime={new Date(c.at).toISOString()}>{t(label)} {timeText(c.at, language)}</time>
           <span>{c.observed ? t("快照推算") + " · " : ""}{t(source)}</span>
         </div>
+        {c.executionPrice != null && <div className="lifecycle-evidence">{t("成交均价")} {valueText(c.executionPrice)}</div>}
         {c.observation && <div className="lifecycle-evidence">
           <time dateTime={new Date(c.observation.at).toISOString()}>{t("观测时间")} {timeText(c.observation.at, language)}</time>
           <span>{t(c.observation.source ?? "公开监测快照")} · {t("数量一致")}</span>
         </div>}
+        {c.gap && <span className="lifecycle-gap">{t("前后数量不连续，中间记录缺失。")}</span>}
       </li>;
     })}</ol>
     <p className="lifecycle-note">{t("时长按可用的开仓时间与平仓或快照时间计算。信号和监测时间可能与实际成交时间不同。")}</p>

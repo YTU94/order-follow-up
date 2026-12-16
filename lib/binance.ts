@@ -1,4 +1,4 @@
-import { assetOf, decimal, type Performance, type Position, type Reading } from "./model.ts";
+import { assetOf, decimal, timeMs, type Performance, type Position, type Reading } from "./model.ts";
 
 type Envelope = { code?: string; data?: unknown };
 function publicData(payload: unknown) {
@@ -24,9 +24,10 @@ export function binancePositions(payload: unknown, at: string): Reading {
     if (typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) || !["LONG","SHORT","BOTH"].includes(row.positionSide)) throw new Error("Invalid Binance contract");
     const side = row.positionSide === "BOTH" ? (size < 0 ? "short" : "long") : (row.positionSide === "LONG" ? "long" : "short");
     const currency = typeof row.collateral === "string" && /^[A-Z0-9]{2,12}$/.test(row.collateral) ? row.collateral : "";
+    const opened = timeMs(row.openTime);
     positions.push({ id: row.symbol + ":" + row.positionSide, instrument: row.symbol, side, unit: assetOf(row.symbol), currency,
       quantity: Math.abs(size), entry: decimal(row.entryPrice), price: decimal(row.markPrice), leverage: decimal(row.leverage),
-      pnl: decimal(row.unrealizedProfit), margin: null, roi: null, openedAt: null, closedAt: null });
+      pnl: decimal(row.unrealizedProfit), margin: null, roi: null, openedAt: opened && opened >= 1_500_000_000_000 && opened <= Date.parse(at) ? opened : null, closedAt: null });
   }
   return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions } };
 }

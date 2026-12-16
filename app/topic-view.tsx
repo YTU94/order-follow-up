@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
+import { liuyuanChannelUrl } from "../lib/catalog";
 import type { TopicAccounts, TraderStats } from "../lib/topic-data";
 import { siteName, myFollowsPath, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
@@ -43,8 +44,9 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
       </dl>
       <div className="source-links">
         {accounts.map(({ profile }) => <OriginLink key={profile.key} href={profile.url}>
-          {profile.source === "telegram" ? t("查看 Telegram 频道") : `${t(profile.platform)} ${t("带单主页")}`}
+          {t(profile.platform)} {t("带单主页")}
         </OriginLink>)}
+        {topic.slug === "liuyuan" && <OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink>}
         {intro.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}
       </div>
       {stats && <TraderStatsSummary stats={stats} />}

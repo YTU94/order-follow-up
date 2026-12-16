@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { profiles, starChannel } from "../lib/catalog.ts";
+import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
+import { binancePositions } from "../lib/binance.ts";
+import { copyTradeFeed } from "../lib/upstream.ts";
+import { starPosts } from "../lib/x-posts.ts";
+import { pageTitle } from "../lib/site.ts";
+
+const now = Date.UTC(2025, 11, 16, 0, 26);
+const packet = list => ({ code: "000000", data: { list } });
+const trade = (quantity, at, side = "SELL") => ({ symbol: "BTCUSDT", positionSide: "SHORT",
+  executedQty: quantity, side, avgPrice: 44444, orderTime: at - 420000, orderUpdateTime: at });
+const position = { instrument: "BTCUSDT", side: "short", unit: "BTC", quantity: 30, openedAt: null, closedAt: null };
+const period = { symbol: "BTCUSDT", side: "Short", opened: now - 117 * 86400000, closed: null, status: "Partially Closed" };
+const book = (orders, periods = []) => ({ trades: binanceTrades(packet(orders)), periods: binancePeriods(packet(periods)), checkedAt: now, fullAt: now });
+
+test("Liuyuan BTC uses the exchange opening, keeps the 30 BTC snapshot and isolates the subsequent 5 BTC fill", () => {
+  const at = now - 86400000;
+  const history = book([trade(5, now), trade(5, at - 1000), trade(9, at, "BUY")], [period]);
+  const snapshot = { positions: [{ ...position }], updatedAt: new Date(at).toISOString() };
+  enrichOpenings(snapshot, history);
+  const row = snapshot.positions[0];
+  assert.equal(row.openedAt, period.opened);
+  assert.equal(row.openingSource, "币安仓位历史");
+  assert.equal(row.quantity, 30);
+  const trace = tradeTrace(row, at, history);
+  assert.deepEqual(trace.changes.map(c => [c.kind,c.before,c.after]), [["add",34,39],["reduce",39,30]]);
+  assert.deepEqual(trace.later.map(t => [t.at, t.quantity, t.increase]), [[now,5,true]]);
+  assert.equal(snapshot.updatedAt, new Date(at).toISOString());
+});
+
+test("order changes reconcile to zero across exact decimals and stop at reopen, excluding other directions", () => {
+  const history = book([trade(.2, now), trade(.1, now - 1000), trade(2, now - 2000,"BUY"),
+    { ...trade(9, now - 600), positionSide:"LONG" },{ ...trade(9, now - 400), symbol:"ETHUSDT" }]);
+  const trace = tradeTrace({ ...position, quantity: .3 }, now, history);
+  assert.equal(trace.openedAt, now - 1000);
+  assert.equal(trace.openingSource, "币安最新交易记录");
+  assert.deepEqual(trace.changes.map(t => [t.kind,t.after]), [["open",.1],["add",.3]]);
+  assert.equal(tradeTrace(position, now, history).openedAt, undefined);
+  assert.equal(tradeTrace(position, now, book([trade(31,now)])).changes.length, 0);
+  assert.equal(tradeTrace(position, now, book([trade(30,now)], [period])).openedAt, period.opened);
+  assert.equal(tradeTrace(position, now, book([trade(30,now)], [period])).changes.length, 0);
+  assert.equal(tradeTrace(position, now, { ...history, checkedAt: now - 3600000 }), undefined);
+  assert.throws(() => binanceTrades(packet([{ ...trade(1,now),positionSide:"BOTH" }])));
+  assert.throws(() => binanceTrades(packet([{ ...trade(1,now),orderUpdateTime:null }])));
+});
+
+test("a matched close uses the actual order time and cannot borrow a nearby ambiguous lifecycle", () => {
+  const closed = { ...period, opened: now - 50000, closed: now, status:"All Closed", closedVolume: 30 };
+  const rows = [trade(30, now, "BUY"), trade(12,now-20000),trade(18,closed.opened)];
+  const ref = { ...position,closedAt: now + 40000 };
+  const trace = tradeTrace(ref, ref.closedAt, book(rows,[closed]));
+  assert.equal(trace.openedAt,closed.opened);
+  assert.deepEqual(trace.changes.map(c => [c.kind,c.at]),[["open",closed.opened],["add",now-20000],["close",now]]);
+  assert.equal(tradeTrace(ref,ref.closedAt,book(rows,[closed,closed])),undefined);
+  assert.equal(tradeTrace(ref,ref.closedAt,book(rows,[{...closed,closed: now-60000}])),undefined);
+});
+
+test("official openTime is honored, updateTime is not an entry, OKX only includes official subpositions", () => {
+  const raw = { positionSide:"SHORT",symbol:"BTCUSDT",positionAmount:"-30",updateTime:now-50 };
+  const read = row => binancePositions({ code:"000000", data:[row] },new Date(now).toISOString()).snapshot.positions[0];
+  assert.equal(read(raw).openedAt,null);
+  assert.equal(read({...raw, openTime: now-70000}).openedAt,now-70000);
+  const snap = { source:"OKX 公开接口",positions:[{...position,openedAt:now-5000,closedAt:now},
+    {...position,openedAt:now-1000,source:"监测平仓记录"}] };
+  assert.deepEqual(okxTrades(null,snap).map(t=>[t.increase,t.at]),[[false,now],[true,now-5000]]);
+});
+
+test("all Binance public portfolios use their own copy trades even when positionShow is off", async t => {
+  delete process.env.DATABASE_URL;
+  let isPublic = true;
+  const requests = [];
+  t.mock.method(globalThis,"fetch",async (input,options)=>{
+    const url = new URL(input);
+    if (url.pathname.endsWith("/detail")) return Response.json({code:"000000",data:{
+      portfolioType:isPublic?"PUBLIC":"PRIVATE",leadPortfolioId:url.searchParams.get("portfolioId"),positionShow:false }});
+    requests.push([JSON.parse(options.body).portfolioId, url.pathname.split("/").at(-1)]);
+    return Response.json(packet(url.pathname.endsWith("order-history")?[trade(5,now)]:[period]));
+  });
+  const traders = profiles.filter(p=>p.platform === "币安");
+  assert.ok(traders.find(p=>p.key==="liuyuan").url.endsWith("/5108371059752839168"));
+  for(const p of traders) assert.equal((await copyTradeFeed(p)).snapshot.trades[0].quantity,5);
+  isPublic=false;
+  assert.equal((await copyTradeFeed(traders[0])).state,"unsupported");
+  assert.deepEqual(requests,traders.flatMap(p=>["order-history","position-history"].map(k=>[p.url.split("/").at(-1),k])));
+});
+
+test("X originals retain only the named author's public, dated posts and trusted photos, without regressing", () => {
+  function entry(id, at, handle = "btc7875") {
+    return {content:{itemContent:{tweet_results:{result:{ rest_id:id,core:{user_results:{result:{core:{screen_name:handle}}}},
+      details:{created_at_ms:at,full_text:"test post https://t.co/post"},media_entities2:[
+        {type:"photo",media_url_https:"https://pbs.twimg.com/media/abc.png"},
+        {type:"photo",media_url_https:"https://not.example/media/abc.png"}] }}}}};
+  }
+  const page = entries => "value:" + JSON.stringify(JSON.stringify({data:{user_result_by_screen_name:{result:{
+    profile_user_originals_timeline:{timeline:{instructions:[{entries}]}}}}}}));
+  const earlier = entry("123456789",now-1000), latest=entry("123456790",now);
+  const reading = starPosts(page([earlier,latest,latest,entry("123456791",now,"thankUcrypto")]));
+  assert.deepEqual(reading.snapshot.items.map(i=>i.id),["123456790","123456789"]);
+  assert.equal(reading.snapshot.items[0].url,"https://x.com/btc7875/status/123456790");
+  assert.deepEqual(reading.snapshot.items[0].images,["https://pbs.twimg.com/media/abc.png"]);
+  assert.equal(starPosts(page([earlier]),reading).snapshot,reading.snapshot);
+  assert.throws(()=>starPosts("<html>Unavailable</html>"));
+  assert.ok(!pageTitle("activity",profiles[2],starChannel).startsWith("熬鹰 ·"));
+});

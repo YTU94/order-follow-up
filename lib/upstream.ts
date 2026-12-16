@@ -1,10 +1,13 @@
+import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, type TradeBook } from "./copy-trades.ts";
+import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
+import { db } from "./db.ts";
 import { storedFeed } from "./archive.ts";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { profiles, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
-import type { ActivityReading, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
+import type { ActivityReading, ChangesPage, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
 import { liuyuanEventChanges, liuyuanEventHistory } from "./liuyuan-events.ts";
@@ -92,6 +95,45 @@ const portfolioId = (profile: Profile) => profile.url.split("/").at(-1)!;
 const visibility = cache(async (id: string) => binanceVisibility(
   await json(binance + "friendly/future/copy-trade/lead-portfolio/detail?portfolioId=" + id, 55, 3000), id));
 
+type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
+
+async function copyHistory(id: string, type: "order-history" | "position-history", pageSize: number) {
+  const response = await fetch(binance + "friendly/future/copy-trade/lead-portfolio/" + type, {
+    method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ portfolioId: id, pageNumber: 1, pageSize, ...(type === "position-history" && { sort: "LATEST" }) }),
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new UpstreamHttpError(response.status);
+  return response.json();
+}
+
+// Current positions, the changes panel and on-demand lifecycles share one account-specific book.
+export function copyTradeFeed(profile: Profile) {
+  const id = portfolioId(profile);
+  return storedFeed<BookReading>(tradeBookKey(profile.key), 110, async previous => {
+    try {
+      if (!/^\d{1,19}$/.test(id) || !(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
+      const last = previous?.snapshot;
+      if (last && Date.now() - last.fullAt < 3_600_000) {
+        const head = binanceTrades(await copyHistory(id, "order-history", 10));
+        if (JSON.stringify(head) === JSON.stringify(last.trades.slice(0, 10))) {
+          return { state: "fresh", snapshot: { ...last, checkedAt: Date.now() } };
+        }
+      }
+      const [trades, periods] = await Promise.all([
+        copyHistory(id, "order-history", 200).then(binanceTrades),
+        copyHistory(id, "position-history", 200).then(binancePeriods).catch(() => null),
+      ]);
+      const now = Date.now();
+      if (last?.trades.length && (!trades.length || trades[0].at < last.trades[0].at)) return { state: "stale", snapshot: last };
+      return { state: "fresh", snapshot: { trades, periods: periods ?? [], checkedAt: now, fullAt: periods ? now : 0 } };
+    } catch (e) {
+      console.warn("Copy trade records unavailable", profile.key, e instanceof Error ? e.message.slice(0, 64) : "read failed");
+      return { state: "unavailable", snapshot: null };
+    }
+  });
+}
+
 async function officialPerformance(profile: Profile): Promise<Performance | undefined> {
   if (profile.platform === "币安") {
     const id = portfolioId(profile);
@@ -150,10 +192,16 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
 export async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null,
   readLiuyuanPage?: LiuyuanPageReader): Promise<Reading> {
   try {
-    if (profile.source === "telegram") return feed === "history" ? await liuyuanEventHistory(cursor) : await liuyuanPositions(previous, readLiuyuanPage);
-    const [reading, roi] = await Promise.all([readPositions(profile, feed, cursor), feed === "current" ? officialPerformance(profile) : undefined]);
+    const telegram = profile.source === "telegram";
+    if (telegram && feed === "history") return await liuyuanEventHistory(cursor);
+    const [reading, roi, book] = await Promise.all([
+      telegram ? liuyuanPositions(previous, readLiuyuanPage) : readPositions(profile, feed, cursor),
+      feed === "current" && !telegram ? officialPerformance(profile) : undefined,
+      feed === "current" && profile.platform === "币安" ? copyTradeFeed(profile).catch(() => null) : undefined,
+    ]);
     if (reading.snapshot && feed === "current") {
-      reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
+      if (!telegram) reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
+      if (book?.snapshot) enrichOpenings(reading.snapshot, book.snapshot);
     }
     return reading;
   } catch (error) {
@@ -236,6 +284,16 @@ export function refreshXActivity() {
 }
 
 export function archiveActivity(channel: ActivitySource) {
+  if (channel.key === "btc7875") return storedFeed<ActivityReading>(feedKeys.activity(channel), 110, async previous => {
+    try {
+      const response = await fetch(channel.source, { cache: "no-store", redirect: "error",
+        headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6000) });
+      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("X HTTP " + response.status);
+      return starPosts(await response.text(), previous);
+    } catch {
+      return { state: "unavailable", snapshot: null };
+    }
+  });
   return channel.key === "x" ? refreshXActivity() :
     storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0));
 }
@@ -315,6 +373,24 @@ async function collectChanges(profile: Profile, cursor?: string) {
 }
 
 export function changeFeed(profile: Profile, cursor?: string) {
-  const load = () => collectChanges(profile, cursor);
-  return cursor ? load() : storedFeed(feedKeys.change(profile), 55, load);
+  if (cursor) return collectChanges(profile, cursor);
+  return storedFeed(feedKeys.change(profile), 55, async () => {
+    const reading = await collectChanges(profile);
+    if (profile.platform === "币安") {
+      const book = await (process.env.DATABASE_URL
+        ? db()`SELECT packet FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`.then(rows => rows[0]?.packet as BookReading | undefined)
+        : copyTradeFeed(profile)).catch(() => null);
+      if (!book?.snapshot?.trades.length) return reading;
+      const snapshot: ChangesPage = reading.snapshot ?? { changes: [] };
+      return { state: reading.snapshot ? reading.state : book.state, snapshot: { ...snapshot,
+        trades: book.snapshot.trades.slice(0, 20), tradesStale: book.state !== "fresh" || Date.now() - book.snapshot.checkedAt > 360_000 } };
+    }
+    if (reading.snapshot && profile.okxCode) {
+      const [current, history] = await Promise.all([positionFeed(profile, "current"), positionFeed(profile, "history")]);
+      const trades = okxTrades(current.snapshot, history.snapshot);
+      if (trades.length) return { ...reading, snapshot: { ...reading.snapshot, trades,
+        tradesStale: current.state !== "fresh" || history.state !== "fresh" } };
+    }
+    return reading;
+  });
 }

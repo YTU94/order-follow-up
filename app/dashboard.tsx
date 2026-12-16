@@ -16,7 +16,7 @@ import {
   Activity, Bell, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
   Layers, LayoutGrid, Plus, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
-import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xProfile, type Channel, type Profile } from "../lib/catalog";
+import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -54,6 +54,12 @@ function Sources() {
   return <section className="source-view" aria-labelledby="source-title">
     <div className="section-heading"><h2 id="source-title">{t("数据来源")}</h2></div>
     <div className="panel source-matrix">
+      <article><span className="icon-tile blue"><History size={18} /></span><div>
+        <h3>{t("跟单 · 最新交易记录")}</h3><p>{t("优先使用交易平台公开的跟单记录。开仓时间优先取平台仓位历史，其次用成交数量与持仓核对。无法确认时保留缺失标记。")}</p>
+        <div className="source-links">{profiles.map(profile => <OriginLink key={profile.key} href={profile.url}>
+          {t(profile.name)} · {t(profile.platform)}
+        </OriginLink>)}</div>
+      </div><Status tone="blue" text={t("优先来源")} /></article>
       <article><span className="icon-tile violet"><Database size={18} /></span><div>
         <h3>{t("OKX 公开带单接口")}</h3><p>{t("优先读取 OKX 官方带单持仓与已结算记录。带单栏目为空时，另行发布的监测记录会标明口径。")}</p>
         <div className="source-links"><OriginLink href={okxDocs}>{t("接口文档")}</OriginLink></div>
@@ -71,7 +77,7 @@ function Sources() {
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
         <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
-        <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink></div>
+        <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink><OriginLink href={starChannel.source}>{t("btc星辰 X 主页")}</OriginLink></div>
       </div><Status tone="blue" text={t("原帖索引")} /></article>
     </div>
   </section>;
@@ -250,17 +256,22 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <section className="panel companion-card">
                 <div className="companion-heading"><span className="icon-tile violet"><Database size={17} /></span><h2>{t("同步信息")}</h2></div>
                 <dl><div><dt>{t("数据渠道")}</dt><dd>{t(snapshot?.source ?? (unsupported ? "原页查看" : "等待数据"))}</dd></div>
+                  {!!changes.reading?.snapshot?.trades?.length && <div><dt>{t("最新交易记录")}</dt>
+                    <dd>{t(selected.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录")}</dd></div>}
                   <div><dt>{t(telegramPositions ? "仓位快照时间" : "最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
                   {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
                 </dl>
                 <div className="source-links">
                   <Link prefetch={false} href={`/trader/${traderSlug(selected)}`}>{t("交易员介绍")}</Link>
-                  <OriginLink href={selected.url}>{t(selected.source === "telegram" ? "查看 Telegram 频道" : "查看平台账户")}</OriginLink>
+                  <OriginLink href={selected.url}>{t("查看平台账户")}</OriginLink>
+                  {selected.source === "telegram" && <OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink>}
                 </div>
               </section>
               <section className="panel companion-card activity-card">
                 <div className="companion-heading"><span className="icon-tile blue"><Activity size={17} /></span><h2>{t("公开动态")}</h2></div>
-                <Link prefetch={false} className="post-link" href={pageHref("activity", selected.key)}><span><strong>@thankUcrypto</strong><small>{t("浏览发言与交易员信号")}</small></span><span className="x-mark" aria-hidden="true">X</span></Link>
+                {[xChannel, starChannel].map(post => <Link key={post.key} prefetch={false} className="post-link" href={pageHref("activity", selected.key, post.key)}>
+                  <span><strong>@{post.handle}</strong><small>{t(post.name)}</small></span><span className="x-mark" aria-hidden="true">X</span>
+                </Link>)}
               </section>
             </aside>
           </div>

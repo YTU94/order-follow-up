@@ -25,11 +25,13 @@ export const profiles: readonly Profile[] = [
   { key: "aoying-okx", name: "熬鹰", mark: "熬", platform: "OKX", color: "violet", source: "leader", url: okx + "10D55B51A3A16F9D", okxCode: "10D55B51A3A16F9D", archiveKey: "aoying-okx" },
   { key: "aoying-binance", name: "熬鹰", mark: "熬", platform: "币安", color: "amber", source: "native", url: binance + "5075281354358777856", performanceKey: "aoying-binance" },
   { key: "btc_xingchen", name: "btc星辰", mark: "星", platform: "币安", color: "blue", source: "leader", url: binance + "4751838302089254401", performanceKey: "btc_xingchen", archiveKey: "btc_xingchen" },
-  { key: "liuyuan", name: "鎏渊（公域）", mark: "鎏", platform: "币安", color: "mint", source: "telegram", url: liuyuanChannelUrl },
+  { key: "liuyuan", name: "鎏渊（公域）", mark: "鎏", platform: "币安", color: "mint", source: "telegram", url: binance + "5108371059752839168" },
   { key: "chaodi_jiedao", name: "Eth孙满仓", mark: "孙", platform: "币安", color: "rose", source: "leader", url: binance + "5221328836951983617", performanceKey: "chaodi_jiedao" },
 ];
 
-export const xChannel = { key: "x", kind: "post", name: "X 动态", source: xProfile } as const;
+export const xChannel = { key: "x", kind: "post", name: "熬鹰 X 动态", trader: "熬鹰", handle: "thankUcrypto", source: xProfile } as const;
+
+export const starChannel = { key: "btc7875", kind: "post", name: "btc星辰 X 动态", trader: "btc星辰", handle: "btc7875", source: "https://x.com/btc7875" } as const;
 
 export const channels = [
   xChannel,
@@ -39,6 +41,7 @@ export const channels = [
   { key: "sanma", kind: "signal", name: "三马哥合约", source: originPage + "#trader-signals" },
   { key: "yanchi", kind: "signal", name: "颜驰策略", source: originPage + "#trader-signals" },
   { key: "fengge", kind: "signal", name: "比特币峰哥", source: originPage + "#trader-signals" },
+  starChannel,
 ] as const;
 
 export type Channel = typeof channels[number];

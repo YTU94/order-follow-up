@@ -17,11 +17,16 @@ export type Position = {
   pnl: number | null;
   roi: number | null;
   openedAt: number | null;
+  openingSource?: Source;
   closedAt: number | null;
   source?: Source;
 };
 export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
-export type Source = "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof liuyuanSource;
+export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof liuyuanSource;
+export type CopyTrade = {
+  instrument: string; side: "long" | "short"; unit: string; at: number;
+  increase: boolean; quantity: number; price: number | null;
+};
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];
@@ -79,9 +84,11 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   at: number;
   source?: Source;
   observed?: boolean;
+  executionPrice?: number | null;
 };
 export type LeverageChange = Omit<PositionChange, "kind"> & { kind: "leverage" };
 export type ChangesPage = {
+  trades?: CopyTrade[]; tradesStale?: boolean;
   source?: Source; changes: (PositionChange | LeverageChange)[]; basis?: "signal" | "snapshots";
   nextCursor?: string; incomplete?: boolean; storage?: "neon";
 };

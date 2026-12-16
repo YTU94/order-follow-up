@@ -121,7 +121,7 @@ function withoutAttribution(value: unknown) {
   return value.normalize("NFKC").replace(/[【\[]\s*(?:转发来源|轉發來源)[^】\]\r\n]{0,420}[】\]]/gu, " ");
 }
 
-function activityText(cleaned: string, paragraphs: boolean) {
+export function activityText(cleaned: string, paragraphs: boolean) {
   const lines = cleaned.split(/\r?\n/).filter(line => !promotions.test(line.replace(/[\s\p{Cf}]/gu, "")) &&
     !/^\s*(?:回复消息|回复内容)\s*[:：]\s*$/u.test(line));
   return paragraphs ? lines.map(plain).join("\n").replace(/\n{3,}/g, "\n\n").trim() : plain(lines.join(" "));
