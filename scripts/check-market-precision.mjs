@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { db } from "../lib/db.ts";
 import { marketJson, parseMarketJson, storeMarketData } from "../lib/market-storage.ts";
-import { number, money, percent, valueText, round2 } from "../lib/numbers.ts";
+import { number, money, percent, percentagePoints, valueText, round2 } from "../lib/numbers.ts";
 import { profiles } from "../lib/catalog.ts";
 import { followExitEvents, messageFor, observationEvents } from "../lib/telegram/events.ts";
 import { simulatedPnl } from "../lib/follows/quotes.ts";
@@ -20,6 +20,42 @@ test("decimal ties, nulls, signed amounts and nonzero sub-cent positions", () =>
   assert.equal(valueText(.000001), "<0.01");
   assert.equal(valueText(-.001, money, true), ">-0.01");
   assert.equal(percent.format(-.000001), ">-0.01%");
+});
+
+test("dashboard uses two decimals for M and B while preserving smaller prices and percentage formats", () => {
+  assert.equal(number.format(43_500.74), "43,500.74");
+  assert.equal(number.format(12_000), "12,000");
+  assert.equal(money.format(12_000), "12,000.00");
+  for (const [amount, expected] of [
+    [999_999.99, "999,999.99"], [1_000_000, "1.00M"], [1_100_031.40, "1.10M"],
+    [1_005_000, "1.01M"], [74_740_000, "74.74M"], [460_110_000, "460.11M"],
+    [999_994_999, "999.99M"], [999_995_000, "1.00B"], [1_000_000_000, "1.00B"],
+    [2_840_000_000, "2.84B"], [2_844_999_999, "2.84B"], [2_845_000_000, "2.85B"],
+  ]) {
+    assert.equal(valueText(amount), expected);
+    assert.equal(valueText(amount, money, true), "+" + expected);
+    assert.equal(valueText(-amount, money, true), "-" + expected);
+  }
+  assert.equal(valueText(Infinity, money, true), "—");
+  assert.equal(valueText(NaN), "—");
+  assert.equal(percent.format(-.0328), "-3.28%");
+  assert.equal(percent.format(1_000_000), "+100,000,000%");
+  assert.equal(percentagePoints.format(1_000_000), "+1,000,000");
+});
+
+test("M and B labels never enter storage, position comparisons or alert quantities", () => {
+  const packed = storeMarketData({ quantity: 2_840_000_000, margin: "460110000.123 USDT",
+    summary: "多仓 · 2840000000.123 → 74000000.128 BTC" });
+  assert.equal(packed.quantity, 2_840_000_000);
+  assert.equal(packed.margin, "460,110,000.12 USDT");
+  assert.equal(packed.summary, "多仓 · 2,840,000,000.12 → 74,000,000.13 BTC");
+  const trader = profiles.find(p => p.key === "aoying-binance");
+  const sample = (quantity, at) => ({ source: "public", at: new Date(at).toISOString(),
+    holdings: [{ instrument: "BTCUSDT", side: "long", unit: "BTC", quantity }] });
+  const [event] = observationEvents(trader, sample(1_100_000, 1000), sample(1_100_001, 2000));
+  assert.equal(event.action, "加仓");
+  assert.match(event.summary, /1,100,000 → 1,100,001/);
+  assert.match(messageFor(event).text, /1,100,000 → 1,100,001/);
 });
 
 test("market storage is idempotent and preserves units, time, identity and original posts", () => {

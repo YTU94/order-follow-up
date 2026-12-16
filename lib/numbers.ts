@@ -19,8 +19,21 @@ function formatter(options: Intl.NumberFormatOptions = {}) {
   };
 }
 
-export const number = formatter();
-export const money = formatter({ minimumFractionDigits: 2 });
+// Keep archived text and notification amounts independent of dashboard abbreviations.
+export const fullNumber = formatter();
+export const fullMoney = formatter({ minimumFractionDigits: 2 });
+
+export function compactAmount(value: number) {
+  if (!Number.isFinite(value) || Math.abs(value) < 1_000_000) return;
+  const millions = value / 1_000_000;
+  // Promote 1,000.00M to 1.00B, but compute the displayed amount from the original value.
+  return Math.abs(round2(millions)) >= 1_000
+    ? fullMoney.format(value / 1_000_000_000) + "B"
+    : fullMoney.format(millions) + "M";
+}
+
+export const number = { format: (value: number) => compactAmount(value) ?? fullNumber.format(value) };
+export const money = { format: (value: number) => compactAmount(value) ?? fullMoney.format(value) };
 export const percent = formatter({ style: "percent", signDisplay: "exceptZero" });
 export const percentagePoints = formatter({ signDisplay: "exceptZero" });
 export function valueText(value: number | null, format = number, signed = false) {

@@ -1,6 +1,6 @@
 import { profiles, type Profile } from "../catalog.ts";
 import { assetOf, type Position } from "../model.ts";
-import { valueText } from "../numbers.ts";
+import { fullNumber } from "../numbers.ts";
 import { savedPositionCacheSeconds, savedPositions, type SavedPositions, type SnapshotCache } from "../saved-positions.ts";
 import { pageHref } from "../site.ts";
 import { traderCheckMaxAge } from "../trader-archive.ts";
@@ -27,8 +27,8 @@ function contractKey(symbol: string) {
 
 function positionLine(position: InlinePosition) {
   const direction = position.side === "long" ? "多" : position.side === "short" ? "空" : "方向未公开";
-  const quantity = position.quantity === null ? "数量未公开" : `${valueText(position.quantity)} ${position.unit.slice(0, 24)}`.trim();
-  const leverage = position.leverage === null ? "" : ` · ${valueText(position.leverage)}×`;
+  const quantity = position.quantity === null ? "数量未公开" : `${fullNumber.format(position.quantity)} ${position.unit.slice(0, 24)}`.trim();
+  const leverage = position.leverage === null ? "" : ` · ${fullNumber.format(position.leverage)}×`;
   return `${position.instrument.slice(0, 48)} · ${direction} · ${quantity}${leverage}`;
 }
 

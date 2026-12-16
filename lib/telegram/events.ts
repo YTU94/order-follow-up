@@ -1,4 +1,4 @@
-import { money, number, percent, percentagePoints, valueText } from "../numbers.ts";
+import { fullMoney as money, fullNumber as number, percent, percentagePoints, valueText } from "../numbers.ts";
 import { assetOf, type Holding, type Position, type PositionChange, type Snapshot } from "../model.ts";
 import { compareHoldings } from "../position-changes.ts";
 import { traderSlug, topicPath } from "../topics.ts";

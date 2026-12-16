@@ -1,4 +1,4 @@
-import { number, round2 } from "./numbers.ts";
+import { fullNumber, round2 } from "./numbers.ts";
 
 // Only market measurements are normalized. IDs, cursors, dates, free text and
 // exchange symbols must survive a storage round trip unchanged.
@@ -37,10 +37,10 @@ export function storeMarketData(value: unknown): unknown {
       // Only retain integer ticks when rounding would change a calculation or hide a nonzero amount.
       if (item !== rounded && Number.isFinite(item) && (exact.has(key) || !rounded)) (ticks ??= {})[key] = units(item);
     } else if (typeof item === "string" && (key === "margin" || key === "pnl")) {
-      result[key] = item.replace(/^([+-]?\d+\.\d{3,})(?= [A-Z0-9]+$)/, n => number.format(Number(n)));
+      result[key] = item.replace(/^([+-]?\d+\.\d{3,})(?= [A-Z0-9]+$)/, n => fullNumber.format(Number(n)));
     } else if (key === "summary" && typeof item === "string") {
       result[key] = item.replace(/ · (\d+(?:\.\d+)?) → (\d+(?:\.\d+)?)(?= [^ ]+$)/,
-        (_, before, after) => " · " + number.format(Number(before)) + " → " + number.format(Number(after)));
+        (_, before, after) => " · " + fullNumber.format(Number(before)) + " → " + fullNumber.format(Number(after)));
     } else {
       result[key] = storeMarketData(item);
     }
