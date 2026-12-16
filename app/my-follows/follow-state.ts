@@ -1,4 +1,5 @@
 "use client";
+import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { useEffect, useRef, useState } from "react";
 import type { FollowCount, FollowOverview, SimulatedFollow } from "../../lib/follows/types";
@@ -38,7 +39,7 @@ function pairingDeadline(value?: number) {
 async function request<T>(url: string, body?: object) {
   const response = await fetch(url, {
     method: body ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(10_000),
-    ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+    ...(body ? { headers: { ...usageHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "service_unavailable");
@@ -233,6 +234,7 @@ export function useSimulatedFollows(enabled: boolean, sessionHint: boolean, bind
   }
 
   async function create(traderId: string, positionRef: string, virtualMargin: number, notifyOnExit: boolean) {
+    record("follow_start","follows",{account:traderId});
     await ensure();
     const [symbol, side] = positionRef.split(":");
     await mutate({ action: "create", traderId, positionRef, virtualMargin, notifyOnExit }, `${traderId}/${symbol}/${side}`);

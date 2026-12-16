@@ -1,3 +1,4 @@
+import { conversion } from "../../../lib/analytics/server.ts";
 import { profiles } from "../../../lib/catalog.ts";
 import { followAccountId, followSessionCookie } from "../../../lib/follows/identity.ts";
 import { followMarks, simulatedEntry } from "../../../lib/follows/market.ts";
@@ -38,6 +39,7 @@ async function createFollow(request: Request, userId: string, input: Record<stri
   const saved = await createSimulatedFollow(userId, { traderId: profile.key, ref: positionRef, ...target,
     margin: Math.round(virtualMargin * 100) / 100, notify: notifyOnExit });
   if (!saved) return json({ error: "login_required" }, 401);
+  if (saved.createdId) conversion(request,"follow_success",String(saved.createdId),profile.key);
   if (saved.wake) await wakePoll().catch(() => console.warn("Follow exit polling could not be scheduled"));
   return overview(request, userId);
 }

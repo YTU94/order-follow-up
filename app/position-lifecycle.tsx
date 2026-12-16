@@ -1,5 +1,6 @@
 "use client";
 
+import { record } from "../lib/analytics/client";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Profile } from "../lib/catalog";
@@ -129,12 +130,15 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
       if (!response.ok) throw new Error(String(response.status));
       return await response.json() as PositionLifecycle;
     }).then(value => {
-      if (!controller.signal.aborted) setData(value);
+      if (!controller.signal.aborted) {
+        setData(value);
+        record("lifecycle",row.closedAt?"history":"overview",{account:profile.key,entry:row.closedAt?"history":"current"});
+      }
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason.message === "404" ? "仓位已更新，请刷新列表。" : "暂时无法读取持仓过程。");
     });
     return () => controller.abort();
-  }, [url, attempt]);
+  }, [url, attempt, row.closedAt, profile.key]);
   return <dialog ref={dialog} className="report-dialog lifecycle" onClose={onClose} aria-label={t("持仓过程")}>
     <div className="report-heading">
       <div><small>{t(profile.name)} · {t(profile.platform)} / {t("持仓过程")}</small>

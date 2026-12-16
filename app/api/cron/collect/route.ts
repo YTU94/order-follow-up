@@ -100,6 +100,9 @@ export async function GET(request: Request) {
     ];
     const results = await Promise.allSettled(feeds.map(feed => feed.reading));
     await trimArchive();
+    await db()`WITH expired AS (DELETE FROM product_events WHERE occurred_at < now()-interval '90 days')
+      DELETE FROM product_visitors WHERE last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 90`
+      .catch(() => console.warn("Usage cleanup unavailable"));
     const sql = db();
     await sql.transaction([sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
       sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`,

@@ -43,12 +43,12 @@ export async function createSimulatedFollow(userId: string, data: {
   ), saved AS (
     INSERT INTO user_follows(user_id,trader_id,position_ref,symbol,side,entry_price,virtual_margin,notify_on_exit)
     SELECT id,${data.traderId},${data.ref},${data.symbol},${data.side},${data.price},${data.margin},${data.notify} FROM owner
-    ON CONFLICT (user_id,trader_id,symbol,side) WHERE status='OPEN' DO NOTHING RETURNING notify_on_exit
-  ) SELECT can_notify AND (EXISTS (SELECT 1 FROM saved WHERE notify_on_exit) OR EXISTS (
+    ON CONFLICT (user_id,trader_id,symbol,side) WHERE status='OPEN' DO NOTHING RETURNING notify_on_exit,id
+  ) SELECT (SELECT id FROM saved) AS created_id, can_notify AND (EXISTS (SELECT 1 FROM saved WHERE notify_on_exit) OR EXISTS (
     SELECT 1 FROM user_follows WHERE user_id=owner.id AND trader_id=${data.traderId} AND symbol=${data.symbol}
       AND side=${data.side} AND status='OPEN' AND notify_on_exit
   )) AS wake FROM owner`;
-  return row ? { wake: Boolean(row.wake) } : null;
+  return row ? { wake: Boolean(row.wake), createdId: row.created_id } : null;
 }
 
 export async function simulatedFollowForClose(userId: string, follow: string) {

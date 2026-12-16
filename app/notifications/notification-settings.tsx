@@ -1,4 +1,5 @@
 "use client";
+import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { ArrowLeft, Bell, Send } from "lucide-react";
 import Link from "next/link";
@@ -99,7 +100,7 @@ export default function NotificationSettings({ targets }: { targets: readonly To
     setFeedback(undefined);
     try {
       const response = await fetch(route, { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+        headers: { ...usageHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const result = await response.json();
       if (response.ok) return result as T;
       const code = result?.error;
@@ -139,6 +140,7 @@ export default function NotificationSettings({ targets }: { targets: readonly To
     const values = new FormData(event.currentTarget);
     const url = String(values.get("url") ?? "").trim();
     const secret = String(values.get("secret") ?? "").trim();
+    record("subscribe_start","notifications",{target:targetId,entry:"channel"});
     const result = await request<Session>(path, { action: "save", provider, url, targetId,
       minChangePct: Number(threshold), ...(secret && { secret }) });
     if (!result) return;

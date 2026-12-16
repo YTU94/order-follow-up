@@ -1,0 +1,112 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
+import { profiles, channels } from "../lib/catalog";
+import { defaultProfile } from "../lib/site";
+import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
+import { useLanguage } from "./language";
+
+function Visits() {
+  const path=usePathname(), query=useSearchParams();
+  const account = profiles.find(p=>p.key===query.get("account"))?.key ?? defaultProfile.key;
+  const last = useRef("");
+  const defaultLanding=path==="/" && !query.has("account") && !query.has("symbol");
+  useEffect(()=>{
+    const [,part,slug]=path.split("/");
+    const page = !part ? "overview" : part==="my-follows" ? "follows" : part==="request-trader" ? "request" : part;
+    const positions=page==="overview" || page==="history";
+    const channel=page==="activity" ? channels.find(c=>c.key===(slug||"x"))?.key : undefined;
+    if(!["overview","activity","history","sources","follows","notifications","request","trader","watch","strategy"].includes(page)) return;
+    const route = path+(positions?account:"");
+    function view() {
+      if(document.hidden || last.current===route) return;
+      last.current=route;
+      const manual=positions && consumeSwitch(account);
+      const fields={account:positions?account:undefined,channel,target:page==="trader"?slug:undefined};
+      record("view",page,{...fields,entry:manual?"manual":defaultLanding?"default":document.referrer?"link":"direct"});
+      if(manual) record("trader_switch",page,{account,entry:"manual"});
+      if(channel) record("activity",page,{channel});
+      if(page==="history") record("history",page,{account,entry:document.querySelector("table tbody tr")?"available":
+        document.querySelector(".empty a")?"unsupported":"empty"});
+    }
+    view();
+    document.addEventListener("visibilitychange",view);
+    const row=document.querySelector(".follow-trigger");
+    const observer=row && positions && new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting) && !document.hidden) {
+        record("follow_visible",page,{account});
+        observer && observer.disconnect();
+      }
+    });
+    if(observer) document.querySelectorAll(".follow-trigger").forEach(a=>observer.observe(a));
+    return ()=>{ document.removeEventListener("visibilitychange",view);if(observer)observer.disconnect(); };
+  },[path,account,defaultLanding]);
+  return null;
+}
+
+export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
+  const {language}=useLanguage();
+  const en=language==="en";
+  const [mode,setMode]=useState("loading"), [open,setOpen]=useState(false), [error,setError]=useState(false);
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{
+    if (!enabled || navigator.webdriver) return;
+    function restore() {
+      const value=choice();
+      setActive(value==="accept");
+      setMode(value);
+    }
+    function expire() {
+      setActive(false);
+      try{localStorage.removeItem(choiceKey);}catch{}
+      setMode("");
+    }
+    function hide() {if(document.hidden)flush();}
+    restore();
+    window.addEventListener("storage",restore);
+    window.addEventListener("usage-expired",expire);
+    window.addEventListener("pagehide",flush);
+    document.addEventListener("visibilitychange",hide);
+    return ()=>{
+      window.removeEventListener("storage",restore);
+      window.removeEventListener("usage-expired",expire);
+      window.removeEventListener("pagehide",flush);
+      document.removeEventListener("visibilitychange",hide);
+    };
+  },[enabled]);
+  async function choose(action:string) {
+    setBusy(true);setError(false);
+    if(action!=="accept") {
+      setActive(false);
+      setMode("reject");
+      try { localStorage.setItem(choiceKey,action); } catch {}
+    }
+    try {
+      const r=await fetch("/api/analytics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
+      if(!r.ok)throw Error();
+      localStorage.setItem(choiceKey,action);
+      if(mode==="accept" && action!=="accept"){ location.reload();return; }
+      setActive(action==="accept");setMode(action);setOpen(false);
+    } catch {setError(true);setOpen(true);} finally {setBusy(false);}
+  }
+  if(mode==="loading")return null;
+  return <>
+    {mode==="accept" && <><Visits/><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}
+    <aside className="usage-panel">
+      {!mode || open ? <>
+        <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
+        <p>{en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
+        {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
+        <div>
+          {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}
+          <button disabled={busy} onClick={()=>choose("reject")}>{mode==="accept"?(en?"Withdraw and erase":"撤回并删除"):(en?"Decline":"拒绝")}</button>
+          <button disabled={busy} onClick={()=>choose("exclude")}>{en?"Exclude test device":"排除此管理或测试设备"}</button>
+          {mode && <button onClick={()=>setOpen(false)}>{en?"Close":"关闭"}</button>}
+        </div>
+        {error && <p role="alert">{en?"Could not save or erase. Retry.":"操作未完成，请重试。"}</p>}
+      </> : <button onClick={()=>setOpen(true)}>{en?"Privacy settings":"隐私与统计设置"}</button>}
+    </aside>
+  </>;
+}

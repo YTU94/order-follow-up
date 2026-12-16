@@ -1,5 +1,6 @@
 "use client";
 
+import { switchTrader } from "../lib/analytics/client";
 import Link from "next/link";
 import { PositionsTable } from "./positions-table";
 import { traderSlug } from "../lib/topics";
@@ -197,7 +198,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               </Link>
             </div>
             <div className="profiles" role="group" aria-label={t("关注账户")}>
-              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
+              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
                 <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
                 {profile.key === selected.key && <Check size={15} className="profile-check" />}

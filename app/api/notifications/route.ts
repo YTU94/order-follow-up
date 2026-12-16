@@ -1,3 +1,4 @@
+import { conversion } from "../../../lib/analytics/server.ts";
 import { db } from "../../../lib/db.ts";
 import { notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials } from "../../../lib/notifications/credentials.ts";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
   }
 }
 
-async function saveChannel(chatId: string, input: Record<string, unknown>) {
+async function saveChannel(request: Request, chatId: string, input: Record<string, unknown>) {
   const { targetId, minChangePct = 5 } = input;
   if (typeof targetId !== "string" || !targetById(targetId) || typeof minChangePct !== "number" ||
       !Number.isInteger(minChangePct) || minChangePct < 1 || minChangePct > 100) return json({ error: "invalid_input" }, 400);
@@ -35,13 +36,15 @@ async function saveChannel(chatId: string, input: Record<string, unknown>) {
   const provider = input.provider as NotificationProvider;
   const credentials = encryptCredentials(settings, chatId, provider);
   const credentialHash = hashCredentials(settings, chatId, provider);
-  await db()`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct)
+  const [saved] = await db()`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct)
     VALUES(${chatId}::bigint,${provider},${credentials},${credentialHash},${targetId},${minChangePct})
     ON CONFLICT(chat_id,provider) DO UPDATE SET credentials=EXCLUDED.credentials,credential_hash=EXCLUDED.credential_hash,
       target_id=EXCLUDED.target_id,min_change_pct=EXCLUDED.min_change_pct,created_at=now(),revision=gen_random_uuid(),
       last_notified_at=NULL,last_status=NULL,last_status_at=NULL,lease=NULL,lease_until=NULL
     WHERE (notification_channels.credential_hash,notification_channels.target_id,notification_channels.min_change_pct)
-      IS DISTINCT FROM (EXCLUDED.credential_hash,EXCLUDED.target_id,EXCLUDED.min_change_pct)`;
+      IS DISTINCT FROM (EXCLUDED.credential_hash,EXCLUDED.target_id,EXCLUDED.min_change_pct)
+    RETURNING id,(xmax=0) AS inserted`;
+  if (saved?.inserted) conversion(request,"subscribe_success",String(saved.id),undefined,targetId);
   try {
     await wakePoll();
   } catch {
@@ -73,7 +76,7 @@ export async function POST(request: Request) {
   const chatId = notificationSessionAccount(readNotificationCookie(request, "session"));
   if (!chatId) return json({ error: "login_required" }, 401);
   try {
-    if (input?.action === "save") return await saveChannel(chatId, input);
+    if (input?.action === "save") return await saveChannel(request, chatId, input);
     if (!input || !["test", "remove"].includes(String(input.action)) || typeof input.id !== "string" ||
         !/^[1-9]\d{0,18}$/.test(input.id) || BigInt(input.id) > 9223372036854775807n) return json({ error: "invalid_input" }, 400);
     if (input.action === "test") return await testChannel(chatId, input.id);

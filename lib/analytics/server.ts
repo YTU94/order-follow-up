@@ -1,0 +1,115 @@
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { waitUntil } from "@vercel/functions";
+import { db } from "../db.ts";
+import { channels, profiles } from "../catalog.ts";
+import { traderSlug } from "../topics.ts";
+import { targetById } from "../telegram/targets.ts";
+import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
+
+const cookie = "pw_usage";
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const days90 = 90 * 86400;
+export const enabled = () => process.env.VERCEL_ENV === "production" && process.env.PRODUCT_ANALYTICS !== "off" &&
+  !!process.env.DATABASE_URL && !!process.env.CRON_SECRET;
+
+function hash(value: string) {
+  return createHmac("sha256", process.env.PRODUCT_ANALYTICS_SECRET || process.env.CRON_SECRET!).update("product/v1/" + value).digest("base64url");
+}
+
+export function identify(request: Request) {
+  if (!enabled()) return;
+  const [id, expires, mac] = readPrivateCookie(request, cookie)?.split(".") ?? [];
+  if (!id || !uuid.test(id) || !(Number(expires) > Date.now()) || !mac || !/^[\w-]{43}$/.test(mac)) return;
+  if (!timingSafeEqual(Buffer.from(hash(id + "." + expires)), Buffer.from(mac))) return;
+  return hash("visitor/" + id);
+}
+
+export function device(request: Request) {
+  const ua = request.headers.get("user-agent") || "";
+  if (/bot|spider|crawl|headless|preview|lighthouse|playwright/i.test(ua) || /prefetch/.test(request.headers.get("sec-purpose") ?? "")) return null;
+  return !ua ? "unknown" : /mobile|iphone|ipad|android/i.test(ua) ? "mobile" : "desktop";
+}
+
+export async function preference(request: Request, action: "accept" | "reject" | "exclude") {
+  const current = identify(request);
+  if (action !== "accept") {
+    if (current) await db()`DELETE FROM product_visitors WHERE visitor_key=${current}`;
+    return privateCookie(request, cookie, action === "exclude" ? "excluded."+hash("excluded") : "", action === "exclude" ? days90 : 0);
+  }
+  if (current) return;
+  const id = randomUUID(), value = id + "." + (Date.now() + days90 * 1000);
+  const today = new Date(Date.now() + 28800000).toISOString().slice(0,10);
+  await db()`INSERT INTO product_visitors VALUES (${hash("visitor/" + id)},${today},${today},${device(request)})`;
+  return privateCookie(request, cookie, value + "." + hash(value), days90);
+}
+
+const pages = ["overview","history","activity","sources","follows","notifications","request","trader","watch","strategy","timeline"];
+const allowed = ["view","trader_switch","lifecycle","history","activity","follow_visible","follow_start","subscribe_start","request_start","related_position"];
+const entries = ["default","direct","link","manual","empty","available","unsupported","telegram","channel","current","history","resume","timeline"];
+export function parseEvents(body: Record<string, unknown>) {
+  const { events, session } = body;
+  if (typeof session !== "string" || !uuid.test(session) || !Array.isArray(events) || !events.length || events.length > 8) return;
+  const rows = [];
+  for (const event of events) {
+    if (!event || typeof event !== "object") return;
+    const { id,name,page,at,account,channel,target,entry } = event;
+    const profile = profiles.find(p => p.key === account);
+    const feed = channels.find(c => c.key === channel);
+    if (typeof id !== "string" || !uuid.test(id) || !allowed.includes(name) || !pages.includes(page) ||
+        !Number.isSafeInteger(at) || at < Date.now()-1800000 || at > Date.now()+30000 ||
+        (account !== undefined && !profile) || (channel !== undefined && !feed) ||
+        (target !== undefined && !targetById(target)) || (entry !== undefined && !entries.includes(entry))) return;
+    const owner = channel === "btc7875" ? "btc_xingchen" : channel === "x" || channel === "statements" ? "aoying" : null;
+    const trader = channel ? owner : profile ? traderSlug(profile) : targetById(target)?.kind === "trader" ? target : null;
+    rows.push({ id,name,page,account:channel ? null : account,trader,channel,target,entry,at:new Date(at).toISOString() });
+  }
+  return { session, rows };
+}
+
+export async function saveBatch(key: string, type: string, batch: NonNullable<ReturnType<typeof parseEvents>>) {
+  const [result] = await db()`WITH permitted AS (
+    SELECT visitor_key FROM product_visitors WHERE visitor_key=${key} AND
+      (SELECT count(*) FROM product_events WHERE visitor_key=${key} AND received_at>now()-interval '1 minute') < 120
+  ), saved AS (
+    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,occurred_at)
+    SELECT id,visitor_key,${batch.session}::uuid,${type},name,page,account,trader,channel,target,entry,at
+    FROM permitted CROSS JOIN jsonb_to_recordset(${JSON.stringify(batch.rows)}::jsonb)
+    AS x(id uuid,name text,page text,account text,trader text,channel text,target text,entry text,at timestamptz)
+    ON CONFLICT DO NOTHING RETURNING visitor_key
+  ), touch AS (
+    UPDATE product_visitors SET last_day=(now() AT TIME ZONE 'Asia/Shanghai')::date
+    WHERE visitor_key IN (SELECT visitor_key FROM saved) AND last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date
+  ) SELECT EXISTS(SELECT 1 FROM permitted) AS accepted`;
+  return result.accepted;
+}
+
+// Analytics must never affect business transactions, webhook acknowledgments or delivery retries.
+function background(write: () => Promise<unknown>) {
+  const pending = Promise.resolve().then(write).catch(() => console.warn("Product conversion unavailable"));
+  try { waitUntil(pending); } catch { /* Standalone Node has no request context. */ }
+}
+
+export function conversion(request: Request, name: "follow_success" | "subscribe_success" | "request_success",
+  unique: string, account?: string, target?: string) {
+  const key = identify(request), session = request.headers.get("x-usage-session"), type = device(request);
+  if (!key || !type || !session || !uuid.test(session)) return;
+  const profile = profiles.find(p => p.key === account);
+  const trader = profile ? traderSlug(profile) : target && targetById(target)?.kind === "trader" ? target : null;
+  const page = name === "follow_success" ? "follows" : name === "subscribe_success" ? "notifications" : "request";
+  background(() => db()`WITH saved AS (
+    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,target,entry,occurred_at,conversion_key)
+    SELECT gen_random_uuid(),visitor_key,${session},${type},${name},${page},${account ?? null},${trader},${target ?? null},
+      ${target ? "channel" : null}, now(),${hash(name + "/" + unique)} FROM product_visitors WHERE visitor_key=${key}
+    ON CONFLICT DO NOTHING RETURNING visitor_key
+  ) UPDATE product_visitors SET last_day=(now() AT TIME ZONE 'Asia/Shanghai')::date
+    WHERE visitor_key IN (SELECT visitor_key FROM saved) AND last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date`);
+}
+
+export function telegramConversion(token: string, target: string) {
+  if (!enabled() || !uuid.test(token)) return;
+  background(() => db()`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,trader,target,entry,occurred_at,conversion_key)
+    SELECT gen_random_uuid(),visitor_key,session_id,device,'subscribe_success',page,trader,target,'telegram',now(),${hash("tg/"+token)}
+    FROM product_events WHERE event_id=${token} AND name='subscribe_start' AND entry='telegram'
+      AND target=${target} AND received_at > now()-interval '10 minutes'
+    ON CONFLICT DO NOTHING`);
+}

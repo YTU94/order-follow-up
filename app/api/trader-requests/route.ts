@@ -1,3 +1,4 @@
+import { conversion } from "../../../lib/analytics/server.ts";
 import { profiles } from "../../../lib/catalog.ts";
 import { checkSubmissionProof, readSubmission, sameSubmissionOrigin, submissionChallenge, submissionKeys } from "../../../lib/submission.ts";
 import { consumeTraderChallenge, saveTraderRequest } from "../../../lib/trader-request-store.ts";
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
       profile.platform === "币安" && profile.url.endsWith(`/lead-details/${confirmed.traderId}`));
     if (tracked) return json({ status: "already_tracked", traderName: result.name });
     const saved = await saveTraderRequest({ ...confirmed, name: result.name });
+    if (saved) conversion(request,"request_success",confirmed.platform+"/"+confirmed.traderId);
     return json({ status: saved ? "submitted" : "duplicate", traderName: result.name }, saved ? 201 : 200);
   } catch (error) {
     console.warn("Trader tracking request failed", error instanceof Error ? error.name : "UnknownError");

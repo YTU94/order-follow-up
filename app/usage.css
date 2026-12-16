@@ -1,0 +1,5 @@
+.usage-panel{margin:10px auto 0;max-width:760px;padding:10px 18px calc(16px + env(safe-area-inset-bottom));color:var(--muted);font-size:13px;line-height:1.6;text-align:center}
+.usage-panel p{margin:6px 0}.usage-panel div{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.usage-panel button{background:transparent;border:0;color:var(--blue);min-height:44px;padding:6px 10px}
+.usage-panel div button{background:white;border:1px solid var(--line);border-radius:12px}
+@media(max-width:635px){.usage-panel{padding-bottom:calc(78px + env(safe-area-inset-bottom))}}

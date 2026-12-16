@@ -1,4 +1,5 @@
 "use client";
+import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { ArrowLeft, CircleCheck } from "lucide-react";
 import Link from "next/link";
@@ -65,9 +66,10 @@ export default function TraderRequestForm() {
     setFeedback(undefined);
     setPending(true);
     try {
+      record("request_start","request");
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...usageHeaders(), "Content-Type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({ platform, [field.name]: String(values.get(field.name) ?? "").trim(), captcha }),
       });

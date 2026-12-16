@@ -1,3 +1,4 @@
+import { telegramConversion } from "../analytics/server.ts";
 import { db } from "../db.ts";
 import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
 import { authorizeNotificationLogin } from "../notifications/auth.ts";
@@ -50,7 +51,8 @@ export async function processUpdate(update: Update) {
     return { reply: { method: "sendMessage", chat_id: id, text: authorized ?
       "已授权。请回到原来的网页，点击「完成授权，继续」。" : "这次授权已失效。请在网站重新生成登录链接。" } };
   }
-  const { cmd, target, threshold } = parseAction(textInput, Boolean(cb));
+  const tagged = !cb && /^\/start\s+sub_([a-z0-9_]+)-([0-9a-f-]{36})$/.exec(textInput);
+  const { cmd, target, threshold } = parseAction(tagged ? "/start sub_"+tagged[1] : textInput, Boolean(cb));
   const sql = db(), targetId = target?.slug ?? "";
   // Serialize actions from the same chat; Telegram can retry a previously handled update.
   const queries = [
@@ -60,7 +62,7 @@ export async function processUpdate(update: Update) {
       ON CONFLICT(chat_id) DO UPDATE SET username=EXCLUDED.username,is_active=true,updated_at=now()`,
   ];
   if (cmd === "sub") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id) SELECT ${id}::bigint,${targetId}
-    WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id}) ON CONFLICT DO NOTHING`);
+    WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id}) ON CONFLICT DO NOTHING RETURNING target_id`);
   if (cmd === "unsub") queries.push(sql`DELETE FROM trader_subscriptions WHERE chat_id=${id} AND target_id=${targetId}
     AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
   if (cmd === "threshold") queries.push(sql`UPDATE trader_subscriptions SET min_change_pct=${threshold} WHERE chat_id=${id} AND target_id=${targetId}
@@ -69,6 +71,7 @@ export async function processUpdate(update: Update) {
     sql`SELECT target_id,min_change_pct,cooldown_minutes FROM trader_subscriptions
       WHERE chat_id=${id} AND target_id=ANY(${subscriptionTargetIds}::text[]) ORDER BY created_at`);
   const results = await sql.transaction(queries);
+  if (cmd === "sub" && tagged && results[2]?.length) telegramConversion(tagged[2], targetId);
   const rows = results.at(-1)!;
   const wake = cmd === "sub" ? rows.some(row => row.target_id === targetId) : (cmd === "start" || cmd === "list") && rows.length > 0;
   if (!results.at(-2)!.length && !wake) return {};
