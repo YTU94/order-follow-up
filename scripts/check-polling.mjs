@@ -141,6 +141,10 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   let followExitEvents = [];
   neonConfig.fetchFunction = async (_url, { body }) => {
     const { query, params } = JSON.parse(body);
+    if (query.includes("attname='notification_mode'")) {
+      if (!databaseAvailable) throw new Error("fixture database outage");
+      return Response.json({ fields: [{ name: "ready", dataTypeID: 16 }], rows: [["t"]] });
+    }
     if (query.startsWith("SELECT DISTINCT s.target_id")) {
       assert.match(query, /SELECT DISTINCT f\.trader_id, NULL::boolean, true, EXISTS/);
       if (!databaseAvailable) throw new Error("fixture database outage");

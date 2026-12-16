@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
-import { TelegramInlineSetupError, configureTelegramInline, inlinePlaceholder } from "../lib/telegram/configure-inline.ts";
+import { TelegramInlineSetupError, configureTelegramBot, inlinePlaceholder } from "../lib/telegram/configure-inline.ts";
 
 const app = "https://app.example.test";
 const url = app + "/api/telegram/webhook";
-const jobKey = "job/telegram-inline-v1";
+const jobKey = "job/telegram-bot-v2";
+const menuCalls = ["getMyCommands", "getMyCommands", "setMyCommands", "getMyCommands"];
 const env = {
   VERCEL_ENV: "production", DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture",
   TELEGRAM_BOT_TOKEN: "fixture-token", TELEGRAM_WEBHOOK_SECRET: "fixture_secret",
@@ -28,6 +29,8 @@ function fixture(t, settings = {}) {
   const webhook = { url, has_custom_certificate: false, max_connections: 3,
     allowed_updates: ["message", "callback_query", "chat_member"], ...settings.webhook };
   const bot = { username: env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME, supports_inline_queries: false, ...settings.bot };
+  const defaultCommands = [{ command: "start", description: "原有说明" }];
+  let privateCommands = [];
   let lease, configured = false, databaseCalls = 0;
   let enableFailure = settings.enableFailure;
   const rows = values => Response.json({ fields: [{ name: "feed_key", dataTypeID: 25 }], rows: values });
@@ -40,6 +43,9 @@ function fixture(t, settings = {}) {
       if (configured || lease) return rows([]);
       lease = claim;
       return rows([[key]]);
+    }
+    if (query.startsWith("SELECT packet")) {
+      return Response.json({ fields: [{ name: "configured", dataTypeID: 16 }], rows: [[configured ? "t" : "f"]] });
     }
     assert.equal(lease, claim);
     lease = undefined;
@@ -60,6 +66,12 @@ function fixture(t, settings = {}) {
     else if (method === "setWebhook") {
       webhook.allowed_updates = body.allowed_updates;
       result = true;
+    } else if (method === "getMyCommands") {
+      result = body.scope ? privateCommands : defaultCommands;
+    } else if (method === "setMyCommands") {
+      assert.deepEqual(body.scope, { type: "all_private_chats" });
+      privateCommands = body.commands;
+      result = true;
     } else {
       assert.equal(method, "setMySettings");
       if (enableFailure) {
@@ -74,57 +86,67 @@ function fixture(t, settings = {}) {
   return { calls, configured: () => configured, databaseCalls: () => databaseCalls };
 }
 
-test("the live bot registers inline updates once without losing other updates or pending messages", async t => {
+test("the bot configures inline updates and commands once, preserving the existing menu and webhook settings", async t => {
   const state = fixture(t);
-  await Promise.all([configureTelegramInline(), configureTelegramInline()]);
+  await Promise.all([configureTelegramBot(), configureTelegramBot()]);
   assert.deepEqual(state.calls.map(call => call.method), [
-    "getMe", "getWebhookInfo", "setWebhook", "setMySettings", "getMe", "getWebhookInfo",
+    "getMe", "getWebhookInfo", "setWebhook", "setMySettings", "getMe", "getWebhookInfo", ...menuCalls,
   ]);
   assert.deepEqual(state.calls[2].body, {
     url, secret_token: env.TELEGRAM_WEBHOOK_SECRET, max_connections: 3, drop_pending_updates: false,
     allowed_updates: ["message", "callback_query", "chat_member", "inline_query"],
   });
   assert.deepEqual(state.calls[3].body, { supports_inline_queries: true, inline_query_placeholder: inlinePlaceholder });
+  const registered = state.calls.find(call => call.method === "setMyCommands").body.commands;
+  assert.deepEqual(registered.map(command => command.command), ["start", "list", "open_notif", "close_notif"]);
+  assert.equal(registered[0].description, "原有说明");
   assert.equal(state.configured(), true);
-  await configureTelegramInline();
-  assert.equal(state.calls.length, 6);
+  assert.equal(await configureTelegramBot(), true);
+  assert.equal(state.calls.length, 6 + menuCalls.length);
 });
 
 for (const allowed_updates of [undefined, []]) {
   test("the Telegram default update set does not need webhook re-registration (" +
     (allowed_updates ? "empty" : "absent") + ")", async t => {
     const state = fixture(t, { webhook: { allowed_updates, has_custom_certificate: true } });
-    await configureTelegramInline();
-    assert.deepEqual(state.calls.map(call => call.method), ["getMe", "getWebhookInfo", "setMySettings", "getMe", "getWebhookInfo"]);
+    await configureTelegramBot();
+    assert.deepEqual(state.calls.map(call => call.method), ["getMe", "getWebhookInfo", "setMySettings", "getMe", "getWebhookInfo", ...menuCalls]);
     assert.equal(state.configured(), true);
   });
 }
 
+test("the menu receives private commands even if the webhook previously accepted only inline queries", async t => {
+  const state = fixture(t, { bot: { supports_inline_queries: true }, webhook: { allowed_updates: ["inline_query", "chat_member"] } });
+  await configureTelegramBot();
+  const update = state.calls.find(call => call.method === "setWebhook");
+  assert.deepEqual(update.body.allowed_updates, ["inline_query", "chat_member", "message", "callback_query"]);
+});
+
 test("preview and unexpected bot identity or webhook settings do not mutate Telegram", async t => {
   const state = fixture(t, { webhook: { url: "https://different.example.test" } });
   process.env.VERCEL_ENV = "preview";
-  await configureTelegramInline();
+  await configureTelegramBot();
   assert.equal(state.databaseCalls(), 0);
   assert.deepEqual(state.calls, []);
   process.env.VERCEL_ENV = "production";
-  await assert.rejects(configureTelegramInline(), { message: "Telegram webhook URL mismatch" });
+  await assert.rejects(configureTelegramBot(), { message: "Telegram webhook URL mismatch" });
   assert.deepEqual(state.calls.map(call => call.method), ["getMe", "getWebhookInfo"]);
   assert.equal(state.configured(), false);
 });
 
 test("a certificate that cannot be preserved prevents re-registration", async t => {
   const state = fixture(t, { webhook: { has_custom_certificate: true } });
-  await assert.rejects(configureTelegramInline(), /certificate or connection limit/);
+  await assert.rejects(configureTelegramBot(), /certificate or connection limit/);
   assert.deepEqual(state.calls.map(call => call.method), ["getMe", "getWebhookInfo"]);
   assert.equal(state.configured(), false);
 });
 
 test("a Telegram error releases the setup for retry and does not leak its response", async t => {
   const state = fixture(t, { enableFailure: true });
-  await assert.rejects(configureTelegramInline(), error => error instanceof TelegramInlineSetupError &&
+  await assert.rejects(configureTelegramBot(), error => error instanceof TelegramInlineSetupError &&
     error.message === "Telegram setMySettings failed (HTTP 503)");
   assert.equal(state.configured(), false);
-  await configureTelegramInline();
+  await configureTelegramBot();
   assert.equal(state.configured(), true);
   assert.equal(state.calls.filter(call => call.method === "setWebhook").length, 1);
 });

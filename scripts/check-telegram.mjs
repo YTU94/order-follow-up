@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
-import { deepLink, targetById, appLink } from "../lib/telegram/targets.ts";
+import { allTradersTarget, deepLink, targetById, appLink } from "../lib/telegram/targets.ts";
 import { parseAction, processUpdate } from "../lib/telegram/webhook.ts";
-import { followExitEvents, messageFor, observationEvents, prepareEvent, quantities } from "../lib/telegram/events.ts";
+import { followExitEvents, messageFor, observationEvents, prepareEvent, quantities, telegramEvents } from "../lib/telegram/events.ts";
 import { profiles } from "../lib/catalog.ts";
 import { db } from "../lib/db.ts";
 import { marketJson, parseMarketJson } from "../lib/market-storage.ts";
-import { deliverAlerts } from "../lib/telegram/notifier.ts";
+import { deliverAlerts, deliverFollowExits } from "../lib/telegram/notifier.ts";
 
 process.env.NEXT_PUBLIC_APP_URL ||= "https://example.com";
 const target = targetById("aoying");
 assert.equal(deepLink(target.slug, "positionWatchUp_bot"), "https://t.me/positionWatchUp_bot?start=sub_aoying");
 assert.equal(parseAction("threshold_btc_xingchen_20",true).threshold,20);
 assert.equal(parseAction("threshold_btc_99",true).cmd,"help");
+assert.equal(parseAction("/open_notif", false).cmd, "open_notif");
+assert.equal(parseAction("/close_notif", false).cmd, "close_notif");
+assert.equal(parseAction("/close_notif", true).cmd, "help");
 assert.equal(targetById("long"),undefined);
 assert.throws(()=>appLink("//example.org/other"));
 const profile=profiles.find(p=>p.key==="aoying-binance"), stamp = Date.now();
@@ -21,6 +24,10 @@ const prev=obs(100,stamp-120000), next=obs(80,stamp);
 assert.deepEqual(observationEvents(profile,undefined,next),[]);
 assert.deepEqual(observationEvents(profile,{...prev,source:"other"},next),[]);
 const changes=observationEvents(profile,prev,next); assert.deepEqual(changes.map(e=>e.targetId),["aoying","btc"]);
+const allEvents = telegramEvents(changes);
+assert.deepEqual(allEvents.map(e => e.targetId), ["aoying", "btc", allTradersTarget]);
+assert.equal(allEvents.at(-1).eventKey, changes[0].eventKey);
+assert.equal(allEvents.at(-1).detailUrl, "/trader/aoying");
 assert.equal(changes[0].changePct,-20);
 assert.equal(observationEvents(profile,obs(0,stamp-3000),next)[0].changePct,100);
 assert.equal(observationEvents(profile,prev,obs(0,stamp))[0].changePct,-100);
@@ -83,6 +90,7 @@ if (process.argv.includes("--db")) {
   assert.equal(n,0,"Use an empty test database, never a live subscriber database");
   const chat=7000021, from={id:chat,username:"test"}, privateChat={id:chat,type:"private"};
   let updateId=100;
+  let followUserId;
   const command=text=>processUpdate({update_id:++updateId,message:{chat:privateChat,from,text}});
   const callback=data=>processUpdate({update_id:++updateId,callback_query:{id:"fixture",from,data,message:{chat:privateChat}}});
   try {
@@ -123,7 +131,7 @@ if (process.argv.includes("--db")) {
       neonConfig.fetchFunction = originalFetch;
     }
     await sql`UPDATE trader_subscriptions SET lease_until=now()-interval '1 second' WHERE chat_id=${chat}`;
-    assert.deepEqual(await deliverAlerts(sender), { claimed: 0, sent: 0 });
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 0, sent: 0, drain: false });
     assert.equal(accepted.filter(event => event === "lost-result").length, 1);
 
     await enqueue(40, "lost-response");
@@ -138,13 +146,70 @@ if (process.argv.includes("--db")) {
       FROM telegram_deliveries WHERE event_key='rate-limited'`;
     assert.equal(retry.scheduled, true);
     await sql`UPDATE telegram_deliveries SET due_at=now() WHERE event_key='rate-limited'`;
-    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1 });
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1, drain: false });
     assert.equal(accepted.at(-1), "rate-limited");
 
     assert.match((await callback("unsub_aoying")).reply.text,/取消/);
     assert.match((await command("/list")).reply.text,/没有/);
-    console.log("Database verified subscriptions, concurrent sends, cooldown, 403, ambiguous outcomes and rate-limit retries.");
+
+    await command("/start sub_aoying");
+    await command("/start sub_btc");
+    const open = await command("/open_notif");
+    const openUpdateId = updateId;
+    assert.equal(open.wake, true);
+    assert.match(open.reply.text, /全量通知/);
+    const [firstMode] = await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`;
+    await command("/open_notif");
+    assert.deepEqual((await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`)[0], firstMode);
+    assert.equal(firstMode.notification_mode, "all");
+
+    const enqueueAll = (id, pct = 1) => {
+      const events = changes.map(e => prepareEvent({ ...e, changePct: pct, eventId: id, at: new Date().toISOString() }));
+      return sql`SELECT telegram_enqueue(${JSON.stringify(telegramEvents(events))}::jsonb) AS queued`;
+    };
+    // Postgres stores microseconds; keep the fixture's event time after the mode switch.
+    await sql`SELECT pg_sleep(0.01)`;
+    assert.equal(Number((await enqueueAll("all-small"))[0].queued), 1);
+    assert.equal(Number((await enqueueAll("all-small"))[0].queued), 0);
+    assert.equal(Number((await enqueueAll("all-large", 25))[0].queued), 1);
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1, drain: true });
+    assert.equal(accepted.at(-1), "all-small");
+    await sql`UPDATE trader_subscriptions SET last_notified_at=now()-interval '2 seconds' WHERE target_id=${allTradersTarget}`;
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1, drain: true });
+    assert.equal(accepted.at(-1), "all-large");
+    assert.equal(Number((await enqueueAll("before-mute"))[0].queued), 1);
+
+    const [followUser] = await sql`INSERT INTO users(tg_chat_id,recovery_digest) VALUES(${chat},repeat('a',64)) RETURNING id`;
+    followUserId = followUser.id;
+    await sql`INSERT INTO user_follows(user_id,trader_id,position_ref,symbol,side,entry_price,virtual_margin,created_at)
+      VALUES(${followUser.id},'aoying-binance','fixture','BTCUSDT','long',30000,1000,now()-interval '1 minute')`;
+    const enqueueExit = id => {
+      const event = prepareEvent({ ...exits[0], eventId: id, at: new Date().toISOString() });
+      return sql`SELECT follow_exit_enqueue(${JSON.stringify([event])}::jsonb) AS queued`;
+    };
+    assert.equal(Number((await enqueueExit("follow-before-mute"))[0].queued), 1);
+    const stopped = await command("/close_notif");
+    assert.equal(stopped.wake, false);
+    assert.match(stopped.reply.text, /已关闭/);
+    assert.equal((await command("/list")).wake, false);
+    assert.deepEqual(await processUpdate({ update_id: openUpdateId, message: { chat: privateChat, from, text: "/open_notif" } }), {});
+    assert.equal(Number((await enqueueAll("while-muted"))[0].queued), 0);
+    assert.equal(Number((await enqueueExit("follow-while-muted"))[0].queued), 0);
+    assert.equal((await deliverAlerts(sender)).claimed, 0);
+    assert.equal((await deliverFollowExits(sender)).claimed, 0);
+    await command("/open_notif");
+    assert.equal((await deliverAlerts(sender)).claimed, 0);
+    assert.equal((await deliverFollowExits(sender)).claimed, 0);
+    await command("/close_notif");
+    assert.match((await command("/start sub_aoying")).reply.text, /已订阅/);
+    assert.match((await command("/list")).reply.text, /专题订阅/);
+    console.log("Database verified subscriptions, delivery retries, all-trader deduplication, mute and resume.");
   } finally {
+    if (followUserId) {
+      await sql`DELETE FROM follow_exit_deliveries WHERE follow_id IN (SELECT id FROM user_follows WHERE user_id=${followUserId})`;
+      await sql`DELETE FROM user_follows WHERE user_id=${followUserId}`;
+      await sql`DELETE FROM users WHERE id=${followUserId}`;
+    }
     await db()`DELETE FROM telegram_subscribers WHERE chat_id=${chat}`;
     await db()`DELETE FROM telegram_updates WHERE update_id BETWEEN 101 AND ${updateId}`;
   }

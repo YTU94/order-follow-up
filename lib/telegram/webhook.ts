@@ -3,8 +3,10 @@ import { telegramConversion } from "../analytics/server.ts";
 import { db } from "../db.ts";
 import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
 import { authorizeNotificationLogin } from "../notifications/auth.ts";
+import { telegramCommands } from "./commands.ts";
 import { answerInlineQuery } from "./inline.ts";
-import { appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
+import { prepareTelegramNotifications } from "./notification-mode.ts";
+import { allTradersTarget, appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
 type User = { id?: number; username?: string; is_bot?: boolean };
@@ -12,15 +14,19 @@ export type Update = { update_id?: number; message?: { chat?: Chat; from?: User;
   inline_query?: Parameters<typeof answerInlineQuery>[0];
   callback_query?: { id?: string; from?: User; data?: string; message?: { chat?: Chat } } };
 type Button = { text: string; url?: string; callback_data?: string; switch_inline_query?: string };
-type Command = "start" | "sub" | "list" | "unsub" | "threshold" | "help";
+type Command = typeof telegramCommands[number]["command"] | "sub" | "unsub" | "threshold" | "help";
+
 export function parseAction(input: string, callback: boolean) {
-  const text = input.trim();
+  const text = input.trim().replace(/^(\/[a-z_]+)@([a-z0-9_]+)(?=\s|$)/i,
+    (full, command, username) => !callback && username.toLowerCase() === process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.toLowerCase() ? command : full);
   const match = callback ? /^(unsub|threshold)_([a-z0-9_]+?)(?:_(10|20))?$/.exec(text) : /^\/start\s+sub_([a-z0-9_]+)$/.exec(text);
   const target = match && targetById(match[callback ? 2 : 1]);
   if (target && (!callback || (match[1] === "threshold") === Boolean(match[3]))) {
     return { cmd: (callback ? match[1] : "sub") as Command, target, threshold: Number(match[3] ?? 5) };
   }
-  return { cmd: (text === "/list" && !callback ? "list" : text === "/start" && !callback ? "start" : "help") as Command, target: undefined, threshold: 5 };
+  const command = callback ? undefined : telegramCommands.find(({ command }) => text === "/" + command);
+  const cmd: Command = command?.command ?? "help";
+  return { cmd, target: undefined, threshold: 5 };
 }
 export async function processUpdate(update: Update) {
   if (!Number.isSafeInteger(update.update_id)) return {};
@@ -54,6 +60,7 @@ export async function processUpdate(update: Update) {
   }
   const tagged = !cb && /^\/start\s+sub_([a-z0-9_]+)-([0-9a-f-]{36})$/.exec(textInput);
   const { cmd, target, threshold } = parseAction(tagged ? "/start sub_"+tagged[1] : textInput, Boolean(cb));
+  await prepareTelegramNotifications();
   const sql = db(), targetId = target?.slug ?? "";
   // Serialize actions from the same chat; Telegram can retry a previously handled update.
   const queries = [
@@ -64,33 +71,58 @@ export async function processUpdate(update: Update) {
   ];
   if (cmd === "sub") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id) SELECT ${id}::bigint,${targetId}
     WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id}) ON CONFLICT DO NOTHING RETURNING target_id`);
+  const mode = cmd === "open_notif" ? "all" : cmd === "close_notif" ? "off" : null;
+  if (mode || cmd === "sub") {
+    const nextMode = mode ?? "selected";
+    queries.push(sql`UPDATE telegram_subscribers SET notification_mode=${nextMode}, notifications_since=now()
+      WHERE chat_id=${id} AND notification_mode<>${nextMode} AND (${mode !== null} OR notification_mode='off')
+      AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
+  }
+  if (cmd === "open_notif") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes)
+    SELECT ${id}::bigint,${allTradersTarget},0,0 WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})
+    ON CONFLICT DO NOTHING`);
   if (cmd === "unsub") queries.push(sql`DELETE FROM trader_subscriptions WHERE chat_id=${id} AND target_id=${targetId}
     AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
   if (cmd === "threshold") queries.push(sql`UPDATE trader_subscriptions SET min_change_pct=${threshold} WHERE chat_id=${id} AND target_id=${targetId}
     AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
   queries.push(sql`INSERT INTO telegram_updates(update_id) VALUES(${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`,
-    sql`SELECT target_id,min_change_pct,cooldown_minutes FROM trader_subscriptions
-      WHERE chat_id=${id} AND target_id=ANY(${subscriptionTargetIds}::text[]) ORDER BY created_at`);
+    sql`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
+      LEFT JOIN trader_subscriptions s ON s.chat_id=u.chat_id AND s.target_id=ANY(${subscriptionTargetIds}::text[])
+      WHERE u.chat_id=${id} ORDER BY s.created_at`);
   const results = await sql.transaction(queries);
   if (cmd === "sub" && tagged && results[2]?.length) telegramConversion(tagged[2], targetId);
-  const rows = results.at(-1)!;
-  const wake = cmd === "sub" ? rows.some(row => row.target_id === targetId) : (cmd === "start" || cmd === "list") && rows.length > 0;
+  const subscriptions = results.at(-1)!;
+  const rows = subscriptions.filter(row => row.target_id !== null);
+  const activeMode = subscriptions[0]?.notification_mode;
+  const checkSubscriptions = cmd === "start" || cmd === "list";
+  const wake = activeMode === "all" ? cmd === "open_notif" || checkSubscriptions :
+    activeMode !== "off" && (cmd === "sub" ? rows.some(row => row.target_id === targetId) : checkSubscriptions && rows.length > 0);
   if (!results.at(-2)!.length && !wake) return {};
   const row = rows.find(r => r.target_id === targetId);
   if (cb) return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, text: cmd === "unsub" ? "已取消订阅" :
     cmd === "threshold" ? (row ? `阈值已调整为 ${threshold}%` : "此订阅已取消") : "此按钮已失效" } };
-  let text = "欢迎使用持仓观察。可以在其他聊天中查询公开仓位，也可以在网站上选择交易员或标的订阅异动。";
+  if (mode) {
+    const text = mode === "all"
+      ? "已开启全量通知。所有受监控交易员的开仓、加仓、减仓和平仓异动都会推送。发送 /close_notif 可关闭。"
+      : "已关闭此聊天的仓位异动和模拟跟单提醒。发送 /open_notif 可重新开启全量通知。";
+    return { wake, reply: { method: "sendMessage", chat_id: id, text } };
+  }
+  let text = "欢迎使用持仓观察。发送 /open_notif 接收全部交易员异动，/close_notif 关闭通知，/list 查看状态和专题订阅。";
   let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }],
     [{ text: "配置 Webhook 通知", url: appLink("/notifications") }]];
   if (cmd === "list") {
-    text = rows.length ? "当前订阅（变动阈值 / 冷却时间）" : "你目前没有订阅。可以前往网站选择交易员或标的。";
+    const status = activeMode === "all" ? "全量仓位异动通知已开启。" : activeMode === "off" ? "此聊天的自动通知已关闭。" : "";
+    const subscriptions = rows.length ? "专题订阅（变动阈值 / 冷却时间）" : "你目前没有订阅专题。可以前往网站选择交易员或标的。";
+    text = [status, subscriptions].filter(Boolean).join("\n");
     if (rows.length) keyboard = rows.map(r => {
       const name = targetById(r.target_id)?.name ?? r.target_id;
       return [{ text: `${name} · ${number.format(Number(r.min_change_pct))}% / ${r.cooldown_minutes} 分钟`, url: targetLink(r.target_id) }, { text: "退订", callback_data: "unsub_" + r.target_id }];
     });
   }
   if (cmd === "sub" && target && row) {
-    text = `已订阅「${target.name}」。仓位数量变动 ≥ ${number.format(Number(row.min_change_pct))}% 时通知，同一订阅冷却 ${row.cooldown_minutes} 分钟。发送 /list 可管理订阅。`;
+    text = activeMode === "all"
+      ? `已保存「${target.name}」订阅。当前正在接收全量异动。发送 /list 可管理订阅。`
+      : `已订阅「${target.name}」。仓位数量变动 ≥ ${number.format(Number(row.min_change_pct))}% 时通知，同一订阅冷却 ${row.cooldown_minutes} 分钟。发送 /list 可管理订阅。`;
     keyboard = [[{ text: "查看持仓详情页", url: targetLink(targetId) }],
       [10,20].map(n => ({ text: `调整阈值至 ${n}%`, callback_data: `threshold_${targetId}_${n}` })),
       [{ text: "取消订阅", callback_data: "unsub_" + targetId }]];

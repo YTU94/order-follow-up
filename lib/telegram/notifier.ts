@@ -1,8 +1,9 @@
 import { wakeDeliveries } from "./schedule.ts";
 import { db } from "../db.ts";
 import { deliverWebhooks, webhookBatchSize } from "../notifications/delivery.ts";
-import { followExitEvents, messageFor, prepareEvent, type Alert, type PositionEvent } from "./events.ts";
-import { subscriptionTargetIds } from "./targets.ts";
+import { followExitEvents, messageFor, prepareEvent, telegramEvents, type Alert, type PositionEvent } from "./events.ts";
+import { prepareTelegramNotifications } from "./notification-mode.ts";
+import { allTradersTarget, telegramTargetIds } from "./targets.ts";
 
 type Result = { ok: boolean; error_code?: number; parameters?: { retry_after?: number } };
 type Sender = (chat: string, event: Alert) => Promise<Result>;
@@ -16,8 +17,10 @@ async function sendMessage(chat: string, event: Alert, followExit: boolean): Pro
 }
 const sendAlert: Sender = (chat, event) => sendMessage(chat, event, false);
 const sendFollowExit: Sender = (chat, event) => sendMessage(chat, event, true);
+const alertBatchSize = 12;
 
 export async function deliverAlerts(send: Sender = sendAlert) {
+  await prepareTelegramNotifications();
   const lease = crypto.randomUUID();
   const claimed = await db()`
     WITH candidates AS (
@@ -26,14 +29,18 @@ export async function deliverAlerts(send: Sender = sendAlert) {
       CROSS JOIN LATERAL (
         SELECT d.id FROM telegram_deliveries d WHERE d.subscription_id=s.id AND NOT d.finished
           AND d.due_at<=now() AND d.occurred_at >= now()-interval '30 minutes'
+          AND d.occurred_at>=u.notifications_since
           AND abs((d.event->>'changePct')::numeric)>=s.min_change_pct
-          AND (s.last_notified_at IS NULL OR d.occurred_at>=s.last_notified_at+make_interval(mins=>s.cooldown_minutes))
-        ORDER BY d.occurred_at DESC,d.id LIMIT 1
-      ) d WHERE s.target_id=ANY(${subscriptionTargetIds}::text[]) AND (s.lease_until IS NULL OR s.lease_until<now())
-      ORDER BY d.id LIMIT 12 FOR UPDATE OF s SKIP LOCKED
+          AND (s.cooldown_minutes=0 OR s.last_notified_at IS NULL OR
+            d.occurred_at>=s.last_notified_at+make_interval(mins=>s.cooldown_minutes))
+        ORDER BY CASE WHEN s.target_id=${allTradersTarget} THEN d.occurred_at END,d.occurred_at DESC,d.id LIMIT 1
+      ) d WHERE s.target_id=ANY(${telegramTargetIds}::text[]) AND (s.lease_until IS NULL OR s.lease_until<now())
+        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
+        AND (s.target_id<>${allTradersTarget} OR s.last_notified_at IS NULL OR s.last_notified_at<=now()-interval '1 second')
+      ORDER BY d.id LIMIT ${alertBatchSize} FOR UPDATE OF s SKIP LOCKED
     ), reserved AS (
       UPDATE trader_subscriptions s SET lease=${lease},lease_until=now()+interval '90 seconds'
-      FROM candidates c WHERE s.id=c.id RETURNING s.id,s.chat_id,c.delivery
+      FROM candidates c WHERE s.id=c.id RETURNING s.id,s.chat_id,s.target_id,c.delivery
     ) SELECT r.*,d.event FROM reserved r JOIN telegram_deliveries d ON d.id=r.delivery`;
   if (claimed.length && send === sendAlert && !process.env.TELEGRAM_BOT_TOKEN) {
     throw new Error("Telegram token not configured");
@@ -44,8 +51,11 @@ export async function deliverAlerts(send: Sender = sendAlert) {
     const batch = claimed.slice(i, i + 4);
     // Park the attempt before sending. Only a confirmed rejection can make it eligible again.
     const started = await db()`UPDATE telegram_deliveries d SET due_at='infinity'
-      FROM trader_subscriptions s WHERE d.subscription_id=s.id AND d.id=ANY(${batch.map(row => row.delivery)}::bigint[])
+      FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
+      WHERE d.subscription_id=s.id AND d.id=ANY(${batch.map(row => row.delivery)}::bigint[])
         AND s.lease=${lease} AND s.lease_until>now() AND NOT d.finished AND d.due_at<=now()
+        AND u.is_active AND d.occurred_at>=u.notifications_since
+        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
       RETURNING d.id`;
     const startedIds = new Set(started.map(row => row.id));
     const outcomes = await Promise.allSettled(batch.filter(row => startedIds.has(row.delivery)).map(async row => {
@@ -75,13 +85,14 @@ export async function deliverAlerts(send: Sender = sendAlert) {
     const failed = outcomes.find(outcome => outcome.status === "rejected");
     if (failed) throw failed.reason;
   }
-  return { claimed: claimed.length, sent };
+  return { claimed: claimed.length, sent, drain: claimed.length === alertBatchSize || claimed.some(row => row.target_id === allTradersTarget) };
 }
 
 const exitBatchSize = 12;
 
 export async function deliverFollowExits(send: Sender = sendFollowExit) {
   if (send === sendFollowExit && !process.env.TELEGRAM_BOT_TOKEN) return { claimed: 0, sent: 0 };
+  await prepareTelegramNotifications();
   let claimed = 0;
   let sent = 0;
   for (let offset = 0; offset < exitBatchSize; offset += 4) {
@@ -90,7 +101,10 @@ export async function deliverFollowExits(send: Sender = sendFollowExit) {
       SELECT d.id,u.id AS account_id,u.tg_chat_id FROM follow_exit_deliveries d
       JOIN user_follows f ON f.id=d.follow_id AND f.status='OPEN' AND f.notify_on_exit
       JOIN users u ON u.id=f.user_id AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
+      LEFT JOIN telegram_subscribers mode ON mode.chat_id=u.tg_chat_id
       WHERE d.status='pending' AND d.due_at<=now() AND d.occurred_at>=now()-interval '30 minutes'
+        AND mode.notification_mode IS DISTINCT FROM 'off'
+        AND d.occurred_at>=COALESCE(mode.notifications_since,'-infinity')
       ORDER BY d.due_at,d.id LIMIT 4 FOR UPDATE OF d SKIP LOCKED
     ) UPDATE follow_exit_deliveries d SET due_at='infinity',status='unknown'
       FROM candidates c WHERE d.id=c.id RETURNING d.id,d.event,c.account_id,c.tg_chat_id`;
@@ -125,22 +139,22 @@ export async function deliverFollowExits(send: Sender = sendFollowExit) {
 
 export async function notifyPositionChange(event: PositionEvent) {
   const data = prepareEvent(event);
-  const batch = JSON.stringify([data]);
+  await prepareTelegramNotifications();
   const exits = followExitEvents([data]);
-  await db()`SELECT telegram_enqueue(${batch}::jsonb), notification_enqueue(${batch}::jsonb),
+  await db()`SELECT telegram_enqueue(${JSON.stringify(telegramEvents([data]))}::jsonb), notification_enqueue(${JSON.stringify([data])}::jsonb),
     CASE WHEN ${exits.length > 0} THEN follow_exit_enqueue(${JSON.stringify(exits)}::jsonb) END`;
   return flushAlerts(data.eventKey);
 }
 
 export async function flushAlerts(batchId: string, telegram = true, webhooks = true, exits = true) {
-  const empty = { claimed: 0, sent: 0 };
+  const empty = { claimed: 0, sent: 0, drain: false };
   const [telegramResult, webhookResult, exitResult] = await Promise.allSettled([
     telegram ? deliverAlerts() : empty,
     webhooks ? deliverWebhooks() : empty,
     exits ? deliverFollowExits() : empty,
   ]);
   if (webhookResult.status === "rejected") console.warn("Notification webhook delivery could not be completed");
-  if ((telegramResult.status === "fulfilled" && telegramResult.value.claimed === 12) ||
+  if ((telegramResult.status === "fulfilled" && telegramResult.value.drain) ||
       (webhookResult.status === "fulfilled" && webhookResult.value.claimed === webhookBatchSize) ||
       (exitResult.status === "fulfilled" && exitResult.value.claimed === exitBatchSize)) await wakeDeliveries(batchId);
   if (telegramResult.status === "rejected") throw telegramResult.reason;

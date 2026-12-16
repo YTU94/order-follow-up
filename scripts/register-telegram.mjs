@@ -1,4 +1,6 @@
-import { acceptsInlineQueries, inlinePlaceholder, telegramSetupApi } from "../lib/telegram/configure-inline.ts";
+import {
+  acceptsTelegramUpdates, inlinePlaceholder, readTelegramCommands, syncTelegramCommands, telegramSetupApi, telegramUpdateTypes,
+} from "../lib/telegram/configure-inline.ts";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -12,7 +14,7 @@ try {
   if (bot.username.toLowerCase() !== username.toLowerCase()) throw new Error("Configured username does not match the token");
   if (!process.argv.includes("--check")) {
     const registered = await api("setWebhook", {
-      url: url.href, secret_token: secret, allowed_updates: ["message", "callback_query", "inline_query"],
+      url: url.href, secret_token: secret, allowed_updates: telegramUpdateTypes,
       max_connections: 1, drop_pending_updates: false,
     });
     if (registered !== true) throw new Error("Telegram did not confirm the webhook update");
@@ -24,12 +26,13 @@ try {
   }
   const info = await api("getWebhookInfo");
   if (info.url !== url.href) throw new Error("Webhook URL mismatch");
-  if (bot.supports_inline_queries !== true || !acceptsInlineQueries(info.allowed_updates) ||
-      (info.allowed_updates?.length && !["message", "callback_query"].every(kind => info.allowed_updates.includes(kind)))) {
+  if (bot.supports_inline_queries !== true || !acceptsTelegramUpdates(info.allowed_updates)) {
     throw new Error("Telegram webhook update types or Inline Mode could not be confirmed");
   }
+  const commands = process.argv.includes("--check")
+    ? await readTelegramCommands(token) : (await syncTelegramCommands(token)).commands;
   console.log(JSON.stringify({bot:bot.username, webhook:info.url, updates:info.allowed_updates,
-    pending:info.pending_update_count, inline:true}));
+    pending:info.pending_update_count, inline:true, commands:commands.map(item => item.command)}));
 } catch (error) {
   console.error(error instanceof TypeError ? "Telegram connection or website URL unavailable" : error.message);
   process.exitCode = 1;

@@ -5,7 +5,7 @@ import { traderSlug, topicPath } from "../topics.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { followInstrument } from "../position-follow.ts";
 import { myFollowsPath } from "../site.ts";
-import { appLink, targetById } from "./targets.ts";
+import { allTradersTarget, appLink, targetById } from "./targets.ts";
 
 type PositionMetrics = Pick<Position, "currency" | "leverage" | "entry" | "price" | "margin" | "pnl" | "roi" | "openedAt" | "openingSource">;
 type ObservedHolding = Holding & { metrics?: PositionMetrics };
@@ -79,6 +79,12 @@ export function observationEvents(profile: Profile, previous: Observation | unde
       traderId: profile.key, side: change.side, position,
     }));
   });
+}
+
+export function telegramEvents(events: Alert[]): Alert[] {
+  const allTraders = events.filter(event => targetById(event.targetId)?.kind === "trader")
+    .map(event => ({ ...event, targetId: allTradersTarget }));
+  return [...events, ...allTraders];
 }
 
 export function followExitEvents(events: Alert[]): Alert[] {

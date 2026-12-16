@@ -1,7 +1,7 @@
 import { channels, profiles } from "../../../../lib/catalog.ts";
 import { db } from "../../../../lib/db.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
-import { configureTelegramInline, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
+import { configureTelegramBot, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
 import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
 import { collectTraderArchives } from "../../../../lib/trader-collector.ts";
 import { trimArchive } from "../../../../lib/archive.ts";
@@ -21,6 +21,17 @@ function seedXPoll() {
 
 function seedTraderPoll() {
   return wakeTraderPoll().catch(() => console.warn("Trader archive polling could not be scheduled"));
+}
+
+let botSetup: Promise<void> | undefined;
+function verifyTelegramBot() {
+  return botSetup ??= configureTelegramBot().then(configured => {
+    if (!configured) botSetup = undefined;
+  }).catch(error => {
+    botSetup = undefined;
+    console.warn("Telegram bot setup could not be completed",
+      error instanceof TelegramInlineSetupError ? error.message : "environment or database unavailable");
+  });
 }
 
 async function pollXActivity(deployment: string | undefined, startedAt: number, batchId: string) {
@@ -51,7 +62,8 @@ export async function POST(request: Request) {
   }
   if (body.pollX === true) {
     await Promise.all([wakeXPoll(), seedTraderPoll()]);
-    return Response.json({ state: await pollXActivity(deployment, startedAt, body.batchId) });
+    const [state] = await Promise.all([pollXActivity(deployment, startedAt, body.batchId), verifyTelegramBot()]);
+    return Response.json({ state });
   }
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
   await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });
@@ -64,9 +76,7 @@ export async function GET(request: Request) {
   const day = new Date().toISOString().slice(0, 10);
   try {
     await Promise.all([
-      seedXPoll(), seedTraderPoll(),
-      configureTelegramInline().catch(error => console.warn("Telegram inline setup could not be completed",
-        error instanceof TelegramInlineSetupError ? error.message : "environment or database unavailable")),
+      seedXPoll(), seedTraderPoll(), verifyTelegramBot(),
     ]);
     const feeds = [
       ...profiles.map(p => ({ key: feedKeys.position(p, "current"), reading: positionFeed(p, "current") })),
