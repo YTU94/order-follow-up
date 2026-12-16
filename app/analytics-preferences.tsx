@@ -29,22 +29,25 @@ function Visits() {
       const fields={account:positions?account:undefined,channel,target:page==="trader"?slug:undefined};
       record("view",page,{...fields,entry:manual || (defaultLanding?"default":document.referrer?"link":"direct")});
       if(manual) record("trader_switch",page,{account,entry:manual});
-      if(page==="follows" && editor && position && document.querySelector(".follow-editor form"))record("follow_start","follows",{account:editor});
+      if(page==="follows" && editor && position && document.querySelector(".follow-editor .follow-primary:enabled"))record("follow_start","follows",{account:editor});
       if(channel) record("activity",page,{channel});
       if(page==="history") record("history",page,{account,entry:document.querySelector("table tbody tr")?"available":
         document.querySelector(".empty a")?"unsupported":"empty"});
     }
     view();
     document.addEventListener("visibilitychange",view);
-    const row=document.querySelector(".follow-trigger");
-    const observer=row && positions && new IntersectionObserver(entries=>{
-      if(entries.some(e=>e.isIntersecting) && !document.hidden) {
-        record("follow_visible",page,{account});
-        observer && observer.disconnect();
+    const rows=document.querySelectorAll('.follow-trigger[data-eligible="true"]');
+    const exposed=new Set<string>();
+    const observer=rows.length?new IntersectionObserver(entries=>{
+      for(const entry of entries) {
+        const key=entry.target.getAttribute("data-account");
+        if(!entry.isIntersecting || document.hidden || !key || exposed.has(key))continue;
+        exposed.add(key);
+        record("follow_visible",page,{account:key});
       }
-    });
-    if(observer) document.querySelectorAll(".follow-trigger").forEach(a=>observer.observe(a));
-    return ()=>{ document.removeEventListener("visibilitychange",view);if(observer)observer.disconnect(); };
+    }):null;
+    rows.forEach(a=>observer?.observe(a));
+    return ()=>{ document.removeEventListener("visibilitychange",view);observer?.disconnect(); };
   },[path,account,defaultLanding,editor,position]);
   return null;
 }

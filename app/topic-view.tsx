@@ -70,6 +70,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
             <small>{t(snapshot.source)} · <time dateTime={snapshot.updatedAt}>{timeText(snapshot.updatedAt, language)} UTC+8</time></small></div>
             <Status {...statusOf(reading!.state, !history && profile.source === "telegram")} /></div>
             <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile}
+              canFollow={reading!.state==="fresh" || reading!.state==="quiet"}
               stale={reading!.state === "stale" || reading!.state === "quiet"} />
             {snapshot.positions.length > 8 && <Link className="topic-more" href={pageHref(history ? "history" : "overview", profile.key)}>{t("查看账户全部记录")} ↗</Link>}
           </article>;

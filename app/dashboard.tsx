@@ -211,12 +211,12 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact profile-heading">
               <h2 id="profile-title">{t("关注账户")}</h2>
-              <button className="mobile-toggle" type="button" aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
-                {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All accounts":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
+              <button className="mobile-toggle" type="button" aria-label={language==="en"?"All accounts":undefined} aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
+                {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
               </button>
               {process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <AccountTools profile={selected} history={history}/>}
               <Link prefetch={false} href="/request-trader" className="profile-request-link">
-                <Plus size={15} aria-hidden="true" />{t("申请追踪交易员")}
+                <Plus size={15} aria-hidden="true" />{language==="en"?"Request trader":t("申请追踪交易员")}
               </Link>
             </div>
             <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
@@ -261,7 +261,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
                 </select><ChevronDown size={15} aria-hidden="true" /></label>
               </div>}
               {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
-                stale={reading?.state === "stale" || reading?.state === "quiet"} /> :
+                canFollow={reading?.state==="fresh" || reading?.state==="quiet"} stale={reading?.state === "stale" || reading?.state === "quiet"} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
                   <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>
                   {unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&

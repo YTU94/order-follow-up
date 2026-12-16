@@ -42,13 +42,21 @@
   .mobile-ui .profile { min-height:52px }
   .mobile-ui .mobile-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
   .mobile-ui .content:has(.profiles)>:is(.hero,.profile-section,.metrics) { order:-1 }
-  .mobile-ui .metrics,.mobile-ui .metrics.with-performance { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }
-  .mobile-ui .metric { flex:1 1 max(4.7rem,24%); padding:7px 6px; overflow-wrap:anywhere }
+  .mobile-ui .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }
+  .mobile-ui .metrics.with-performance { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
+  .mobile-ui .metric { position:relative; flex:1 1 max(5.5rem,26%); padding:6px 8px; overflow-wrap:anywhere }
   .mobile-ui .metric-label .icon-tile { display:none }
-  .mobile-ui .metric-label h2 { font-size:.71rem }
-  .mobile-ui .metric-number { font-size:1rem; margin-top:4px; letter-spacing:-.03em }
-  .mobile-ui .metric p { font-size:.69rem; line-height:1.3 }
-  .mobile-ui .metric .report-trigger { min-height:44px; padding:0; font-size:.72rem }
+  .mobile-ui .metric-label h2 { font-size:.75rem }
+  .mobile-ui .metric-number { font-size:.93rem; margin-block:3px 2px; letter-spacing:-.03em; font-variant-numeric:tabular-nums }
+  .mobile-ui .metric-number span { font-size:.63rem }
+  .mobile-ui .metric:has(.report-trigger) :is(.metric-number,.metric-label) { margin-right:30px }
+  .mobile-ui .metric p { font-size:.69rem; line-height:1.2 }
+  .mobile-ui .metric .report-trigger { position:absolute; top:0; right:0; width:44px; height:44px; font-size:0; justify-content:center; gap:0 }
+  .mobile-ui .metric .report-trigger svg { width:17px; height:17px }
+  .mobile-ui .metrics:not(.with-performance) .metric:has(.metric-number span:not(:empty)):nth-child(n+2) { flex-basis:40% }
+  .mobile-ui .positions-panel:has(.position-changes) .panel-heading p { display:none }
+  .mobile-ui .profile-heading .profile-request-link { gap:2px }
+  .mobile-ui .position-time .cell-meta { line-height:1.3 }
   .mobile-ui .consensus { padding:0 10px; margin-top:6px; border-radius:12px }
   .mobile-ui .consensus .mobile-toggle { justify-content:space-between; text-align:left; color:var(--ink) }
   .mobile-ui .consensus .mobile-toggle span { font-weight:500; font-size:.78rem }
