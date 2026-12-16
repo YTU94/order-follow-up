@@ -1,4 +1,5 @@
 "use client";
+import { number } from "../../lib/numbers";
 import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
@@ -227,7 +228,7 @@ export default function NotificationSettings({ targets }: { targets: readonly To
           const target = targets.find(item => item.slug === channel.targetId);
           return <li key={channel.id}>
             <h3>{providerName(channel.provider)}</h3>
-            <p>{t(target?.name ?? channel.targetId)} <span aria-hidden="true">·</span> {say("变动", "Change")} ≥ {channel.minChangePct}%</p>
+            <p>{t(target?.name ?? channel.targetId)} <span aria-hidden="true">·</span> {say("变动", "Change")} ≥ {number.format(channel.minChangePct)}%</p>
             {channel.lastStatus && <p>
               {say("上次通知", "Last notification")} <strong>{deliveryLabels[channel.lastStatus][language === "en" ? 1 : 0]}</strong>
               {channel.lastStatusAt && <time dateTime={channel.lastStatusAt}>{timeText(channel.lastStatusAt, language)}</time>}

@@ -1,4 +1,5 @@
 import { getCache } from "@vercel/functions";
+import { restoreMarketData, storeMarketData } from "./market-storage.ts";
 import { db } from "./db.ts";
 import type { Position, Reading, Snapshot } from "./model.ts";
 import { readTraderArchiveProgress } from "./trader-archive.ts";
@@ -15,7 +16,7 @@ export type SavedPositions = Record<string, SavedPosition | undefined>;
 export type SnapshotCache = Pick<ReturnType<typeof getCache>, "get" | "set">;
 
 // The dashboard, simulations and Telegram inline queries share this saved snapshot.
-const cacheKey = "positions/public-snapshots/v2";
+const cacheKey = "positions/public-snapshots/v3";
 export const savedPositionCacheSeconds = 45;
 
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
@@ -49,11 +50,11 @@ export async function savedPositions(cache?: SnapshotCache) {
   try {
     cache ??= getCache();
     const saved = await cache.get(cacheKey);
-    if (saved) return saved as SavedPositions;
+    if (saved) return restoreMarketData(saved) as SavedPositions;
   } catch {
     // A cache failure falls back to a read of saved snapshots.
   }
   const saved = await readSavedPositions();
-  if (Object.keys(saved).length) await cache?.set(cacheKey, saved, { ttl: savedPositionCacheSeconds }).catch(() => undefined);
+  if (Object.keys(saved).length) await cache?.set(cacheKey, storeMarketData(saved), { ttl: savedPositionCacheSeconds }).catch(() => undefined);
   return saved;
 }

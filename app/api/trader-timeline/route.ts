@@ -1,3 +1,4 @@
+import { storeMarketData } from "../../../lib/market-storage.ts";
 import { readTimeline } from "../../../lib/trader-timeline.ts";
 
 export async function GET(request: Request) {
@@ -6,7 +7,7 @@ export async function GET(request: Request) {
   try {
     const page=await readTimeline(new URL(request.url).searchParams);
     if(!page)return new Response(null,{status:400});
-    return Response.json(page,{headers:{"Cache-Control":"public, max-age=15","Vercel-CDN-Cache-Control":"public, s-maxage=90"}});
+    return Response.json(storeMarketData(page),{headers:{"Cache-Control":"public, max-age=15","Vercel-CDN-Cache-Control":"public, s-maxage=90"}});
   } catch {
     return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
   }

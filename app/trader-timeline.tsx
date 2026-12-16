@@ -1,4 +1,5 @@
 "use client";
+import { restoreMarketData } from "../lib/market-storage";
 import { Select } from "./select";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
@@ -42,7 +43,7 @@ function Results({query,related=false}:{query:string;related?:boolean}) {
     fetch("/api/trader-timeline?"+query+(cursor?"&cursor="+encodeURIComponent(cursor):""),{signal:controller.signal})
       .then(async r=>{
         if(!r.ok)throw Error();
-        const data:TimelinePage=await r.json();
+        const data:TimelinePage=restoreMarketData(await r.json());
         if(controller.signal.aborted)return;
         setPage(old=>old && cursor?{...data,items:[...new Map([...old.items,...data.items].map(i=>[i.id,i])).values()]}:data);
         setStatus("ready");
@@ -74,7 +75,7 @@ function Results({query,related=false}:{query:string;related?:boolean}) {
           {item.evidence?.length && <details>
             <summary>{en?"Matching reports":"对应播报"} · {item.evidence.length}</summary>
             {item.evidence.map(c=><small key={c.source+":"+c.id} style={{display:"block"}}>
-              {t(c.source??"公开监测快照")} · {timeText(c.at,language)} · {c.before} → {c.after} {t(c.unit)}
+              {t(c.source??"公开监测快照")} · {timeText(c.at,language)} · {number.format(c.before)} → {number.format(c.after)} {t(c.unit)}
               {" · "}{en?"Archived":"本站入库"} {timeText(c.recordedAt??null,language)}
             </small>)}
           </details>}

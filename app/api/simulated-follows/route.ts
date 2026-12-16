@@ -1,3 +1,5 @@
+import { storeMarketData } from "../../../lib/market-storage.ts";
+import { round2 } from "../../../lib/numbers.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
 import { profiles } from "../../../lib/catalog.ts";
 import { followAccountId, followSessionCookie } from "../../../lib/follows/identity.ts";
@@ -11,7 +13,7 @@ import { wakePoll } from "../../../lib/telegram/schedule.ts";
 
 async function overview(request: Request, id: string, cursor?: string) {
   const data = await followOverview(id, cursor);
-  return json(data, 200, data.signedIn ? [followSessionCookie(request, id)] : []);
+  return json(storeMarketData(data), 200, data.signedIn ? [followSessionCookie(request, id)] : []);
 }
 
 export async function GET(request: Request) {
@@ -37,7 +39,7 @@ async function createFollow(request: Request, userId: string, input: Record<stri
   const target = simulatedEntry(cached[profile.key], profile, positionRef);
   if (!target) return json({ error: "target_unavailable" }, 409);
   const saved = await createSimulatedFollow(userId, { traderId: profile.key, ref: positionRef, ...target,
-    margin: Math.round(virtualMargin * 100) / 100, notify: notifyOnExit });
+    margin: round2(virtualMargin), notify: notifyOnExit });
   if (!saved) return json({ error: "login_required" }, 401);
   if (saved.createdId) conversion(request,"follow_success",String(saved.createdId),profile.key);
   if (saved.wake) await wakePoll().catch(() => console.warn("Follow exit polling could not be scheduled"));

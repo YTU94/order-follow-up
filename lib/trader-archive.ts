@@ -1,10 +1,11 @@
+import { marketJson } from "./market-storage.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { db } from "./db.ts";
 import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
-import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget, type QuantitySample } from "./position-lifecycle.ts";
+import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 
 export const archivedTraders = profiles.filter(profile => profile.source !== "telegram");
@@ -59,20 +60,21 @@ export async function saveTraderArchive(
   const [row] = await db()`
     WITH saved AS (
       INSERT INTO watch_feed (feed_key, packet, collected_at)
-      VALUES (${jobKey(profile.key)}, ${JSON.stringify(progress)}::jsonb, ${progress.checkedAt}::timestamptz)
+      VALUES (${jobKey(profile.key)}, ${marketJson(progress)}::jsonb, ${progress.checkedAt}::timestamptz)
       ON CONFLICT (feed_key) DO UPDATE SET packet = EXCLUDED.packet, collected_at = EXCLUDED.collected_at
-      WHERE watch_feed.packet IS NOT DISTINCT FROM ${previous ? JSON.stringify(previous) : null}::jsonb
+      WHERE watch_feed.packet IS NOT DISTINCT FROM ${previous ? marketJson(previous) : null}::jsonb
+         OR watch_feed.packet = ${previous ? JSON.stringify(previous) : null}::jsonb
       RETURNING feed_key
     ), holdings AS (
       INSERT INTO position_snapshots (account_key, source, observed_at, snapshot)
       SELECT ${profile.key}, item->>'source', (item->>'updatedAt')::timestamptz, item
-      FROM saved CROSS JOIN jsonb_array_elements(${JSON.stringify(snapshots)}::jsonb) AS batch(item)
+      FROM saved CROSS JOIN jsonb_array_elements(${marketJson(snapshots)}::jsonb) AS batch(item)
       ON CONFLICT (account_key, source, observed_at) DO NOTHING RETURNING 1
     ), events AS (
       INSERT INTO position_events (account_key, source, source_event_id, kind, event_at, event)
       SELECT ${profile.key}, item->>'source', item->>'id', item->>'kind',
         to_timestamp((item->>'at')::double precision / 1000), item
-      FROM saved CROSS JOIN jsonb_array_elements(${JSON.stringify(events)}::jsonb) AS batch(item)
+      FROM saved CROSS JOIN jsonb_array_elements(${marketJson(events)}::jsonb) AS batch(item)
       ON CONFLICT (account_key, source, source_event_id) DO UPDATE SET
         kind = EXCLUDED.kind, event_at = EXCLUDED.event_at, event = position_events.event || EXCLUDED.event
       WHERE position_events.event IS DISTINCT FROM position_events.event || EXCLUDED.event
@@ -279,10 +281,11 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     )
     SELECT (extract(epoch FROM observed_at) * 1000)::float8 AS at,
       CASE WHEN NOT (snapshot ? 'nextCursor') AND (NOT ${subPosition} OR jsonb_array_length(snapshot->'positions') < 100)
-      THEN (SELECT CASE WHEN count(*) = 1 THEN max((p->>'quantity')::float8) END
+      THEN (SELECT CASE WHEN count(*) = 1 THEN jsonb_agg(
+         jsonb_build_object('quantity',p->'quantity','_units',p->'_units'))->0 END
        FROM jsonb_array_elements(snapshot->'positions') p
        WHERE p->>'instrument' = ${ref.instrument} AND p->>'side' = ${position.side} AND p->>'unit' = ${position.unit}
-         AND (NOT ${subPosition} OR p->>'id' = ${position.id})) END AS quantity
+         AND (NOT ${subPosition} OR p->>'id' = ${position.id})) END AS sample
     FROM recent ORDER BY observed_at`;
-  return buildLifecycle(target, changes, samples as QuantitySample[]);
+  return buildLifecycle(target, changes, samples.map(({at,sample}) => ({ at, quantity: sample?.quantity ?? null })));
 }

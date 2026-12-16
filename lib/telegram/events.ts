@@ -1,3 +1,4 @@
+import { number, percentagePoints } from "../numbers.ts";
 import { assetOf, type Holding, type Snapshot } from "../model.ts";
 import { compareHoldings } from "../position-changes.ts";
 import { traderSlug, topicPath } from "../topics.ts";
@@ -46,7 +47,7 @@ export function observationEvents(profile: Profile, previous: Observation | unde
     const trader = targetById(traderSlug(profile))!, asset = targetById(assetOf(change.instrument).toLowerCase());
     return [trader, ...(asset?.kind === "watch" ? [asset] : [])].map(target => prepareEvent({
       targetId: target.slug, targetName: target.name, action: actions[change.kind], symbol: change.instrument, changePct: pct,
-      summary: `${profile.name} · ${profile.platform} · ${change.side === "long" ? "多仓" : "空仓"} · ${change.before} → ${change.after} ${change.unit}`,
+      summary: `${profile.name} · ${profile.platform} · ${change.side === "long" ? "多仓" : "空仓"} · ${number.format(change.before)} → ${number.format(change.after)} ${change.unit}`,
       detailUrl: topicPath(target), at: next.at, eventId: profile.key + ":" + change.id,
       traderId: profile.key, side: change.side,
     }));
@@ -66,11 +67,11 @@ export function followExitEvents(events: Alert[]): Alert[] {
 
 const escapeHtml = (value: string) => value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 export function messageFor(event: Alert, followExit = false) {
-  const pct = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(event.changePct);
+  const pct = percentagePoints.format(event.changePct);
   const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false }).format(new Date(event.at));
   const title = `${followExit ? "逃顶提醒 · " : ""}${event.action} · ${escapeHtml(event.symbol)}`;
   const context = followExit ? "\n公开仓位异动已触发提醒。请查看你的模拟跟单。" : "";
   const button = followExit ? { text: "查看我的跟单", url: appLink(myFollowsPath) } : { text: "查看完整持仓与图表", url: appLink(event.detailUrl) };
-  return { parse_mode: "HTML", text: `<b>${title}</b>\n${escapeHtml(event.targetName)} · 仓位数量变动 ${pct}%\n${escapeHtml(event.summary)}\n${time}（北京时间）${context}`,
+  return { parse_mode: "HTML", text: `<b>${title}</b>\n${escapeHtml(event.targetName)} · 仓位数量变动 ${escapeHtml(pct)}%\n${escapeHtml(event.summary)}\n${time}（北京时间）${context}`,
     reply_markup: { inline_keyboard: [[button]] } };
 }

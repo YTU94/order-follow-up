@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Profile } from "./catalog.ts";
+import { round2 } from "./numbers.ts";
 import { db } from "./db.ts";
 import type { Reading } from "./model.ts";
 import { followTarget, followUnit, type FollowTarget } from "./position-follow.ts";
@@ -11,8 +12,14 @@ let schema: Promise<void> | undefined;
 
 function prepare(sql: ReturnType<typeof db>) {
   return schema ??= (async () => {
-    const [row] = await sql`SELECT to_regclass('position_follow_verifications') IS NOT NULL AS ready`;
-    if (!row.ready) await sql.query(await readFile(join(process.cwd(), "db/008-position-follows.sql"), "utf8"));
+    const [row] = await sql`SELECT to_regclass('position_follow_verifications') IS NOT NULL AND EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('position_follow_verifications')
+        AND attname='quantity_ticks' AND NOT attisdropped
+    ) AS ready`;
+    if (!row.ready) {
+      await sql.query(await readFile(join(process.cwd(), "db/008-position-follows.sql"), "utf8"));
+      await sql.query(await readFile(join(process.cwd(), "db/013-market-precision.sql"), "utf8"));
+    }
   })().catch(error => { schema = undefined; throw error; });
 }
 
@@ -46,8 +53,11 @@ export async function savePositionFollow(profile: Profile, target: FollowTarget,
     FROM jsonb_to_recordset(${JSON.stringify(amounts)}::jsonb) AS positions(quantity numeric, entry numeric)
     ON CONFLICT (platform, uid_digest, trader_key, position_ref) DO UPDATE SET
       quantity = CASE WHEN EXCLUDED.verified_at >= previous.verified_at THEN EXCLUDED.quantity ELSE previous.quantity END,
+      quantity_ticks = CASE WHEN EXCLUDED.verified_at >= previous.verified_at THEN EXCLUDED.quantity_ticks ELSE previous.quantity_ticks END,
+      entry_ticks = CASE WHEN EXCLUDED.verified_at >= previous.verified_at THEN EXCLUDED.entry_ticks ELSE previous.entry_ticks END,
       entry_price = CASE WHEN EXCLUDED.verified_at >= previous.verified_at THEN EXCLUDED.entry_price ELSE previous.entry_price END,
       verified_at = greatest(EXCLUDED.verified_at, previous.verified_at)
     RETURNING trim_scale(quantity)::text AS quantity, trim_scale(entry_price)::text AS entry, verified_at`;
-  return { quantity: String(saved.quantity), entry: String(saved.entry), unit, verifiedAt: new Date(saved.verified_at).toISOString() };
+  const receipt = (value: string) => String(round2(Number(value)) || "<0.01");
+  return { quantity: receipt(saved.quantity), entry: receipt(saved.entry), unit, verifiedAt: new Date(saved.verified_at).toISOString() };
 }

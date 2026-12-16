@@ -1,4 +1,5 @@
 "use client";
+import { PrivacyButton } from "./analytics-preferences";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -82,6 +83,6 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
             <span>{t(statusOf(reading?.state ?? "unsupported", !history && profile.source === "telegram").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
         </details></section>;
     })}
-    <TopicLinks /><footer className="footer"><span>{t("时间为北京时间")}</span><Link href="/sources">{t("数据来源")}</Link></footer>
+    <TopicLinks /><footer className="footer"><span>{t("时间为北京时间")}</span><div className="footer-links"><Link href="/sources">{t("数据来源")}</Link><PrivacyButton /></div></footer>
   </main>;
 }

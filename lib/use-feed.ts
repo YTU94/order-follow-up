@@ -1,3 +1,4 @@
+import { restoreMarketData } from "./market-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { applyFeedPage, type Packet } from "./feed-page";
@@ -18,7 +19,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
       const path = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
       const response = await fetch(path, { signal: controller.signal });
       if (!response.ok) throw new Error("Source unavailable");
-      const result: Packet<T> = await response.json();
+      const result: Packet<T> = restoreMarketData(await response.json());
       if ((!result.snapshot && result.state !== "unsupported") || (cursor && !result.snapshot)) throw new Error("Invalid feed response");
       if (request.current !== controller) return;
       setCache(previous => ({ ...previous, [url]: applyFeedPage(previous[url], result, cursor, merge) }));

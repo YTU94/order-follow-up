@@ -1,3 +1,4 @@
+import { storeMarketData } from "../../../lib/market-storage.ts";
 import { channels, legacyPositionChannel } from "../../../lib/catalog";
 import { activityFeed } from "../../../lib/upstream";
 
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
   const reading = await activityFeed(channel, Number(cursor));
-  return Response.json(reading, {
+  return Response.json(storeMarketData(reading), {
     status: reading.state === "unavailable" ? 503 : 200,
     headers: { "Cache-Control": "no-store" },
   });

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -52,7 +52,18 @@ function Visits() {
   return null;
 }
 
-export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
+const PrivacyContext = createContext<(() => void) | null>(null);
+
+export function PrivacyButton() {
+  const show = useContext(PrivacyContext);
+  const { language } = useLanguage();
+  return show && <button type="button" className="privacy-link" onClick={show}>
+    {language === "en" ? "Privacy settings" : "隐私与统计设置"}
+  </button>;
+}
+
+export function AnalyticsPreferences({enabled,children}:{enabled:boolean;children:ReactNode}) {
+  const path = usePathname();
   const {language}=useLanguage();
   const en=language==="en";
   const [mode,setMode]=useState("loading"), [open,setOpen]=useState(false), [error,setError]=useState(false);
@@ -97,16 +108,18 @@ export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
       setActive(action==="accept");setMode(action);setOpen(false);
     } catch {setError(true);setOpen(true);} finally {setBusy(false);}
   }
-  if(mode==="loading")return null;
-  return <>
-    {mode==="accept" && <><Visits/><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}
+  const available = mode !== "loading";
+  const standalone = ["/notifications", "/my-follows", "/request-trader"].includes(path);
+  return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>
+    {children}
+    {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}
+    {mode==="accept" && <><Suspense fallback={null}><Visits/></Suspense><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}
     {!mode && !open && <aside className="usage-notice">
       <button onClick={()=>setOpen(true)}>{en?"Anonymous usage stats · Details":"匿名使用统计 · 了解详情"}</button>
       <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许"}</button>
       <button disabled={busy} onClick={()=>choose("reject")}>{en?"Decline":"拒绝"}</button>
     </aside>}
-    <aside className="usage-panel" data-open={open} id="privacy-settings">
-      {open ? <>
+    {open && <aside className="usage-panel" data-open id="privacy-settings">
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
         <p>{en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
@@ -117,7 +130,6 @@ export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
           <button onClick={()=>setOpen(false)}>{en?"Close":"关闭"}</button>
         </div>
         {error && <p role="alert">{en?"Could not save or erase. Retry.":"操作未完成，请重试。"}</p>}
-      </> : <button onClick={()=>setOpen(true)}>{en?"Privacy settings":"隐私与统计设置"}</button>}
-    </aside>
-  </>;
+    </aside>}
+  </PrivacyContext.Provider>;
 }

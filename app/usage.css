@@ -7,7 +7,7 @@
 .usage-notice button { border:0; background:transparent; color:var(--muted); min-width:44px; min-height:44px; font-size:.8rem; padding:2px }
 .usage-notice button+button { color:var(--blue); background:#eef3ff; border-radius:10px; padding-inline:8px; flex:none }
 .usage-panel[data-open=true] { max-height:65dvh; overflow:auto; padding:16px }
-body:has(.usage-notice) .usage-panel { padding-bottom:80px }
+body:has(.usage-notice) :is(.usage-panel,.footer) { padding-bottom:80px }
 @media(max-width:635px){
   .mobile-ui:has(.mobile-nav) :is(.usage-notice,.usage-panel[data-open=true]) { bottom:calc(66px + env(safe-area-inset-bottom)) }
   body:has(input:focus,textarea:focus,select:focus,dialog[open]) .usage-notice { display:none }

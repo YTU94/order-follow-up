@@ -1,3 +1,4 @@
+import { number } from "../numbers.ts";
 import { telegramConversion } from "../analytics/server.ts";
 import { db } from "../db.ts";
 import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
@@ -85,11 +86,11 @@ export async function processUpdate(update: Update) {
     text = rows.length ? "当前订阅（变动阈值 / 冷却时间）" : "你目前没有订阅。可以前往网站选择交易员或标的。";
     if (rows.length) keyboard = rows.map(r => {
       const name = targetById(r.target_id)?.name ?? r.target_id;
-      return [{ text: `${name} · ${r.min_change_pct}% / ${r.cooldown_minutes} 分钟`, url: targetLink(r.target_id) }, { text: "退订", callback_data: "unsub_" + r.target_id }];
+      return [{ text: `${name} · ${number.format(Number(r.min_change_pct))}% / ${r.cooldown_minutes} 分钟`, url: targetLink(r.target_id) }, { text: "退订", callback_data: "unsub_" + r.target_id }];
     });
   }
   if (cmd === "sub" && target && row) {
-    text = `已订阅「${target.name}」。仓位数量变动 ≥ ${row.min_change_pct}% 时通知，同一订阅冷却 ${row.cooldown_minutes} 分钟。发送 /list 可管理订阅。`;
+    text = `已订阅「${target.name}」。仓位数量变动 ≥ ${number.format(Number(row.min_change_pct))}% 时通知，同一订阅冷却 ${row.cooldown_minutes} 分钟。发送 /list 可管理订阅。`;
     keyboard = [[{ text: "查看持仓详情页", url: targetLink(targetId) }],
       [10,20].map(n => ({ text: `调整阈值至 ${n}%`, callback_data: `threshold_${targetId}_${n}` })),
       [{ text: "取消订阅", callback_data: "unsub_" + targetId }]];

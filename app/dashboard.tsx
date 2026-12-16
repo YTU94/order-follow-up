@@ -1,5 +1,6 @@
 "use client";
 
+import { PrivacyButton } from "./analytics-preferences";
 import { Select } from "./select";
 import { switchTrader } from "../lib/analytics/client";
 import { VisitSummary } from "./return-visit";
@@ -307,7 +308,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
           </div>
         </>}
         {view === "overview" && <TopicLinks />}
-        <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><Link prefetch={false} href={pageHref("sources", selected.key)}>{t("数据来源")}</Link></footer>
+        <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><div className="footer-links"><Link prefetch={false} href={pageHref("sources", selected.key)}>{t("数据来源")}</Link><PrivacyButton /></div></footer>
       </div>
     </main>
     <MobileNav view={view} account={selected.key}/>

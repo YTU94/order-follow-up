@@ -1,4 +1,5 @@
 import { getCache } from "@vercel/functions";
+import { fromTicks } from "../market-storage.ts";
 import { db } from "../db.ts";
 import type { FollowCount, FollowOverview, FollowSide, SimulatedFollow } from "./types.ts";
 
@@ -7,7 +8,7 @@ export const emptyFollowOverview: FollowOverview = { signedIn: false, telegramBo
 export const followCountsTtl = 60;
 type CountsBatch = { counts: FollowCount[]; expiresAt: number };
 
-type StoredFollow = { id: string; trader_id: string; symbol: string; side: FollowSide; entry_price: number; virtual_margin: number;
+type StoredFollow = { entry_ticks?: [string, number] | null; exit_ticks?: [string, number] | null; id: string; trader_id: string; symbol: string; side: FollowSide; entry_price: number; virtual_margin: number;
   notify_on_exit: boolean; status: SimulatedFollow["status"]; created_at: string; closed_at: string | null; exit_price: number | null };
 
 export function followId(input: unknown): input is string {
@@ -17,7 +18,7 @@ export function followId(input: unknown): input is string {
 export async function followOverview(userId: string, cursor?: string): Promise<FollowOverview> {
   const [row] = await db()`SELECT u.tg_chat_id IS NOT NULL AS telegram_bound, u.is_tg_active AS telegram_active,
     coalesce((SELECT jsonb_agg(page ORDER BY status DESC,created_at DESC,id DESC) FROM (
-      SELECT id,trader_id,symbol,side,entry_price,virtual_margin,notify_on_exit,status,created_at,closed_at,exit_price
+      SELECT id,trader_id,symbol,side,entry_price,entry_ticks,exit_ticks,virtual_margin,notify_on_exit,status,created_at,closed_at,exit_price
       FROM user_follows f WHERE f.user_id=u.id AND (${cursor ?? null}::uuid IS NULL OR (f.status,f.created_at,f.id) < (
         SELECT status,created_at,id FROM user_follows WHERE user_id=u.id AND id=${cursor ?? null}::uuid
       )) ORDER BY status DESC,created_at DESC,id DESC LIMIT ${pageSize + 1}
@@ -25,10 +26,10 @@ export async function followOverview(userId: string, cursor?: string): Promise<F
   if (!row) return emptyFollowOverview;
   const rows = row.follows as StoredFollow[];
   const follows = rows.slice(0, pageSize).map(row => ({
-    id: row.id, traderId: row.trader_id, symbol: row.symbol, side: row.side, entryPrice: row.entry_price,
+    id: row.id, traderId: row.trader_id, symbol: row.symbol, side: row.side, entryPrice: row.entry_ticks ? fromTicks(row.entry_ticks) : row.entry_price,
     virtualMargin: row.virtual_margin, notifyOnExit: row.notify_on_exit, status: row.status,
     createdAt: new Date(row.created_at).toISOString(), closedAt: row.closed_at ? new Date(row.closed_at).toISOString() : null,
-    exitPrice: row.exit_price,
+    exitPrice: row.exit_ticks ? fromTicks(row.exit_ticks) : row.exit_price,
   }));
   return { signedIn: true, telegramBound: row.telegram_bound, telegramActive: row.telegram_bound && row.telegram_active, follows,
     ...(rows.length > pageSize ? { nextCursor: follows.at(-1)?.id } : {}) };

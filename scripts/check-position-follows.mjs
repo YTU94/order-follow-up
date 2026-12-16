@@ -132,7 +132,7 @@ test("save only authorized matches of a current trader position", async t => {
   await reply(await submit(await authorized(okx)), 409, { error: "target_unavailable" });
   traderFresh = true;
   await reply(await submit(await authorized(binance, "aoying-binance")), 201,
-    { status: "verified", quantity: "0.25", entry: "50000.125", unit: "BTC", verifiedAt });
+    { status: "verified", quantity: "0.25", entry: "50000.13", unit: "BTC", verifiedAt });
   assert.deepEqual(saved, [
     { trader: "aoying-okx", ref: okx.ref, instrument: okx.instrument, side: "short", unit: "张",
       amounts: [{ quantity: "2", entry: "100" }, { quantity: "1", entry: "130" }] },

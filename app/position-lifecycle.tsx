@@ -1,5 +1,6 @@
 "use client";
 
+import { restoreMarketData } from "../lib/market-storage";
 import { RelatedStatements } from "./trader-timeline";
 import { record } from "../lib/analytics/client";
 import { useEffect, useRef, useState } from "react";
@@ -86,7 +87,7 @@ function Details({ data }: { data: PositionLifecycle }) {
       <strong>{t("快照后成交，未计入上述仓位")}</strong>
       {data.later.map((trade, i) => <div className="lifecycle-evidence" key={i}>
         <span>{timeText(trade.at, language)} · {t("币安最新交易记录")}</span>
-        <span>{trade.increase ? "+" : "−"}{number.format(trade.quantity)} {t(unit)} · {t("成交均价")} {valueText(trade.price)}</span>
+        <span>{valueText(trade.increase ? trade.quantity : -trade.quantity, number, true)} {t(unit)} · {t("成交均价")} {valueText(trade.price)}</span>
       </div>)}
     </div>}
     {!changes.length && <p className="lifecycle-note">{t("暂无可确认的操作，已显示可用的仓位数据。")}</p>}
@@ -129,7 +130,7 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
     const controller = new AbortController();
     fetch(url, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error(String(response.status));
-      return await response.json() as PositionLifecycle;
+      return restoreMarketData(await response.json()) as PositionLifecycle;
     }).then(value => {
       if (!controller.signal.aborted) {
         setData(value);

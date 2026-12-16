@@ -1,3 +1,4 @@
+import { storeMarketData } from "../../../lib/market-storage.ts";
 import { profiles } from "../../../lib/catalog";
 import { changeFeed, positionFeed } from "../../../lib/upstream";
 import { hasChanges } from "../../../lib/site";
@@ -9,7 +10,7 @@ function positionResponse(reading: { state: string; snapshot: unknown }, status:
   if (status === 200 && (reading.state === "fresh" || reading.state === "quiet")) {
     headers.set("Vercel-CDN-Cache-Control", "public, s-maxage=20");
   }
-  return Response.json(reading, { status, headers });
+  return Response.json(storeMarketData(reading), { status, headers });
 }
 
 export async function GET(request: Request) {

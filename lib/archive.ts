@@ -1,3 +1,4 @@
+import { marketJson } from "./market-storage.ts";
 import { setTimeout } from "node:timers/promises";
 import { db } from "./db.ts";
 
@@ -55,7 +56,7 @@ export async function storedFeed<T extends Packet>(
   try {
     const [saved] = await db()`
       WITH saved AS (
-        UPDATE watch_feed SET packet = ${JSON.stringify(result)}::jsonb, lease_id = NULL, lease_until = '-infinity',
+        UPDATE watch_feed SET packet = ${marketJson(result)}::jsonb, lease_id = NULL, lease_until = '-infinity',
           refresh_after = now() + make_interval(secs => ${failed ? 15 : seconds}::int),
           collected_at = CASE WHEN ${failed} THEN collected_at ELSE now() END
         WHERE feed_key = ${key} AND lease_id = ${lease} RETURNING feed_key, packet

@@ -1,3 +1,4 @@
+import { percentagePoints } from "../numbers.ts";
 import { createHmac } from "node:crypto";
 import type { Alert } from "../telegram/events.ts";
 import { appLink } from "../telegram/targets.ts";
@@ -83,7 +84,7 @@ export async function sendWebhookTest(provider: NotificationProvider, credential
 }
 
 export function sendPositionWebhook(provider: NotificationProvider, credentials: NotificationCredentials, event: Alert) {
-  const percentage = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(event.changePct);
+  const percentage = percentagePoints.format(event.changePct);
   const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false });
   return sendWebhook(provider, credentials, {
     title: `持仓观察 · ${event.action} · ${event.symbol}`,

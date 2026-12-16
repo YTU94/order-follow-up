@@ -1,4 +1,5 @@
 "use client";
+import { restoreMarketData } from "../../lib/market-storage";
 import { usageHeaders } from "../../lib/analytics/client";
 
 import { useEffect, useRef, useState } from "react";
@@ -41,7 +42,7 @@ async function request<T>(url: string, body?: object) {
     method: body ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(10_000),
     ...(body ? { headers: { ...usageHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
   });
-  const result = await response.json();
+  const result = restoreMarketData(await response.json());
   if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "service_unavailable");
   return result as T;
 }

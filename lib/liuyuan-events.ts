@@ -1,3 +1,4 @@
+import { marketJson } from "./market-storage.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { liuyuanSource } from "./catalog.ts";
@@ -71,7 +72,7 @@ export async function collectLiuyuanEvents(read?: LiuyuanPageReader) {
       INSERT INTO position_events (account_key, source, message_id, kind, event_at, event)
       SELECT ${account}, ${liuyuanSource}, (item->>'messageId')::bigint, item->'change'->>'kind',
         to_timestamp((item->'change'->>'at')::double precision / 1000), item
-      FROM saved CROSS JOIN jsonb_array_elements(${JSON.stringify(events)}::jsonb) AS batch(item)
+      FROM saved CROSS JOIN jsonb_array_elements(${marketJson(events)}::jsonb) AS batch(item)
       ON CONFLICT (account_key, source, message_id) DO NOTHING RETURNING 1
     )
     SELECT count(*)::int AS added FROM inserted`;

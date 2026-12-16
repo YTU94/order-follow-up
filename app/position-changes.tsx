@@ -1,3 +1,4 @@
+import { number as quantity } from "../lib/numbers";
 import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
 import { dedupeChanges } from "../lib/position-lifecycle";
@@ -8,7 +9,6 @@ import { reportHref } from "../lib/site";
 import { timeText } from "./feed-ui";
 
 const labels = { open: "开仓", add: "加仓", reduce: "减仓", close: "平仓", leverage: "杠杆调整" };
-const quantity = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 15 });
 const changeKey = (row: ChangesPage["changes"][number]) => (row.source ?? "") + ":" + row.id;
 
 export function mergeChanges(previous: ChangesPage, page: ChangesPage): ChangesPage {

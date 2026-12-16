@@ -1,3 +1,4 @@
+import { marketJson } from "../market-storage.ts";
 import { db } from "../db.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { telegramRecentMs } from "../liuyuan-telegram.ts";
@@ -24,7 +25,7 @@ async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
   const exits = follows ? followExitEvents(events) : [];
   // Advance the baseline and enqueue deliveries together. A competing worker must match the same prior snapshot.
   const [updated] = await db()`WITH advanced AS (
-    INSERT INTO telegram_observations(account,observed_at,source,holdings) VALUES(${profile.key},${updatedAt},${source},${JSON.stringify(holdings)}::jsonb)
+    INSERT INTO telegram_observations(account,observed_at,source,holdings) VALUES(${profile.key},${updatedAt},${source},${marketJson(holdings)}::jsonb)
     ON CONFLICT(account) DO UPDATE SET observed_at=excluded.observed_at,source=excluded.source,holdings=excluded.holdings
     WHERE telegram_observations.observed_at=${prev?.at ?? null}::timestamptz AND telegram_observations.observed_at<excluded.observed_at RETURNING account
   ) SELECT telegram_enqueue(${batch}::jsonb),
