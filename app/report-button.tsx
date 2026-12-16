@@ -68,6 +68,6 @@ export function ReportButton({ report, label }: { report: Report; label?: string
   const { t, language } = useLanguage();
   const select = useContext(SelectReport);
   const action = label ?? t("生成战报");
-  return <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${action} · ${report.title}`}
+  return <button type="button" className="report-trigger" title={action} aria-haspopup="dialog" aria-label={`${action} · ${report.title}`}
     onClick={() => select?.({ report, language })}><ImageDown aria-hidden="true" size={15} />{action}</button>;
 }

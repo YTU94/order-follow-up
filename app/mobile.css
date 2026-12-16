@@ -75,24 +75,25 @@
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
   }
   .mobile-ui .table-scroll tbody tr {
-    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:center;
-    gap:6px 8px; padding:9px 12px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums;
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.3fr);
+    gap:10px; padding:12px; border-top:1px solid var(--line);
   }
   .mobile-ui .table-scroll :is(th,td) { padding:0; min-width:0; white-space:normal; border:0; overflow-wrap:anywhere; font-size:.83rem }
   .mobile-ui .table-scroll :is(th,.instrument) { display:contents }
   .mobile-ui .table-scroll .coin { display:none }
-  .mobile-ui .instrument strong { grid-area:1/1; font-size:1rem }
+  .mobile-ui .instrument strong { grid-area:1/1; align-self:center; font-size:1rem }
   .mobile-ui .instrument strong a { display:inline-flex; min-height:44px; min-width:44px; align-items:center }
-  .mobile-ui .table-scroll td:nth-child(2) { grid-area:1/2; display:flex; flex-wrap:wrap; align-items:center; gap:5px }
-  .mobile-ui .table-scroll td:nth-child(6) { grid-area:1/3; text-align:right; font-weight:650 }
-  .mobile-ui .table-scroll td:nth-child(5) { text-align:right }
+  .mobile-ui .table-scroll td:nth-child(2) { grid-area:1/2; align-self:center }
+  .mobile-ui .table-scroll .numeric-cell { text-align:start }
+  .mobile-ui .table-scroll td:nth-child(6) { grid-area:1/3; text-align:end }
   .mobile-ui .table-scroll [data-label]::before { content:attr(data-label); display:block; font-size:.7rem; color:var(--muted); font-weight:500; margin-bottom:2px }
   .mobile-ui .table-scroll .time-cell { grid-area:3/1/auto/-1; font-size:.75rem; line-height:1.5 }
   .mobile-ui .table-scroll .time-cell::before { display:inline; margin-right:6px }
   .mobile-ui .time-cell small { display:inline; margin-left:6px; line-height:1.3 }
-  .mobile-ui .actions-cell { grid-area:4/1/auto/-1 }
-  .mobile-ui .position-actions :is(.report-trigger,.follow-trigger) { flex:1; min-height:44px; justify-content:center; padding:4px; overflow-wrap:normal }
-  .mobile-ui .position-actions .report-trigger:first-child { border-radius:10px; background:#eef3ff; font-size:.8rem }
+  .mobile-ui .positions-table .actions-cell { grid-area:4/1/auto/-1; position:static; z-index:auto; width:auto; padding:8px 0 0; border-top:1px solid var(--line); box-shadow:none }
+  .mobile-ui .position-actions { flex-wrap:wrap }
+  .mobile-ui .position-actions :is(.report-trigger,.follow-trigger) { min-width:44px; min-height:44px }
+  .mobile-ui .position-actions .report-trigger { gap:5px; font-size:.78rem; background:#f1f5ff }
   .mobile-ui .position-actions .follow-trigger { color:white; background:var(--blue); border:0; border-radius:10px }
   .mobile-ui .activity-titlebar { margin:0; padding:0 }
   .mobile-ui .activity-titlebar h1 { font-size:1.18rem }
