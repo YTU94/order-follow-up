@@ -5,6 +5,7 @@ import { parseAction, processUpdate } from "../lib/telegram/webhook.ts";
 import { followExitEvents, messageFor, observationEvents, prepareEvent, quantities } from "../lib/telegram/events.ts";
 import { profiles } from "../lib/catalog.ts";
 import { db } from "../lib/db.ts";
+import { marketJson, parseMarketJson } from "../lib/market-storage.ts";
 import { deliverAlerts } from "../lib/telegram/notifier.ts";
 
 process.env.NEXT_PUBLIC_APP_URL ||= "https://example.com";
@@ -23,17 +24,48 @@ const changes=observationEvents(profile,prev,next); assert.deepEqual(changes.map
 assert.equal(changes[0].changePct,-20);
 assert.equal(observationEvents(profile,obs(0,stamp-3000),next)[0].changePct,100);
 assert.equal(observationEvents(profile,prev,obs(0,stamp))[0].changePct,-100);
+assert.equal(observationEvents(profile,prev,obs(120,stamp))[0].action,"加仓");
 assert.equal(quantities({positions:[{quantity:null}]}),null);
-const escaped=messageFor({...changes[0],summary:"<unsafe> &"});assert.ok(escaped.text.includes("&lt;unsafe&gt; &amp;"));
-assert.ok(escaped.reply_markup.inline_keyboard[0][0].url.endsWith("/trader/aoying"));
+const legacy = messageFor({ ...changes[0], position: undefined, targetName: "<trader>", summary: "<unsafe> &" });
+assert.match(legacy.text, /【&lt;trader&gt;】.*【详情】<\/b>&lt;unsafe&gt; &amp;/s);
+assert.ok(legacy.reply_markup.inline_keyboard[0][0].url.endsWith("/trader/aoying"));
+
+const okx = profiles.find(p => p.key === "aoying-okx");
+const source = "OKX 公开接口";
+const row = { id: "1", instrument: "ETH-USDT-SWAP", side: "short", unit: "张", quantity: 125,
+  currency: "USDT", leverage: 10, entry: 3200, price: 3290, margin: 400, pnl: -112.5, roi: -.28125,
+  openedAt: Date.parse("2026-12-15T14:20:00Z"), closedAt: null };
+const at = "2026-12-15T15:14:00.000Z";
+const before = { at: "2026-12-15T15:12:00.000Z", source, holdings: parseMarketJson(marketJson(quantities({ source, positions: [row] }))) };
+const close = { at, source, holdings: [] };
+const [closed, ethClosed] = observationEvents(okx, before, close);
+const card = messageFor(closed);
+assert.equal(card.text, [
+  "<b>【熬鹰 · OKX】</b>", "", "🚨 <b>平仓提醒</b>", "<b>【合约】</b>ETH-USDT-SWAP · 永续 · 10x",
+  "<b>【方向】</b>做空 🟥", "<b>【持仓量】</b>125 → 0 张（-100%）", "<b>【开仓均价】</b>3,200 USDT",
+  "<b>【平仓前标记价】</b>3,290 USDT", "<b>【平仓前保证金】</b>400.00 USDT",
+  "<b>【平仓前浮动盈亏】</b>-112.50 USDT（-28.13%）", "<b>【开仓时间】</b>2026/12/15 22:20:00",
+  "<b>【平仓前采样】</b>2026/12/15 23:12:00", "<b>【观察时间】</b>2026/12/15 23:14:00（北京时间）",
+].join("\n"));
+assert.deepEqual(card.link_preview_options, { is_disabled: true });
+const assetCard = messageFor(ethClosed);
+assert.match(assetCard.text, /【订阅】<\/b>ETH/);
+assert.ok(assetCard.reply_markup.inline_keyboard[0][0].url.endsWith("/watch/eth"));
+const [reduced] = observationEvents(okx, before, { ...close, holdings: quantities({ source, positions: [{ ...row, quantity: 100, price: 3300 }] }) });
+assert.match(messageFor(reduced).text, /【持仓量】<\/b>125 → 100 张（-20%）\n.*【标记价】<\/b>3,300 USDT/s);
+const aggregated = { ...before, holdings: quantities({ source, positions: [row, { ...row, id: "2", quantity: 75 }] }) };
+const aggregateCard = messageFor(observationEvents(okx, aggregated, close)[0]);
+assert.match(aggregateCard.text, /【持仓量】<\/b>200 → 0 张（-100%）/);
+assert.doesNotMatch(aggregateCard.text, /10x|标记价|开仓时间|浮动盈亏/);
+
 assert.deepEqual(followExitEvents(changes), []);
 const exits = followExitEvents(observationEvents(profile, prev, obs(50, stamp)));
 assert.equal(exits.length, 1, "The trader and symbol subscription aliases must produce one follow exit alert");
 assert.equal(exits[0].traderId, profile.key);
 assert.equal(exits[0].side, "long");
 assert.equal(followExitEvents(observationEvents(profile, prev, obs(0, stamp)))[0].action, "平仓");
-const exitText = messageFor({ ...exits[0], summary: "<unsafe>" }, true);
-assert.match(exitText.text, /逃顶提醒.*&lt;unsafe&gt;/s);
+const exitText = messageFor(exits[0], true);
+assert.match(exitText.text, /逃顶提醒 · 减仓.*【持仓量】<\/b>100 → 50 BTC（-50%）/s);
 assert.equal(new URL(exitText.reply_markup.inline_keyboard[0][0].url).pathname, "/my-follows");
 assert.deepEqual(await processUpdate({update_id:2,message:{chat:{id:2,type:"group"},from:{id:3},text:"/start"}}),{});
 const inline = await processUpdate({ update_id: 3, inline_query: { id: "fixture", query: "???" } });

@@ -1,5 +1,5 @@
-import { number, percentagePoints } from "../numbers.ts";
-import { assetOf, type Holding, type Snapshot } from "../model.ts";
+import { money, number, percent, percentagePoints, valueText } from "../numbers.ts";
+import { assetOf, type Holding, type Position, type PositionChange, type Snapshot } from "../model.ts";
 import { compareHoldings } from "../position-changes.ts";
 import { traderSlug, topicPath } from "../topics.ts";
 import { profiles, type Profile } from "../catalog.ts";
@@ -7,10 +7,18 @@ import { followInstrument } from "../position-follow.ts";
 import { myFollowsPath } from "../site.ts";
 import { appLink, targetById } from "./targets.ts";
 
+type PositionMetrics = Pick<Position, "currency" | "leverage" | "entry" | "price" | "margin" | "pnl" | "roi" | "openedAt" | "openingSource">;
+type ObservedHolding = Holding & { metrics?: PositionMetrics };
+type PositionDetails = Pick<PositionChange, "before" | "after" | "unit"> & {
+  accountName: string;
+  platform: Profile["platform"];
+  snapshot?: PositionMetrics & { at: string };
+};
+
 export type PositionEvent = {
   targetId: string; targetName: string; action: "开仓" | "加仓" | "减仓" | "平仓";
   symbol: string; changePct: number; summary: string; detailUrl: string; at?: string; eventId?: string;
-  traderId?: string; side?: Holding["side"];
+  traderId?: string; side?: Holding["side"]; position?: PositionDetails;
 };
 export type Alert = PositionEvent & { at: string; eventKey: string };
 export const actions = { open: "开仓", add: "加仓", reduce: "减仓", close: "平仓" } as const;
@@ -24,32 +32,51 @@ export function prepareEvent(event: PositionEvent): Alert {
   return { ...event, at, eventKey: event.eventId ?? [event.targetId,event.symbol,event.action,at].join(":") };
 }
 
-export function quantities(snapshot: Snapshot): Holding[] | null {
+const holdingKey = ({ instrument, side }: Pick<Holding, "instrument" | "side">) => `${instrument}:${side}`;
+
+export function quantities(snapshot: Snapshot): ObservedHolding[] | null {
   if (snapshot.nextCursor || (snapshot.source === "OKX 公开接口" && snapshot.positions.length >= 100)) return null;
-  const rows = new Map<string,Holding>(), ids = new Set<string>();
+  const rows = new Map<string, ObservedHolding>(), ids = new Set<string>();
   for (const row of snapshot.positions) {
-    if (!row.side || !row.unit || row.quantity === null || !Number.isFinite(row.quantity) || row.quantity <= 0 || ids.has(row.id)) return null;
-    ids.add(row.id);
-    const key = row.instrument + ":" + row.side, prev = rows.get(key);
-    if (prev && prev.unit !== row.unit) return null;
-    rows.set(key, { instrument: row.instrument, side: row.side, unit: row.unit, quantity: (prev?.quantity ?? 0) + row.quantity });
+    const { id, instrument, side, unit, quantity } = row;
+    if (!side || !unit || quantity === null || !Number.isFinite(quantity) || quantity <= 0 || ids.has(id)) return null;
+    ids.add(id);
+    const holding = { instrument, side, unit, quantity };
+    const key = holdingKey(holding), previous = rows.get(key);
+    if (previous) {
+      if (previous.unit !== unit) return null;
+      // The total size spans multiple positions, so individual prices and P&L do not describe it.
+      rows.set(key, { ...holding, quantity: previous.quantity + quantity });
+    } else {
+      const { currency, leverage, entry, price, margin, pnl, roi, openedAt, openingSource } = row;
+      rows.set(key, { ...holding, metrics: { currency, leverage, entry, price, margin, pnl, roi, openedAt, openingSource } });
+    }
   }
   return [...rows.values()];
 }
 
-export type Observation = { at: string; source: string; holdings: Holding[] };
+export type Observation = { at: string; source: string; holdings: ObservedHolding[] };
 export function observationEvents(profile: Profile, previous: Observation | undefined, next: Observation): Alert[] {
   const at = Date.parse(next.at), before = previous && Date.parse(previous.at);
   if (!previous || !before || previous.source !== next.source || at <= before || at - before > 30 * 60000) return [];
   const changes = compareHoldings({ id: previous.at, at: before, holdings: previous.holdings }, { id: next.at, at, holdings: next.holdings });
+  if (!changes.length) return [];
+  const oldHoldings = new Map(previous.holdings.map(row => [holdingKey(row), row]));
+  const newHoldings = new Map(next.holdings.map(row => [holdingKey(row), row]));
   return changes.flatMap(change => {
     const pct = change.before === 0 ? 100 : 100 * (change.after - change.before) / change.before;
     const trader = targetById(traderSlug(profile))!, asset = targetById(assetOf(change.instrument).toLowerCase());
+    const closed = change.kind === "close";
+    const metrics = (closed ? oldHoldings : newHoldings).get(holdingKey(change))?.metrics;
+    const position: PositionDetails = {
+      accountName: profile.name, platform: profile.platform, before: change.before, after: change.after, unit: change.unit,
+      snapshot: metrics && { ...metrics, at: closed ? previous.at : next.at },
+    };
     return [trader, ...(asset?.kind === "watch" ? [asset] : [])].map(target => prepareEvent({
       targetId: target.slug, targetName: target.name, action: actions[change.kind], symbol: change.instrument, changePct: pct,
       summary: `${profile.name} · ${profile.platform} · ${change.side === "long" ? "多仓" : "空仓"} · ${number.format(change.before)} → ${number.format(change.after)} ${change.unit}`,
       detailUrl: topicPath(target), at: next.at, eventId: profile.key + ":" + change.id,
-      traderId: profile.key, side: change.side,
+      traderId: profile.key, side: change.side, position,
     }));
   });
 }
@@ -65,13 +92,51 @@ export function followExitEvents(events: Alert[]): Alert[] {
   });
 }
 
-const escapeHtml = (value: string) => value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const field = (label: string, value: string) => `<b>【${label}】</b>${escapeHtml(value)}`;
+const beijingTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
+});
+const actionIcon = { 开仓: "🆕", 加仓: "➕", 减仓: "➖", 平仓: "🚨" };
+
+function positionFields(event: Alert, { before, after, unit, snapshot }: PositionDetails, pct: string) {
+  const { action, side, symbol } = event;
+  const perp = symbol.endsWith("-SWAP");
+  const leverage = snapshot?.leverage;
+  const contract = [symbol, perp && "永续", leverage != null && leverage > 0 && `${number.format(leverage)}x`]
+    .filter(Boolean).join(" · ");
+  const lines = [field("合约", contract)];
+  if (side) lines.push(field("方向", side === "long" ? "做多 🟩" : "做空 🟥"));
+  lines.push(field("持仓量", `${number.format(before)} → ${number.format(after)} ${unit}（${pct}）`));
+  if (!snapshot) return lines;
+
+  const { currency, entry, price, margin, pnl, roi, openedAt, openingSource } = snapshot;
+  const quote = perp ? /^[A-Z0-9]+-([A-Z0-9]+)-SWAP$/.exec(symbol)?.[1] : /(USDT|USDC)(?:_\d{6})?$/.exec(symbol)?.[1];
+  const priceText = (value: number) => number.format(value) + (quote ? ` ${quote}` : "");
+  const prefix = action === "平仓" ? "平仓前" : "";
+  if (entry !== null && entry > 0) lines.push(field("开仓均价", priceText(entry)));
+  if (price !== null && price > 0) lines.push(field(`${prefix}标记价`, priceText(price)));
+  if (margin !== null && currency) lines.push(field(`${prefix}保证金`, `${money.format(margin)} ${currency}`));
+  if (pnl !== null && currency) {
+    const rate = roi === null ? "" : `（${percent.format(roi)}）`;
+    lines.push(field(`${prefix}浮动盈亏`, `${valueText(pnl, money, true)} ${currency}${rate}`));
+  }
+  if (openedAt) lines.push(field("开仓时间", beijingTime.format(openedAt) + (openingSource === "币安最新交易记录" ? "（推算）" : "")));
+  if (prefix) lines.push(field("平仓前采样", beijingTime.format(new Date(snapshot.at))));
+  return lines;
+}
+
 export function messageFor(event: Alert, followExit = false) {
-  const pct = percentagePoints.format(event.changePct);
-  const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false }).format(new Date(event.at));
-  const title = `${followExit ? "逃顶提醒 · " : ""}${event.action} · ${escapeHtml(event.symbol)}`;
-  const context = followExit ? "\n公开仓位异动已触发提醒。请查看你的模拟跟单。" : "";
+  const pct = `${percentagePoints.format(event.changePct)}%`;
+  const position = event.position;
+  const subject = position ? `${position.accountName} · ${position.platform}` : event.targetName;
+  const title = followExit ? `🚨 <b>逃顶提醒 · ${escapeHtml(event.action)}</b>` : `${actionIcon[event.action]} <b>${escapeHtml(event.action)}提醒</b>`;
+  const lines = position ? positionFields(event, position, pct) : [field("合约", event.symbol), field("数量变动", pct), field("详情", event.summary)];
+  if (position && !followExit && targetById(event.targetId)?.kind === "watch") lines.push(field("订阅", event.targetName));
+  lines.push(field(position ? "观察时间" : "事件时间", `${beijingTime.format(new Date(event.at))}（北京时间）`));
   const button = followExit ? { text: "查看我的跟单", url: appLink(myFollowsPath) } : { text: "查看完整持仓与图表", url: appLink(event.detailUrl) };
-  return { parse_mode: "HTML", text: `<b>${title}</b>\n${escapeHtml(event.targetName)} · 仓位数量变动 ${escapeHtml(pct)}%\n${escapeHtml(event.summary)}\n${time}（北京时间）${context}`,
-    reply_markup: { inline_keyboard: [[button]] } };
+  return {
+    parse_mode: "HTML", text: [`<b>【${escapeHtml(subject)}】</b>`, "", title, ...lines].join("\n"),
+    link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[button]] },
+  };
 }
