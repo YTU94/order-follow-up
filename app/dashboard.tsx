@@ -1,6 +1,7 @@
 "use client";
 
 import { switchTrader } from "../lib/analytics/client";
+import { AccountTools, VisitSummary, rememberAccount } from "./return-visit";
 import { MobileNav } from "./mobile-nav";
 import Link from "next/link";
 import { PositionsTable } from "./positions-table";
@@ -213,12 +214,13 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <button className="mobile-toggle" type="button" aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
                 {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All accounts":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
               </button>
+              {process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <AccountTools profile={selected} history={history}/>}
               <Link prefetch={false} href="/request-trader" className="profile-request-link">
                 <Plus size={15} aria-hidden="true" />{t("申请追踪交易员")}
               </Link>
             </div>
             <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
-              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
+              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { rememberAccount(profile.key); if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
                 <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
                 {profile.key === selected.key && <Check size={15} className="profile-check" />}
@@ -244,6 +246,8 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
           <div className="workspace">
             <section className="panel positions-panel" aria-labelledby="positions-title">
+              {showChanges && process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <VisitSummary key={selected.key} profile={selected}
+                page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError}/>}
               <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
                 <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
                 {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>

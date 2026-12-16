@@ -15,11 +15,11 @@ export function mergeChanges(previous: ChangesPage, page: ChangesPage): ChangesP
   if (previous.basis !== page.basis || previous.source !== page.source) return page;
   const known = new Map(previous.changes.map(change => [changeKey(change), change]));
   for (const change of page.changes) known.set(changeKey(change), change);
-  return { ...page, trades: page.trades ?? previous.trades, tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
+  return { ...page, checkedAt:previous.checkedAt,confirmed:page.confirmed??previous.confirmed, trades: page.trades ?? previous.trades, tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
 }
 
-export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction }: {
-  profile: Profile; page?: ChangesPage | null; state?: string;
+export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction, embedded }: {
+  embedded?: boolean; profile: Profile; page?: ChangesPage | null; state?: string;
   busy: boolean; load: (cursor?: string) => void; pagingError: boolean; term: string; direction: string;
 }) {
   const { t, language } = useLanguage();
@@ -31,7 +31,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
   const hasTrades = Boolean(page?.trades?.length);
   const trades = page?.trades?.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction));
   const exchange = profile.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录";
-  return <div className="position-changes" id="changes">
+  return <div className="position-changes" id={embedded?undefined:"changes"}>
     {hasTrades ? <div className="segments" role="group" aria-label={t("仓位变动记录")}>
       <button type="button" aria-pressed={!showReports} onClick={() => setShowReports(false)}>{t("最新交易记录")}</button>
       <button type="button" aria-pressed={showReports} onClick={() => setShowReports(true)}>{t("最近仓位变动")}</button>

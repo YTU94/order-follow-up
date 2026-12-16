@@ -1,5 +1,5 @@
 "use client";
-import { record, usageHeaders } from "../../lib/analytics/client";
+import { usageHeaders } from "../../lib/analytics/client";
 
 import { useEffect, useRef, useState } from "react";
 import type { FollowCount, FollowOverview, SimulatedFollow } from "../../lib/follows/types";
@@ -234,7 +234,6 @@ export function useSimulatedFollows(enabled: boolean, sessionHint: boolean, bind
   }
 
   async function create(traderId: string, positionRef: string, virtualMargin: number, notifyOnExit: boolean) {
-    record("follow_start","follows",{account:traderId});
     await ensure();
     const [symbol, side] = positionRef.split(":");
     await mutate({ action: "create", traderId, positionRef, virtualMargin, notifyOnExit }, `${traderId}/${symbol}/${side}`);

@@ -1,3 +1,4 @@
+import { matchOrderEvidence } from "./order-evidence.ts";
 import { profiles } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { db } from "./db.ts";
@@ -9,7 +10,7 @@ export type PositionRef = Pick<Position,"id"|"instrument"|"side"|"closedAt"> & {
 type Interval = {ref:PositionRef;start:number|null;end:number;confirmed:boolean};
 type Statement = {channel:string;post_id:string;author:string;url:string;body:string;excerpt:boolean;linkable:boolean;at:number;seen:number|null};
 type Event = {account:string;source:Source;id:string;seen:number;change?:PositionChange;closed?:Position};
-type Operation = {kind:PositionChange["kind"];id:string;account:string;at:number;seen:number|null;change:PositionChange;observation?:number};
+type Operation = {kind:PositionChange["kind"];id:string;account:string;at:number;seen:number|null;change:PositionChange;observation?:number;evidence?:PositionChange[]};
 type Post = {kind:"post";id:string;at:number;seen:number|null;post:Statement;related:PositionRef[]};
 export type TimelineItem = Operation | Post;
 export type TimelinePage = {links?:[string,PositionRef[]][];items:TimelineItem[];next?:string;partial:boolean;since:number};
@@ -41,21 +42,21 @@ export function relatedPositions(post:Pick<Statement,"body"|"at"|"linkable">,int
   return refs;
 }
 
-const samePosition=(a:PositionChange,b:PositionChange)=>a.instrument===b.instrument && a.side===b.side && a.unit===b.unit;
-
-// An exchange sequence may explain one net observation. Never collapse unrelated orders just because their timestamps are close.
-export function reconciledOrders(events:Event[],orders:PositionChange[]):Operation[] {
+// Keep source evidence on the final fill of a uniquely matched chain.
+export function reconciledOrders(events:Event[],orders:PositionChange[],evidence=new Map<PositionChange,PositionChange[]>()):Operation[] {
   const result:Operation[]=[];
-  const changes=events.flatMap(e=>e.change?[{...e.change,source:e.source}]:[]);
+  const changes=events.flatMap(e=>e.change?[{...e.change,source:e.source,recordedAt:e.seen}]:[]);
   const archive=new Map(events.map(e=>[e.source+"/"+e.change?.id,e]));
   const account=events[0]?.account;
-  for(const change of dedupeChanges(changes)) {
-    if(change.kind==="leverage")continue;
+  const unique=dedupeChanges(changes).filter((c):c is PositionChange & {observation?:Pick<PositionChange,"id"|"at"|"source">}=>c.kind!=="leverage");
+  const matched=new Set<PositionChange>();
+  for(const group of matchOrderEvidence(unique,orders)){
+    group.events.forEach(c=>matched.add(c));
+    evidence.set(group.orders.at(-1)!,group.events);
+  }
+  for(const change of unique){
+    if(matched.has(change))continue;
     const e=archive.get(change.source+"/"+change.id)!;
-    const nearby=orders.filter(o=>samePosition(change,o) && Math.abs(o.at-change.at)<=matchWindowMs);
-    const matching=nearby.filter(o=>o.before===change.before && o.after===change.after && o.kind===change.kind);
-    if(matching.length===1 || (nearby.length>1 && nearby[0].before===change.before && nearby.at(-1)!.after===change.after &&
-      nearby.every((o,i)=>!i || (nearby[i-1].after===o.before && o.before!==0))))continue;
     result.push({kind:change.kind,id:"e:"+e.id,account,at:change.at,change,seen:e.seen,observation:change.observation?.at});
   }
   return result;
@@ -120,12 +121,15 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
       const confirmed=!!start && (!closedAt || source!=="监测平仓记录" || !!trace?.changes.length);
       intervals.push({ref,start,end:closedAt && trace?.changes.length?trace.changes.at(-1)!.at:at,confirmed});
       if(!trace?.changes.length)continue;
-      for(const c of trace.changes){
-        orders.push(c);
-        items.push({kind:c.kind,id:["t",account,instrument,side,c.at,c.before,c.after,c.id].join(":"),account,at:c.at,seen:null,change:c});
-      }
+      orders.push(...trace.changes);
     }
-    items.push(...reconciledOrders(events,orders.sort((a,b)=>a.at-b.at)));
+    const evidence=new Map<PositionChange,PositionChange[]>();
+    items.push(...reconciledOrders(events,orders,evidence));
+    for(const c of orders) {
+      const sources=evidence.get(c);
+      items.push({kind:c.kind,id:["t",account,c.instrument,c.side,c.at,c.before,c.after,c.id].join(":"),account,
+        at:c.at,seen:null,change:c,evidence:sources});
+    }
   }
   for(const post of posts as Statement[]) {
     const links=canLink?relatedPositions(post,intervals):[];

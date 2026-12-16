@@ -12,6 +12,8 @@ function Visits() {
   const path=usePathname(), query=useSearchParams();
   const account = profiles.find(p=>p.key===query.get("account"))?.key ?? defaultProfile.key;
   const last = useRef("");
+  const editor=profiles.find(p=>p.key===query.get("trader"))?.key;
+  const position=query.get("position");
   const defaultLanding=path==="/" && !query.has("account") && !query.has("symbol");
   useEffect(()=>{
     const [,part,slug]=path.split("/");
@@ -19,14 +21,15 @@ function Visits() {
     const positions=page==="overview" || page==="history";
     const channel=page==="activity" ? channels.find(c=>c.key===(slug||"x"))?.key : undefined;
     if(!["overview","activity","history","sources","follows","notifications","request","trader","watch","strategy"].includes(page)) return;
-    const route = path+(positions?account:"");
+    const route = path+(positions?account:page==="follows" && editor?editor+position:"");
     function view() {
       if(document.hidden || last.current===route) return;
       last.current=route;
       const manual=positions && consumeSwitch(account);
       const fields={account:positions?account:undefined,channel,target:page==="trader"?slug:undefined};
-      record("view",page,{...fields,entry:manual?"manual":defaultLanding?"default":document.referrer?"link":"direct"});
-      if(manual) record("trader_switch",page,{account,entry:"manual"});
+      record("view",page,{...fields,entry:manual || (defaultLanding?"default":document.referrer?"link":"direct")});
+      if(manual) record("trader_switch",page,{account,entry:manual});
+      if(page==="follows" && editor && position && document.querySelector(".follow-editor form"))record("follow_start","follows",{account:editor});
       if(channel) record("activity",page,{channel});
       if(page==="history") record("history",page,{account,entry:document.querySelector("table tbody tr")?"available":
         document.querySelector(".empty a")?"unsupported":"empty"});
@@ -42,7 +45,7 @@ function Visits() {
     });
     if(observer) document.querySelectorAll(".follow-trigger").forEach(a=>observer.observe(a));
     return ()=>{ document.removeEventListener("visibilitychange",view);if(observer)observer.disconnect(); };
-  },[path,account,defaultLanding]);
+  },[path,account,defaultLanding,editor,position]);
   return null;
 }
 
@@ -52,7 +55,7 @@ export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
   const [mode,setMode]=useState("loading"), [open,setOpen]=useState(false), [error,setError]=useState(false);
   const [busy,setBusy]=useState(false);
   useEffect(()=>{
-    if (!enabled || navigator.webdriver) return;
+    if (!enabled || navigator.webdriver || /bot|spider|crawl|headless|preview|lighthouse|playwright/i.test(navigator.userAgent)) return;
     function restore() {
       const value=choice();
       setActive(value==="accept");
@@ -94,8 +97,13 @@ export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
   if(mode==="loading")return null;
   return <>
     {mode==="accept" && <><Visits/><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}
-    <aside className="usage-panel">
-      {!mode || open ? <>
+    {!mode && !open && <aside className="usage-notice">
+      <button onClick={()=>setOpen(true)}>{en?"Anonymous usage stats · Details":"匿名使用统计 · 了解详情"}</button>
+      <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许"}</button>
+      <button disabled={busy} onClick={()=>choose("reject")}>{en?"Decline":"拒绝"}</button>
+    </aside>}
+    <aside className="usage-panel" data-open={open} id="privacy-settings">
+      {open ? <>
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
         <p>{en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
@@ -103,7 +111,7 @@ export function AnalyticsPreferences({enabled}:{enabled:boolean}) {
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}
           <button disabled={busy} onClick={()=>choose("reject")}>{mode==="accept"?(en?"Withdraw and erase":"撤回并删除"):(en?"Decline":"拒绝")}</button>
           <button disabled={busy} onClick={()=>choose("exclude")}>{en?"Exclude test device":"排除此管理或测试设备"}</button>
-          {mode && <button onClick={()=>setOpen(false)}>{en?"Close":"关闭"}</button>}
+          <button onClick={()=>setOpen(false)}>{en?"Close":"关闭"}</button>
         </div>
         {error && <p role="alert">{en?"Could not save or erase. Retry.":"操作未完成，请重试。"}</p>}
       </> : <button onClick={()=>setOpen(true)}>{en?"Privacy settings":"隐私与统计设置"}</button>}

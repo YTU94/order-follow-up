@@ -15,6 +15,7 @@ export function setActive(allowed:boolean) {
   if (!allowed) {
     queue.length=0;
     clearTimeout(timer);
+    timer=0;
     session="";
     try { sessionStorage.removeItem(sessionKey); } catch {}
   }
@@ -26,7 +27,10 @@ function sessionId() {
     const stored = sessionStorage.getItem(sessionKey);
     if (stored) [session,last] = JSON.parse(stored);
   } catch {}
-  if (!session || now-last >= 1800000) session = crypto.randomUUID();
+  if (typeof session!=="string" || !/^[a-f0-9-]{36}$/.test(session) || !Number.isFinite(last) || now-last >= 1800000) {
+    if(queue.length)flush();
+    session = crypto.randomUUID();
+  }
   last=now;
   try { sessionStorage.setItem(sessionKey,JSON.stringify([session,last])); } catch {}
   return session;
@@ -56,13 +60,14 @@ export function record(name:string,page:string,fields:Fields={}) {
   else if(!timer) timer=window.setTimeout(flush,3500);
   return id;
 }
-export function switchTrader(key:string) {
-  try { sessionStorage.setItem("pw.switch",JSON.stringify([key,Date.now()])); } catch {}
+export function switchTrader(key:string,resume=false) {
+  if(!active || choice()!=="accept")return;
+  try { sessionStorage.setItem("pw.switch",JSON.stringify([key,Date.now(),resume])); } catch {}
 }
 export function consumeSwitch(account:string) {
   try {
-    const [key,at]=JSON.parse(sessionStorage.getItem("pw.switch") || "[]");
+    const [key,at,resume]=JSON.parse(sessionStorage.getItem("pw.switch") || "[]");
     sessionStorage.removeItem("pw.switch");
-    return account===key && Date.now()-at < 30000;
+    return account===key && Date.now()-at < 30000 ? (resume?"resume":"manual"):false;
   } catch {return false;}
 }

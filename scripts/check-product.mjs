@@ -61,3 +61,38 @@ test("same-time pagination, multi-fill net changes and source deduplication",()=
   assert.equal(reconciledOrders(events,[{...change,after:15},{...change,before:15}]).length,0);
   assert.equal(reconciledOrders(events,[{...change,side:"short"}]).length,1);
 });
+
+import { advance, afterVisit, boundary, pageMissing, visitChanges } from "../lib/return-visit.ts";
+test("per-account baselines suppress backfill, refreshes and duplicates while retaining simultaneous new events",()=>{
+  const row={id:"one",kind:"add",instrument:"MINIMAXUSDT",unit:"MINIMAX",side:"long",before:10,after:12,source:"公开平仓信号",at:500,recordedAt:1001};
+  const sample={changes:[row,{...row,id:"snap",observed:true,source:"公开监测快照",at:510}]};
+  const first=visitChanges(sample);
+  assert.equal(first.length,1);
+  const base=boundary(sample,first);
+  assert.deepEqual(afterVisit(first,base),[]);
+  assert.deepEqual(afterVisit(sample.changes,base),[]);
+  const rows=[{...row,id:"late",at:100,recordedAt:2000},{...row,id:"new",at:500,recordedAt:1002},{...row,id:"second",at:600,recordedAt:1003}];
+  assert.deepEqual(afterVisit(rows,base).map(c=>c.id),["new","second"]);
+  const read=advance(base,boundary({changes:rows},rows));
+  assert.deepEqual(afterVisit(rows,read),[]);
+  assert.deepEqual(advance(read,base),read);
+  assert.equal(pageMissing({changes:rows.slice(1),nextCursor:"tg:1"},base),true);
+  assert.equal(pageMissing({changes:rows,nextCursor:"tg:1"},base),false);
+  assert.equal(visitChanges({...sample,confirmed:[{...row,id:"bn:1",source:"币安最新交易记录"}]}).length,1);
+  assert.equal(visitChanges({changes:[],trades:[{at:600,increase:true}]}).length,0);
+  assert.equal(visitChanges({changes:[{...row,kind:"leverage"}]}).length,0);
+});
+
+import { matchOrderEvidence } from "../lib/order-evidence.ts";
+test("MINIMAX partial broadcasts reconcile to a single complete fill only with continuous evidence",()=>{
+  const source="Telegram @liuyuan777";
+  const leg=(before,after,at)=>({id:String(at),source,kind:"add",instrument:"MINIMAXUSDT",side:"long",unit:"MINIMAX",at,before,after});
+  const chain=[leg(5000,6367.68,1797279467000),leg(6367.68,6717.23,1797288524000),leg(6717.23,10000,1797289003000)];
+  const order={...leg(5000,10000,1797288951506),source:"币安最新交易记录"};
+  assert.equal(matchOrderEvidence(chain,[order])[0].events.length,3);
+  assert.equal(visitChanges({changes:chain,confirmed:[order]}).length,1);
+  assert.deepEqual(matchOrderEvidence(chain.slice(1),[order]),[]);
+  assert.deepEqual(matchOrderEvidence(chain,[order,{...order}]),[]);
+  assert.deepEqual(matchOrderEvidence(chain,[{...order,at:order.at-200000}]),[]);
+  assert.deepEqual(matchOrderEvidence(chain,[{...order,side:"short"}]),[]);
+});

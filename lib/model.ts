@@ -84,10 +84,12 @@ export type PositionChange = Omit<Holding, "quantity"> & {
   at: number;
   source?: Source;
   observed?: boolean;
+  recordedAt?: number;
   executionPrice?: number | null;
 };
 export type LeverageChange = Omit<PositionChange, "kind"> & { kind: "leverage" };
 export type ChangesPage = {
+  checkedAt?: number; confirmed?: PositionChange[];
   trades?: CopyTrade[]; tradesStale?: boolean;
   source?: Source; changes: (PositionChange | LeverageChange)[]; basis?: "signal" | "snapshots";
   nextCursor?: string; incomplete?: boolean; storage?: "neon";

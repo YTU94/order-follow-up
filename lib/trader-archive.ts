@@ -117,7 +117,7 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
   const anchor = cursor && isTraderArchiveCursor(cursor) ? cursor.slice(3) : null;
   const [row] = await db()`
     WITH page AS (
-      SELECT archive_id, event_at, event
+      SELECT archive_id, event_at, recorded_at, event
       FROM position_events
       WHERE account_key = ${profile.key} AND source_event_id IS NOT NULL
         AND CASE WHEN ${history}::boolean THEN event ? 'close' ELSE event ?| ARRAY['change', 'leverage'] END
@@ -131,12 +131,12 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
     )
     SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}) AS progress,
       (SELECT count FROM sources) AS source_count, (SELECT first FROM sources) AS first_source,
-      coalesce(jsonb_agg(jsonb_build_object('id', archive_id::text, 'event', event) ORDER BY event_at DESC, archive_id DESC), '[]') AS items
+      coalesce(jsonb_agg(jsonb_build_object('id', archive_id::text, 'event', event, 'seen', floor(extract(epoch FROM recorded_at)*1000)) ORDER BY event_at DESC, archive_id DESC), '[]') AS items
     FROM page`;
-  const items = row.items as { id: string; event: TraderArchiveEvent }[];
+  const items = row.items as { id: string; seen: number; event: TraderArchiveEvent }[];
   const source = (row.source_count > 1 ? "公开历史归档" : row.first_source) as Source | null;
   return {
-    entries: items.slice(0, pageSize).map(item => item.event),
+    entries: items.slice(0, pageSize).map(({event,seen}) => event.change ? {...event,change:{...event.change,source:event.source,recordedAt:seen}} : event),
     nextCursor: items.length > pageSize ? "db:" + items[pageSize - 1].id : undefined,
     progress: row.progress as TraderArchiveProgress | null, source,
   };
@@ -187,7 +187,7 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
       changes.push({ id: event.id, instrument, side, before, after, kind: "leverage", unit: "×", at: event.at, source: event.source });
     }
   }
-  return { state, snapshot: { changes, nextCursor, storage: "neon", incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
+  return { state, snapshot: { changes, checkedAt:Date.parse(progress.checkedAt), nextCursor, storage: "neon", incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
 }
 
 // Resolve the row in the public archive first. The client never supplies quantities or time bounds.

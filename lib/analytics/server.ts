@@ -18,7 +18,9 @@ function hash(value: string) {
 
 export function identify(request: Request) {
   if (!enabled()) return;
-  const [id, expires, mac] = readPrivateCookie(request, cookie)?.split(".") ?? [];
+  const value=readPrivateCookie(request,cookie);
+  if (!value || value === "excluded."+hash("excluded")) return;
+  const [id, expires, mac] = value.split(".");
   if (!id || !uuid.test(id) || !(Number(expires) > Date.now()) || !mac || !/^[\w-]{43}$/.test(mac)) return;
   if (!timingSafeEqual(Buffer.from(hash(id + "." + expires)), Buffer.from(mac))) return;
   return hash("visitor/" + id);

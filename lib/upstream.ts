@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, type TradeBook } from "./copy-trades.ts";
+import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
@@ -389,12 +389,23 @@ export function changeFeed(profile: Profile, cursor?: string) {
   return storedFeed(feedKeys.change(profile), 55, async () => {
     const reading = await collectChanges(profile);
     if (profile.platform === "币安") {
+      // Reconcile only orders backed by the same public position snapshot in this read.
+      let current:Snapshot|undefined;
       const book = await (process.env.DATABASE_URL
-        ? db()`SELECT packet FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`.then(rows => rows[0]?.packet as BookReading | undefined)
+        ? db()`SELECT packet,(SELECT CASE WHEN ${profile.source==="telegram"} THEN packet->'snapshot'
+            ELSE packet->'current'->'snapshot' END FROM watch_feed WHERE feed_key=${profile.source==="telegram"
+              ?"positions/liuyuan/current/telegram":"job/trader-position-archive/"+profile.key}) AS positions
+          FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`.then(rows => {
+            current=rows[0]?.positions;
+            return rows[0]?.packet as BookReading | undefined;
+          })
         : copyTradeFeed(profile)).catch(() => null);
       if (!book?.snapshot?.trades.length) return reading;
       const snapshot: ChangesPage = reading.snapshot ?? { changes: [] };
-      return { state: reading.snapshot ? reading.state : book.state, snapshot: { ...snapshot,
+      const checked=book.snapshot;
+      const confirmed=current && book.state==="fresh" && Date.now()-checked.checkedAt<360000 ? current.positions.flatMap(p=>
+        tradeTrace(p,Date.parse(current!.updatedAt),checked)?.changes??[]).sort((a,b)=>b.at-a.at).slice(0,20):undefined;
+      return { state: reading.snapshot ? reading.state : book.state, snapshot: { ...snapshot,confirmed,
         trades: book.snapshot.trades.slice(0, 20), tradesStale: book.state !== "fresh" || Date.now() - book.snapshot.checkedAt > 360_000 } };
     }
     if (reading.snapshot && profile.okxCode) {

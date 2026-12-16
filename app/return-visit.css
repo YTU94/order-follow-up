@@ -1,0 +1,25 @@
+.account-tools { display:contents }
+.account-tools button,.account-tools summary,.visit-summary button,.saved-accounts a {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:44px; min-width:44px;
+  padding:4px; background:none; border:0; color:var(--blue); font-size:.81rem; font-weight:620; cursor:pointer
+}
+.account-tools .star-account[aria-pressed=true] { color:#925505 }
+.account-tools summary { color:var(--muted) }
+.account-tools details[open] { flex-basis:100%; order:3; color:var(--muted); font-size:.82rem }
+.account-tools details[open] summary { text-decoration:underline }
+.saved-accounts { display:flex; gap:10px; overflow:auto; white-space:nowrap; order:2; flex:1 0 100%; min-width:0 }
+.saved-accounts:empty { display:none }
+.saved-accounts a { flex:none; padding-inline:10px; border-radius:10px; background:#eef3ff }
+.visit-summary { padding:0 14px; background:#f2f6ff; border-bottom:1px solid var(--line); font-size:.81rem }
+.visit-summary>div:first-child { display:flex; align-items:center; gap:0 12px; min-height:44px; flex-wrap:wrap }
+.visit-summary>div:first-child button { margin-left:auto }
+.visit-summary .position-changes { padding-inline:0 }
+.visit-summary button:disabled { color:var(--muted) }
+@media(max-width:635px){
+  .mobile-ui .profile-heading { gap:0 3px }
+  .mobile-ui .profile-heading .profile-request-link,.account-tools button,.account-tools summary { font-size:.76rem; padding-inline:0 }
+  .mobile-ui .saved-accounts { margin-bottom:5px }
+  .mobile-ui .visit-summary { padding:0 10px }
+  .mobile-ui .visit-summary>div:first-child { gap:0 6px }
+  .mobile-ui .position-changes :is(.report-trigger,.button,.segments button) { min-height:44px }
+}

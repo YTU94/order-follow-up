@@ -70,6 +70,13 @@ function Results({query,related=false}:{query:string;related?:boolean}) {
         </>:<>
           <p>{t(profile!.platform)} · {number.format(item.change.before)} → {number.format(item.change.after)} {t(item.change.unit)}
           {" · "}<a href={profile!.url} target="_blank" rel="noopener noreferrer">{t(item.change.source??"公开监测快照")} ↗</a></p>
+          {item.evidence?.length && <details>
+            <summary>{en?"Matching reports":"对应播报"} · {item.evidence.length}</summary>
+            {item.evidence.map(c=><small key={c.source+":"+c.id} style={{display:"block"}}>
+              {t(c.source??"公开监测快照")} · {timeText(c.at,language)} · {c.before} → {c.after} {t(c.unit)}
+              {" · "}{en?"Archived":"本站入库"} {timeText(c.recordedAt??null,language)}
+            </small>)}
+          </details>}
           {item.observation && <small>{t("观测时间")} {timeText(item.observation,language)} · {t("数量一致")}</small>}
         </>}
         <small>{post?(en?"First seen":"首次监测"):(en?"Archived":"本站入库")} {timeText(item.seen,language)}</small>

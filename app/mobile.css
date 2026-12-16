@@ -37,13 +37,13 @@
   .mobile-ui .hero h1 { font-size:1rem; letter-spacing:-.03em; margin:8px 0 }
   .mobile-ui .hero .subscribe-link { max-width:48%; min-height:44px; font-size:.77rem; color:#304b9c; background:none; padding:2px 0; margin:0 }
   .mobile-ui .profile-section,.mobile-ui .profile-heading { margin:0 }
-  .mobile-ui .profiles { padding-block:0 2px; grid-auto-columns:minmax(112px,1fr); scroll-padding:3px }
+  .mobile-ui .profiles { padding-block:0 2px; grid-auto-columns:minmax(min(7rem,85%),1fr); scroll-padding:3px }
   .mobile-ui .profiles[data-all=true] { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .mobile-ui .profile { min-height:52px }
   .mobile-ui .mobile-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
   .mobile-ui .content:has(.profiles)>:is(.hero,.profile-section,.metrics) { order:-1 }
   .mobile-ui .metrics,.mobile-ui .metrics.with-performance { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }
-  .mobile-ui .metric { flex:1 1 24%; padding:7px 6px; overflow-wrap:anywhere }
+  .mobile-ui .metric { flex:1 1 max(4.7rem,24%); padding:7px 6px; overflow-wrap:anywhere }
   .mobile-ui .metric-label .icon-tile { display:none }
   .mobile-ui .metric-label h2 { font-size:.71rem }
   .mobile-ui .metric-number { font-size:1rem; margin-top:4px; letter-spacing:-.03em }

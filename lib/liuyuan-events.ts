@@ -99,9 +99,9 @@ async function eventPage(closesOnly: boolean, cursor?: string) {
   const before = cursor ? Number(cursor.slice(3)) : null;
   const [row] = await db()`
     SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey}) AS progress,
-      coalesce(jsonb_agg(event ORDER BY message_id DESC), '[]'::jsonb) AS events
+      coalesce(jsonb_agg(event || jsonb_build_object('seen',floor(extract(epoch FROM recorded_at)*1000)) ORDER BY message_id DESC), '[]'::jsonb) AS events
     FROM (
-      SELECT message_id, event FROM position_events
+      SELECT message_id, recorded_at, event FROM position_events
       WHERE account_key = ${account} AND source = ${liuyuanSource}
         AND (${before}::bigint IS NULL OR message_id < ${before}::bigint)
         AND (NOT ${closesOnly}::boolean OR kind = 'close')
@@ -109,7 +109,7 @@ async function eventPage(closesOnly: boolean, cursor?: string) {
     ) AS page`;
   const progress = row.progress as Progress | null;
   if (!progress?.lastSuccessAt) throw new Error("Liuyuan event backfill has not finished");
-  const rows = row.events as LiuyuanEvent[];
+  const rows = row.events as (LiuyuanEvent & {seen:number})[];
   const events = rows.slice(0, pageSize);
   const nextCursor = rows.length > pageSize ? "tg:" + events[pageSize - 1].messageId : undefined;
   const state: State = inSync(progress) ? "fresh" : "stale";
@@ -128,8 +128,9 @@ export async function liuyuanEventHistory(cursor?: string): Promise<Reading> {
 }
 
 export async function liuyuanEventChanges(cursor?: string): Promise<{ state: State; snapshot: ChangesPage }> {
-  const { events, nextCursor, state, incomplete } = await eventPage(false, cursor);
+  const { events, nextCursor, state, incomplete, updatedAt } = await eventPage(false, cursor);
   return { state, snapshot: {
-    changes: events.map(event => event.change), source: liuyuanSource, basis: "signal", nextCursor, incomplete,
+    checkedAt: Date.parse(updatedAt),
+    changes: events.map(event => ({...event.change,recordedAt:event.seen,source:liuyuanSource})), source: liuyuanSource, basis: "signal", nextCursor, incomplete,
   } };
 }

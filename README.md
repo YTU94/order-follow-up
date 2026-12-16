@@ -112,3 +112,13 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 通知复用已有仓位异动和投递队列。明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。生产发布前先执行 `db/006-notification-channels.sql` 和 `db/007-notification-accounts.sql`，并设置独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。该密钥用于登录签名和加密 Webhook 凭据，替换密钥前需迁移旧凭据。
 
 模拟跟单上线前依次执行 `db/009-simulated-follows.sql` 和 `db/010-follow-exits.sql`。模拟跟单 Cookie 和浏览器找回凭据使用 `NOTIFICATION_CREDENTIALS_KEY` 的独立签名用途。轮换此密钥后，可通过 Telegram 找回已绑定记录。可选的 `NEXT_PUBLIC_BINANCE_REFERRAL_CODE` 和 `NEXT_PUBLIC_OKX_REFERRAL_CODE` 用于显示对应交易所的邀请注册链接。
+
+## 回访、公开时间轴和使用统计
+
+按顺序在 Neon 执行 `db/011-product-analytics.sql` 与 `db/012-public-statements.sql`，重复执行安全。只在首次导入历史时使用已配置数据库的 Node 24 执行 `node --input-type=module -e 'import { backfillStatements } from "./lib/statement-archive.ts"; await backfillStatements()'`。历史来源为已有首屏和日归档，缺失的首次监测时间保留为空。新内容复用原频道采集，按频道和原帖 ID 去重。未将聊天上下文、图片和跟单身份写入统计。
+
+- 公开动态的时间轴按需查询 7、30 或 90 天，每页 20 条，最多扫描最近 501 条事件和 501 条发言，截断会提示。只在明确提及标的、可确认持仓时段且账户与方向唯一时展示关联。成交、快照、信号、入库与发言时间分开显示。平台成交缓存滚动，历史按已保存证据展示。
+- 收藏、上次账户和每个账户的未读位置仅保存在当前浏览器，可在「偏好」清除。首次成功读取建立基线，迟到的旧记录和价格变化不计新增。仅在用户主动确认后推进已读位置。收藏不会触发 TG 订阅。
+- 行为统计只面向明确同意的生产访客。页面底部可拒绝、撤回或登记管理及测试设备。开发、预览、已知机器人和预取不计数。无管理员登录态的浏览器需要主动登记。匿名 Cookie 有效期 90 天，使用 `PRODUCT_ANALYTICS_SECRET` 或基于 `CRON_SECRET` 的域隔离摘要。轮换会使旧标识失效。每日清理 90 天前的事件和公开发言、90 天不活跃的访客。撤回会清空浏览器待发队列并删除该标识在 Neon 的明细。
+- 管理员用有权读取相关表的数据库角色在只读连接执行 `scripts/product-metrics.sql`。自然日按北京时间，D1、D7 仅展示完整观察日。30 分钟不活跃后重新分会话。访客按浏览器去重，不能跨设备识别。跟单漏斗按可见入口、进入编辑、实际创建区分。订阅仅在新增记录时计成功，TG 仅在 10 分钟内匹配到同意统计的网页来源时归因。未同意、网络丢失、清除记录及直接使用 Bot 均可能造成差异。启用同意门槛后应重新记录 Vercel 可比样本，按第 7、14、30 天复核设备与路径分布。
+- 将 `PRODUCT_ANALYTICS`、`NEXT_PUBLIC_COMPACT_MOBILE`、`NEXT_PUBLIC_TRADER_TIMELINE`、`NEXT_PUBLIC_RETURN_VISITS` 之一设为 `off` 后重新部署，可分别关闭对应功能。无需删除表或停止原采集。

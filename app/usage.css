@@ -2,4 +2,13 @@
 .usage-panel p{margin:6px 0}.usage-panel div{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
 .usage-panel button{background:transparent;border:0;color:var(--blue);min-height:44px;padding:6px 10px}
 .usage-panel div button{background:white;border:1px solid var(--line);border-radius:12px}
-@media(max-width:635px){.usage-panel{padding-bottom:calc(78px + env(safe-area-inset-bottom))}}
+.usage-notice,.usage-panel[data-open=true] { position:fixed; bottom:12px; inset-inline:12px; margin:auto; z-index:30; width:fit-content; max-width:min(620px,calc(100vw - 24px)); background:white; border:1px solid var(--line); box-shadow:0 5px 30px #172f611f; border-radius:14px; padding:4px 10px }
+.usage-notice { display:flex; align-items:center; gap:6px }
+.usage-notice button { border:0; background:transparent; color:var(--muted); min-width:44px; min-height:44px; font-size:.8rem; padding:2px }
+.usage-notice button+button { color:var(--blue); background:#eef3ff; border-radius:10px; padding-inline:8px; flex:none }
+.usage-panel[data-open=true] { max-height:65dvh; overflow:auto; padding:16px }
+body:has(.usage-notice) .usage-panel { padding-bottom:80px }
+@media(max-width:635px){
+  .mobile-ui:has(.mobile-nav) :is(.usage-notice,.usage-panel[data-open=true]) { bottom:calc(66px + env(safe-area-inset-bottom)) }
+  body:has(input:focus,textarea:focus,select:focus,dialog[open]) .usage-notice { display:none }
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLastTrader } from "../return-visit";
 import { MobileNav } from "../mobile-nav";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,7 +8,7 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useTransition } from "react";
 import type { FollowMark } from "../../lib/follows/types";
 import type { FollowTarget } from "../../lib/position-follow";
-import { myFollowsHref, myFollowsPath } from "../../lib/site";
+import { myFollowsHref, myFollowsPath, pageHref } from "../../lib/site";
 import { Refresh } from "../feed-ui";
 import { LanguageSwitch, useLanguage } from "../language";
 import { MySimulatedFollows } from "./follow-records";
@@ -22,6 +23,8 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
 }) {
   const { t, language } = useLanguage();
   const router = useRouter();
+  const lastAccount=useLastTrader();
+  const back=selected?.trader??lastAccount;
   const [busy, start] = useTransition();
   const workspace = useSimulatedFollows(true, sessionHint, bindingHint);
   const hasOpenFollows = workspace.data.follows.some(row => row.status === "OPEN");
@@ -39,9 +42,9 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
   }, [hasOpenFollows, router]);
 
   return <main className="my-follows-page" id="content">
-    <MobileNav view="follows" account={selected?.trader}/>
+    <MobileNav view="follows" account={back}/>
     <header className="my-follows-page-nav">
-      <Link className="my-follows-back" prefetch={false} href="/">
+      <Link className="my-follows-back" prefetch={false} href={pageHref("overview",back)}>
         <ArrowLeft size={16} aria-hidden="true" />{t("返回仓位概览")}
       </Link>
       <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div>

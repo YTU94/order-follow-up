@@ -49,3 +49,27 @@ funnel AS (
   GROUP BY a.device,started,finished
 )
 SELECT *,round(successes::numeric/nullif(starts,0),4) AS conversion_rate FROM funnel ORDER BY device,started;
+
+-- Eligible visitors per feature. Deduplicate both sides within the selected device.
+WITH e AS (SELECT * FROM product_events WHERE occurred_at>=now()-interval '30 days'),
+eligible AS (
+  SELECT DISTINCT device,visitor_key,feature
+  FROM e CROSS JOIN LATERAL unnest(ARRAY[
+    CASE WHEN name='view' AND page IN ('overview','history','timeline') THEN 'trader_switch' END,
+    CASE WHEN name='view' AND page IN ('overview','history','timeline','activity') THEN 'lifecycle' END,
+    CASE WHEN name='view' AND page IN ('timeline','activity') THEN 'related_position' END,
+    CASE WHEN name='follow_visible' THEN 'follow_success' END,
+    CASE WHEN name='view' AND page='request' THEN 'request_success' END,
+    CASE WHEN name='subscribe_start' THEN 'subscribe_success' END
+  ]) f(feature) WHERE feature IS NOT NULL
+)
+SELECT a.device,feature,count(DISTINCT a.visitor_key) AS eligible_uv,count(DISTINCT b.visitor_key) AS used_uv,
+  round(count(DISTINCT b.visitor_key)::numeric/nullif(count(DISTINCT a.visitor_key),0),4) AS usage_rate
+FROM eligible a LEFT JOIN e b ON b.visitor_key=a.visitor_key AND b.name=a.feature AND b.device=a.device
+GROUP BY a.device,feature ORDER BY a.device,feature;
+
+-- TG subscriptions currently present vs website-attributed creations. Deletions and
+-- re-subscriptions change the stock, so this is not a count of unique Telegram users.
+SELECT (SELECT count(*) FROM trader_subscriptions WHERE created_at >= now()-interval '30 days') AS remaining_recent_subscriptions,
+  count(*) FILTER(WHERE name='subscribe_success' AND entry='telegram') AS website_attributed_creations
+FROM product_events WHERE occurred_at>=now()-interval '30 days';
