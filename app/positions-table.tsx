@@ -39,7 +39,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
       <thead><tr>
         <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th><th scope="col">{t("数量")}</th><th scope="col">{t("开仓均价")}</th>
         <th scope="col">{t(labels.price)}</th><th scope="col">{t(labels.pnl)}</th>
-        <th scope="col">{t(labels.time)}</th>
+        <th scope="col">{t(labels.time)}</th><th scope="col">{t("操作")}</th>
       </tr></thead>
       <tbody>{rows.map((row) => {
         const coin = assetOf(row.instrument);
@@ -50,29 +50,35 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
         const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <span><strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong>
-              <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
-                onClick={() => setSelected({ row, url: "/api/positions/lifecycle?" + new URLSearchParams({
-                  account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
-                  side: row.side ?? "unknown", id: row.id, source: origin,
-                }) })}><ChartNoAxesCombined size={14} aria-hidden="true" />{t("持仓过程")}</button>
-            </span></span></th>
+            <strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong>
+          </span></th>
           <td><span className={`direction ${row.side ?? ""}`}>{row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}</span>
             {row.leverage !== null && <small className="cell-meta">{valueText(row.leverage)}×</small>}</td>
           <td data-label={t("数量")}>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td data-label={t("开仓均价")}>{valueText(row.entry)}</td><td data-label={t(record.price)}>{valueText(row.price)}</td>
           <td data-label={t(record.pnl)}><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
-          <td className="time-cell"><span className="position-time" data-label={t(record.time)}>{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
+          <td className="time-cell" data-label={t(record.time)}>{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
             {!history && row.openingSource && <small className="cell-meta">{t(row.openingSource)}{row.openingSource === "币安最新交易记录" && t("（推算）")}</small>}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
-            </span><div className="position-actions"><ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
-              label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
-              detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
-              timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
-              at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
-              tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss" }} />
+          </td>
+          <td className="actions-cell">
+            <div className="position-actions">
+              <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
+                onClick={() => setSelected({ row, url: "/api/positions/lifecycle?" + new URLSearchParams({
+                  account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
+                  side: row.side ?? "unknown", id: row.id, source: origin,
+                }) })}><ChartNoAxesCombined size={14} aria-hidden="true" />{t("持仓过程")}</button>
+              <ReportButton report={{
+                account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
+                label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
+                detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
+                timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
+                at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
+                tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss",
+              }} />
               {target && <Link prefetch={false} className="follow-trigger" data-account={profile.key} data-eligible={canFollow && (Number(row.price)>0 || Number(row.entry)>0)} href={myFollowsHref(profile.key, target.ref)}>{t("我跟了")}</Link>}
-            </div></td>
+            </div>
+          </td>
         </tr>;
       })}</tbody>
     </table>

@@ -239,6 +239,7 @@ export const english: Readonly<Record<string, string>> = {
   "平仓信号时间": "Close signal time",
   "平仓检测时间": "Close detected",
   "平仓时间": "Closed at",
+  "操作": "Actions",
   "最新交易记录": "Latest trades",
   "跟单 · 最新交易记录": "Copy trading · Latest trades",
   "优先使用交易平台公开的跟单记录。开仓时间优先取平台仓位历史，其次用成交数量与持仓核对。无法确认时保留缺失标记。": "Public copy trades take priority. Entry times come from exchange position history or are estimated by reconciling executions with the position size. Unconfirmed times remain unavailable.",
