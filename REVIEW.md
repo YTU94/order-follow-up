@@ -1,6 +1,6 @@
 # 服务端数据获取与监听修复复盘
 
-2026-12-16 的[数据源管理审查](DATA_SOURCE_REVIEW.md)单独记录了鎏渊来源切换及三项待修问题。
+2026-12-16 的[数据源管理审查](DATA_SOURCE_REVIEW.md)单独记录了鎏渊来源切换、三项已复现问题及一项待核实的缓存风险。
 
 原审查基线为 [`a40b24a`](https://github.com/YTU94/order-follow-up/commit/a40b24accfcce03dea63ddf22aaa9a5f58ac51de)，日期为 2026-12-09。审查覆盖 6 个账户、7 个动态频道的公开数据接入、首屏缓存、每日归档、X 轮询和 Telegram 持仓订阅。两项 P1 和五项 P2 均已修复。
 

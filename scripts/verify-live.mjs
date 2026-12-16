@@ -99,7 +99,13 @@ for (let i=0;i<checks.length;i+=4) {
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
       if (group==='activity') {
         assert.ok(rows.every(item=>typeof item.postedAt==='number' && !/QQ群|二维码|邀请码|扫码|返佣|转发来源|免费订阅|q\s*w\s*e\s*r\s*2\s*[23]/iu.test(item.preview)));
-        assert.ok(rows.every(item => (item.images ?? []).every(url => /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/.test(url))));
+        const imageUrl = key === 'btc7875'
+          ? /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.(?:png|jpe?g|webp)$/i
+          : /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/;
+        assert.ok(rows.every(item => (item.images ?? []).every(url => imageUrl.test(url))));
+        if (key === 'btc7875') {
+          assert.ok(rows.every(item => item.author === '@btc7875' && item.url === 'https://x.com/btc7875/status/' + item.id));
+        }
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
         if (key === 'liuyuan') assert.ok((group === 'history' ? ['监测平仓记录'] : ['币安公开组合', '公开监测快照']).includes(data.snapshot.source));
