@@ -1,3 +1,4 @@
+import { rememberStatement } from "./statement-source.ts";
 import { starChannel } from "./catalog.ts";
 import { timeMs, type Activity, type ActivityReading } from "./model.ts";
 import { activityText } from "./qwer.ts";
@@ -28,6 +29,7 @@ export function starPosts(html: string, previous?: ActivityReading): ActivityRea
         if (!text.length && !images.length) continue;
         items.set(id, { id, author: "@" + starChannel.handle, postedAt, url: starChannel.source + "/status/" + id,
           preview: text.slice(0, 88).join("") + (text.length > 88 ? "…" : ""), images: images.slice(0, 4) });
+        rememberStatement(items.get(id)!,text.join(""),Boolean(post.quoted_status_result || post.retweeted_status_result || post.details.is_quote_status));
       }
     }
   }

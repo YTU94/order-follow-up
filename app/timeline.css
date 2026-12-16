@@ -1,0 +1,14 @@
+.timeline-action { background:transparent; color:var(--blue); border:0; font-size:.84rem; font-weight:650; min-height:44px; padding:6px 0; text-align:left }
+.trader-timeline { padding:14px clamp(12px,2vw,24px); margin-top:8px }
+.trader-timeline form { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px }
+.trader-timeline :is(select,input,button.button) { min-width:0; min-height:44px; border:1px solid var(--line); background:#f7f9ff; color:var(--ink); border-radius:10px; padding:6px 9px; font-size:1rem }
+.trader-timeline input { flex:1 1 130px }
+.timeline-results>article { border-top:1px solid var(--line); padding:14px 0; line-height:1.6; font-size:.92rem; overflow-wrap:anywhere }
+.timeline-results>article>header { display:flex; justify-content:space-between; gap:4px 10px; flex-wrap:wrap }
+.timeline-results>article>p { margin:5px 0; white-space:pre-wrap }
+.timeline-results>article>a,.timeline-results>article>p>a { color:var(--blue); font-size:.82rem; margin-right:12px }
+.timeline-results>article>small,.timeline-results>article>header>time,.timeline-results>p { display:block; color:var(--muted); font-size:.78rem; line-height:1.6 }
+.timeline-results>p { margin:8px 0 }
+.related-statements { margin-top:18px; border-top:1px solid var(--line); padding-top:14px }
+.related-statements h3 { font-size:1rem; margin-bottom:8px }
+@media(max-width:635px){.trader-timeline form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) }.trader-timeline input { grid-column:span 2 }.trader-timeline select {font-size:.86rem; padding-inline:4px}}

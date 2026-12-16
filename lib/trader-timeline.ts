@@ -1,0 +1,144 @@
+import { profiles } from "./catalog.ts";
+import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
+import { db } from "./db.ts";
+import { assetOf, type Position, type PositionChange, type Snapshot, type Source } from "./model.ts";
+import { dedupeChanges, matchWindowMs } from "./position-lifecycle.ts";
+import { traderSlug } from "./topics.ts";
+
+export type PositionRef = Pick<Position,"id"|"instrument"|"side"|"closedAt"> & {account:string;source:Source};
+type Interval = {ref:PositionRef;start:number|null;end:number;confirmed:boolean};
+type Statement = {channel:string;post_id:string;author:string;url:string;body:string;excerpt:boolean;linkable:boolean;at:number;seen:number|null};
+type Event = {account:string;source:Source;id:string;seen:number;change?:PositionChange;closed?:Position};
+type Operation = {kind:PositionChange["kind"];id:string;account:string;at:number;seen:number|null;change:PositionChange;observation?:number};
+type Post = {kind:"post";id:string;at:number;seen:number|null;post:Statement;related:PositionRef[]};
+export type TimelineItem = Operation | Post;
+export type TimelinePage = {links?:[string,PositionRef[]][];items:TimelineItem[];next?:string;partial:boolean;since:number};
+const day=86400000;
+
+export function mentions(text:string,asset:string) {
+  const cleaned=text.replace(/https?:\/\/\S+|@[A-Za-z0-9_]+/gi," ");
+  const tokens=cleaned.toUpperCase().match(/[A-Z0-9_]+(?:-(?:USDT|USDC)-SWAP)?/g)??[];
+  return tokens.some(token=>assetOf(token)===asset) ||
+    (asset==="BTC" && /比特币|比特幣/.test(cleaned)) || (asset==="ETH" && /以太坊/.test(cleaned));
+}
+
+export function relatedPositions(post:Pick<Statement,"body"|"at"|"linkable">,intervals:Interval[]) {
+  if(!post.linkable)return [];
+  const candidates=new Map<string,Interval[]>();
+  for(const interval of intervals) {
+    if(post.at<(interval.start??0) || post.at>interval.end)continue;
+    const asset=assetOf(interval.ref.instrument);
+    const group=candidates.get(asset)??[];
+    group.push(interval);
+    candidates.set(asset,group);
+  }
+  const refs:PositionRef[]=[];
+  for(const [asset,group] of candidates) {
+    if(group.length!==1 || !mentions(post.body,asset))continue;
+    const [{ref,start,end,confirmed}]=group;
+    if(confirmed && start && ref.side && start<post.at && post.at<end)refs.push(ref);
+  }
+  return refs;
+}
+
+const samePosition=(a:PositionChange,b:PositionChange)=>a.instrument===b.instrument && a.side===b.side && a.unit===b.unit;
+
+// An exchange sequence may explain one net observation. Never collapse unrelated orders just because their timestamps are close.
+export function reconciledOrders(events:Event[],orders:PositionChange[]):Operation[] {
+  const result:Operation[]=[];
+  const changes=events.flatMap(e=>e.change?[{...e.change,source:e.source}]:[]);
+  const archive=new Map(events.map(e=>[e.source+"/"+e.change?.id,e]));
+  const account=events[0]?.account;
+  for(const change of dedupeChanges(changes)) {
+    if(change.kind==="leverage")continue;
+    const e=archive.get(change.source+"/"+change.id)!;
+    const nearby=orders.filter(o=>samePosition(change,o) && Math.abs(o.at-change.at)<=matchWindowMs);
+    const matching=nearby.filter(o=>o.before===change.before && o.after===change.after && o.kind===change.kind);
+    if(matching.length===1 || (nearby.length>1 && nearby[0].before===change.before && nearby.at(-1)!.after===change.after &&
+      nearby.every((o,i)=>!i || (nearby[i-1].after===o.before && o.before!==0))))continue;
+    result.push({kind:change.kind,id:"e:"+e.id,account,at:change.at,change,seen:e.seen,observation:change.observation?.at});
+  }
+  return result;
+}
+
+export function timelinePage(items:TimelineItem[],cursor:string|null) {
+  const sorted=items.sort((a,b)=>b.at-a.at || (a.id>b.id?-1:a.id<b.id?1:0));
+  const [at,...rest]=(cursor??"").split(":");
+  const after=rest.join(":");
+  const remaining=cursor?sorted.filter(x=>x.at<Number(at) || (x.at===Number(at) && x.id<after)):sorted;
+  const page=remaining.slice(0,20);
+  const tail=page.at(-1);
+  return {items:page,next:remaining.length>20 && tail ? tail.at+":"+tail.id:undefined};
+}
+
+export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|null> {
+  const accounts=profiles.filter(p=>traderSlug(p)===params.get("trader"));
+  const days=Number(params.get("days")??7),kind=params.get("kind")??"all";
+  const symbol=(params.get("symbol")??"").toUpperCase(),cursor=params.get("cursor");
+  const related=params.get("account");
+  const linksChannel=params.get("links");
+  if(linksChannel && !["x","statements","btc7875"].includes(linksChannel))return null;
+  if(!accounts.length || ![7,30,90].includes(days) || !["all","open","add","reduce","close","post"].includes(kind) ||
+    !/^[A-Z0-9_-]{0,48}$/.test(symbol) || (cursor && !/^\d{13}:.{1,450}$/.test(cursor)) ||
+    (related && (!accounts.some(p=>p.key===related) || !params.get("id") || !params.get("source"))))return null;
+  const since=Date.now()-days*day;
+  const from=new Date(since-matchWindowMs).toISOString();
+  const sql=db(), keys=accounts.map(p=>p.key);
+  const feeds=keys.flatMap(key=>["job/trader-position-archive/"+key,tradeBookKey(key),"positions/"+key+"/current/telegram"]);
+  const [packets,archived,posts]=await sql.transaction([
+    sql`SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'current'->'snapshot' ELSE packet->'snapshot' END AS snapshot
+        FROM watch_feed WHERE feed_key=ANY(${feeds}::text[])`,
+    sql`SELECT account_key AS account,source,archive_id::text AS id,(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
+          event->'change' AS change,event->'close' AS closed
+        FROM position_events WHERE account_key=ANY(${keys}::text[]) AND event_at>=${from}::timestamptz AND kind!='leverage'
+        ORDER BY event_at DESC,archive_id DESC LIMIT 501`,
+    sql`SELECT channel,post_id,author,body,excerpt,url,linkable,(extract(epoch FROM posted_at)*1000)::float8 AS at,
+          (extract(epoch FROM first_seen_at)*1000)::float8 AS seen
+        FROM public_statements WHERE trader=${params.get("trader")} AND posted_at>=${from}::timestamptz
+        ORDER BY posted_at DESC,channel,post_id LIMIT 501`
+  ]);
+  const snapshots=new Map(packets.map(row=>[row.feed_key,row.snapshot]));
+  const intervals:Interval[]=[],items:TimelineItem[]=[];
+  let partial=archived.length>500 || posts.length>500;
+  let canLink=archived.length<=500;
+  for(const profile of accounts){
+    const account=profile.key;
+    const snapshot=snapshots.get(profile.source==="telegram"?"positions/"+account+"/current/telegram":"job/trader-position-archive/"+account) as Snapshot|undefined;
+    const book=snapshots.get(tradeBookKey(account)) as TradeBook|undefined;
+    const events=archived.filter(row=>row.account===account) as Event[];
+    if(!snapshot || snapshot.nextCursor){partial=true;canLink=false;}
+    const positions=[
+      ...(snapshot?.positions??[]).map(row=>({row,source:snapshot!.source,at:Date.parse(snapshot!.updatedAt)})),
+      ...events.flatMap(e=>e.closed?.closedAt?[{row:e.closed,source:e.source,at:e.closed.closedAt}]:[]),
+    ];
+    const orders:PositionChange[]=[];
+    for(const {row,source,at} of positions){
+      const {instrument,side,id,closedAt}=row;
+      const ref={account,instrument,side,id,closedAt,source};
+      const trace=book?tradeTrace(row,at,book):undefined;
+      const start=trace?.openedAt ?? row.openedAt;
+      const confirmed=!!start && (!closedAt || source!=="监测平仓记录" || !!trace?.changes.length);
+      intervals.push({ref,start,end:closedAt && trace?.changes.length?trace.changes.at(-1)!.at:at,confirmed});
+      if(!trace?.changes.length)continue;
+      for(const c of trace.changes){
+        orders.push(c);
+        items.push({kind:c.kind,id:["t",account,instrument,side,c.at,c.before,c.after,c.id].join(":"),account,at:c.at,seen:null,change:c});
+      }
+    }
+    items.push(...reconciledOrders(events,orders.sort((a,b)=>a.at-b.at)));
+  }
+  for(const post of posts as Statement[]) {
+    const links=canLink?relatedPositions(post,intervals):[];
+    if(related && !links.some(r=>r.account===related && r.id===params.get("id") && r.source===params.get("source") &&
+      r.instrument===params.get("instrument") && r.side===params.get("side") && (r.closedAt?"history":"current")===params.get("feed")))continue;
+    items.push({kind:"post",id:"p:"+post.channel+":"+post.post_id,at:post.at,seen:post.seen,post,related:links});
+  }
+  const asset=assetOf(symbol);
+  if(linksChannel) {
+    const links:[string,PositionRef[]][]=[];
+    for(const item of items)if(item.kind==="post" && item.post.channel===linksChannel && item.related.length)links.push([item.post.post_id,item.related]);
+    return {items:[],partial,since,links};
+  }
+  return {...timelinePage(items.filter(item=>item.at>=since && (!related || item.kind==="post") &&
+    (kind==="all" || item.kind===kind) && (!asset || (item.kind==="post"?mentions(item.post.body,asset):assetOf(item.change.instrument)===asset))),cursor),partial,since};
+}

@@ -146,3 +146,8 @@
 
 .translation-action { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--blue); font: inherit; font-size: .76rem; cursor: pointer; }
 .translation-action:hover { text-decoration: underline; }
+
+.channel-links { display:flex; align-items:center; gap:10px; font-size:.8rem; color:var(--muted); margin:6px 0 }
+.channel-links button { min-height:44px }
+.timeline-mode { margin-block:6px }
+.timeline-mode button { min-height:44px }

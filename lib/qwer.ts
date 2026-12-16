@@ -1,3 +1,4 @@
+import { rememberStatement } from "./statement-source.ts";
 import type { ActivitySource, Profile } from "./catalog.ts";
 import { assetOf, decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
 
@@ -210,6 +211,10 @@ export function qwerActivity(payload: unknown, channel: ActivitySource, offset =
     items.push({ id: String(id), author, preview, postedAt, url, images: images.length ? images : undefined,
       pendingImages: pendingImages || undefined, context: key === "statements" ? statementContext(row.context) : undefined,
       bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
+    if(key==="x" || key==="statements") {
+      const raw=String(row.text??"");
+      rememberStatement(items.at(-1)!,activityText(raw,true),Boolean(row.forwarded || row.forwardFrom || row.isRetweet || row.quotedTweet));
+    }
     usedIds.add(String(id));
   }
   const delayed = body.status !== "ok" || body.syncOnline === false || Date.now() - Date.parse(updatedAt) > 2 * 60 * 60_000;

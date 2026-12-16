@@ -3,6 +3,7 @@ import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey,
 import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
+import { storeStatements } from "./statement-archive.ts";
 import { storedFeed } from "./archive.ts";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
@@ -287,7 +288,9 @@ async function cacheSavedXActivity(reading: ActivityReading) {
 }
 
 export function refreshXActivity() {
-  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, { onSaved: cacheSavedXActivity });
+  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, { onSaved: async (current,last) => {
+    await Promise.all([cacheSavedXActivity(current),storeStatements("x",current,last)]);
+  } });
 }
 
 export function archiveActivity(channel: ActivitySource) {
@@ -300,9 +303,11 @@ export function archiveActivity(channel: ActivitySource) {
     } catch {
       return { state: "unavailable", snapshot: null };
     }
-  });
+  },{onSaved:(current,last)=>storeStatements(channel.key,current,last)});
   return channel.key === "x" ? refreshXActivity() :
-    storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0));
+    storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {
+      onSaved:channel.key==="statements" ? (current,last)=>storeStatements(channel.key,current,last) : undefined,
+    });
 }
 
 export async function activityFeed(channel: ActivitySource, offset: number) {

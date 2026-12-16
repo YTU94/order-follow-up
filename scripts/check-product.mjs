@@ -23,3 +23,41 @@ test("automation, prefetch and unsigned visitors are excluded",async()=>{
   assert.equal(identify(request({cookie:"__Host-pw_usage=forged"})),undefined);
   assert.match(await preference(request({}),"reject"),/Max-Age=0;.*HttpOnly/);
 });
+
+import { statementFrom, rememberStatement } from "../lib/statement-source.ts";
+import { mentions, reconciledOrders, relatedPositions, timelinePage } from "../lib/trader-timeline.ts";
+
+test("public archive preserves author text without exposing it to previews or attributing other speakers",()=>{
+  const item={id:"123",author:"@btc7875",url:"https://x.com/btc7875/status/123",postedAt:Date.now(),preview:"BTC…"};
+  assert.equal(statementFrom("btc7875",item,true).linkable,false);
+  assert.equal(statementFrom("statements",item,true),undefined);
+  rememberStatement(item,"BTC original",true);
+  const saved=statementFrom("btc7875",item);
+  assert.equal(saved.body,"BTC original");
+  assert.equal(saved.linkable,false);
+  assert.ok(!JSON.stringify(item).includes("original"));
+});
+test("only unambiguous asset mentions strictly inside a single known position qualify",()=>{
+  const a={ref:{instrument:"BTCUSDT",side:"long",account:"aoying-binance"},start:10,end:30,confirmed:true};
+  const b={...a,ref:{...a.ref,instrument:"BTC-USDT-SWAP",account:"aoying-okx"}};
+  const post={body:"做多 BTC",at:20,linkable:true};
+  assert.deepEqual(relatedPositions(post,[a]),[a.ref]);
+  assert.deepEqual(relatedPositions(post,[a,b]),[]);
+  assert.deepEqual(relatedPositions(post,[a,{...b,start:null,confirmed:false}]),[]);
+  assert.deepEqual(relatedPositions({...post,at:30},[a,{...a,start:30,end:50}]),[]);
+  assert.deepEqual(relatedPositions({...post,linkable:false},[a]),[]);
+  assert.ok(!mentions("@BTC https://x.com/BTC WBTC","BTC"));
+  assert.ok(!mentions("ANTHROPICUSDT","ANT"));
+  assert.ok(mentions("开多 ANTUSDT","ANT"));
+});
+test("same-time pagination, multi-fill net changes and source deduplication",()=>{
+  const rows=Array.from({length:25},(_,i)=>({at:1700000000000,id:"p:x:"+i}));
+  const page=timelinePage(rows,null), next=timelinePage(rows,page.next);
+  assert.equal(new Set([...page.items,...next.items].map(x=>x.id)).size,25);
+  const change={id:"a",instrument:"ANTUSDT",unit:"ANT",side:"long",kind:"add",before:10,after:20,at:110};
+  const events=[{id:"1",source:"公开平仓信号",account:"aoying-binance",change},
+    {id:"2",source:"公开监测快照",account:"aoying-binance",change:{...change,id:"b",at:120,observed:true}}];
+  assert.equal(reconciledOrders(events,[]).length,1);
+  assert.equal(reconciledOrders(events,[{...change,after:15},{...change,before:15}]).length,0);
+  assert.equal(reconciledOrders(events,[{...change,side:"short"}]).length,1);
+});

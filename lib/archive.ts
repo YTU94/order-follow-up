@@ -22,7 +22,7 @@ async function readStored<T extends Packet>(key: string, keepStatusWhileRefreshi
 // Only fixed first-page feeds enter the archive. Arbitrary pagination cursors never become keys.
 export async function storedFeed<T extends Packet>(
   key: string, seconds: number, load: (last?: T) => Promise<T>,
-  { onSaved, keepStatusWhileRefreshing = false }: { onSaved?: (packet: T) => Promise<void>; keepStatusWhileRefreshing?: boolean } = {},
+  { onSaved, keepStatusWhileRefreshing = false }: { onSaved?: (packet: T, previous?:T) => Promise<void>; keepStatusWhileRefreshing?: boolean } = {},
 ): Promise<T | typeof unavailable> {
   if (!process.env.DATABASE_URL) return load();
   const lease = crypto.randomUUID();
@@ -67,7 +67,7 @@ export async function storedFeed<T extends Packet>(
       )
       SELECT 1 FROM saved`;
     if (!saved) return readStored<T>(key, keepStatusWhileRefreshing);
-    await onSaved?.(result);
+    await onSaved?.(result,last);
   } catch { console.warn("Feed archive write unavailable", key); }
   return result;
 }

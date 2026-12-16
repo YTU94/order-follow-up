@@ -1,5 +1,6 @@
 "use client";
 
+import { RelatedStatements } from "./trader-timeline";
 import { record } from "../lib/analytics/client";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -116,7 +117,7 @@ function Details({ data }: { data: PositionLifecycle }) {
 }
 
 export default function LifecycleDialog({ row, url, profile, onClose }: {
-  row: Position; url: string; profile: Profile; onClose: () => void;
+  row: Pick<Position,"instrument"|"side"|"closedAt">; url: string; profile: Profile; onClose: () => void;
 }) {
   const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -148,5 +149,6 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
     </div>
     {data ? <Details data={data} /> : <p role="status">{t(error || "正在读取持仓过程…")} {error && <button className="button" type="button"
       onClick={() => { setError(""); setAttempt(n => n + 1); }}>{t("重试")}</button>}</p>}
+    {data && process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <RelatedStatements url={url} account={profile.key}/>}
   </dialog>;
 }

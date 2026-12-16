@@ -1,3 +1,7 @@
+import dynamic from "next/dynamic";
+import { record } from "../lib/analytics/client";
+import { profiles } from "../lib/catalog";
+import { traderSlug } from "../lib/topics";
 import Link from "next/link";
 import { pageHref } from "../lib/site";
 import { PostText, usePostTranslator } from "./post-translation";
@@ -11,6 +15,9 @@ import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { ActivityImages } from "./activity-images";
 import "./activity.css";
 
+import type { PositionRef, TimelinePage } from "../lib/trader-timeline";
+const PositionButton=dynamic(()=>import("./trader-timeline").then(m=>m.PositionButton),{ssr:false});
+const TraderTimeline=dynamic(()=>import("./trader-timeline"),{ssr:false});
 const eagle = [...channels.filter(c => c.kind === "post"), ...channels.filter(c => c.kind === "chat")];
 const traders = channels.filter(channel => channel.kind === "signal");
 const dayOptions: Intl.DateTimeFormatOptions = { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" };
@@ -35,8 +42,9 @@ function Clock({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()} title={timeText(at, language)}>{timeFormat.format(at)}</time>;
 }
 
-function FeedEntry({ item, channel, continued, translator }: { item: Activity; channel: Channel; continued: boolean; translator: ReturnType<typeof usePostTranslator>["translator"] }) {
+function FeedEntry({ item, channel, continued, translator, positions }: { positions?: PositionRef[]; item: Activity; channel: Channel; continued: boolean; translator: ReturnType<typeof usePostTranslator>["translator"] }) {
   const { t, language } = useLanguage();
+  const related=positions?.map(p=><PositionButton key={p.account+p.id} position={p}/>);
   if (channel.kind === "chat") return <li className={continued ? "chat-entry continued" : "chat-entry"}>
     {!continued && <>
       <span className="chat-avatar" aria-hidden="true">{channel.key === "mute" ? <UsersRound size={14} /> : <Bird size={15} />}</span>
@@ -48,6 +56,7 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
         <ActivityImages item={item} />
         <Clock at={item.postedAt} />
       </div>
+      {related}
       {!!item.context?.length && <details className="chat-context">
         <summary aria-label={t("上下文")}><span>{t("上下文")}</span></summary>
         <ul>{item.context.map((line, index) => <li key={index}><strong>{t(line.author)}</strong> <PostText text={line.text} language={language} translator={translator} /></li>)}</ul>
@@ -62,6 +71,7 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
       <div className="entry-byline"><strong>{post ? t(channel.trader) : t(item.author)}</strong>{post && <span>{t(item.author)}</span>}<Clock at={item.postedAt} /></div>
       {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
       <ActivityImages item={item} />
+      {related}
       <OriginLink className="entry-link" href={item.url}>{post ? t("在 X 查看原帖") : t("查看原栏目")} <ArrowUpRight size={14} /></OriginLink>
     </div>
   </li>;
@@ -70,6 +80,21 @@ function FeedEntry({ item, channel, continued, translator }: { item: Activity; c
 export function ActivityView({ channel, account, initial }: { channel: Channel; account: string; initial?: ActivityReading }) {
   const { t, language } = useLanguage();
   const translation = usePostTranslator(language);
+  const [timeline,setTimeline]=useState(false);
+  const initialTrader=channel.key==="btc7875"?"btc_xingchen":channel.key==="statements"?"aoying":traderSlug(profiles.find(p=>p.key===account)!);
+  const [related,setRelated]=useState<Map<string,PositionRef[]>>();
+  const [lookup,setLookup]=useState("");
+  const linkable=["x","statements","btc7875"].includes(channel.key);
+  async function lookupLinks(){
+    setLookup("loading");
+    try{
+      const trader=channel.key==="btc7875"?"btc_xingchen":"aoying";
+      const r=await fetch("/api/trader-timeline?trader="+trader+"&kind=post&days=90&links="+channel.key);
+      if(!r.ok)throw Error();
+      const {links}=await r.json() as TimelinePage;
+      setRelated(new Map(links));setLookup("ready");
+    }catch{setLookup("error");}
+  }
   const signal = channel.kind === "signal";
   const [last, setLast] = useState({ eagle: eagle[0].key as Channel["key"], trader: traders[0].key as Channel["key"] });
   useEffect(() => {
@@ -102,9 +127,20 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
   return <section className="activity-view" aria-labelledby="activity-title">
     <header className="activity-titlebar">
       <h1 id="activity-title">{t("公开动态")}</h1>
-      <div className="top-actions"><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={busy} onClick={() => void load()} /></div>
+      <div className="top-actions">{!timeline && <><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={busy} onClick={() => void load()} /></>}</div>
     </header>
 
+    {process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <div className="segments timeline-mode">
+      <button type="button" aria-pressed={!timeline} onClick={()=>setTimeline(false)}>{language==="en"?"Channels":"频道动态"}</button>
+      <button type="button" aria-pressed={timeline} onClick={()=>{
+        if(!timeline){
+          record("activity","timeline",{target:initialTrader,entry:"timeline"});
+          record("view","timeline",{target:initialTrader,entry:"timeline"});
+        }
+        setTimeline(true);
+      }}>{language==="en"?"Posts & positions":"发言与仓位时间轴"}</button>
+    </div>}
+    {timeline?<TraderTimeline initial={initialTrader}/>:<>
     <nav className="source-switch" aria-label={t("动态分类")}>
       <Link prefetch={false} href={pageHref("activity", account, last.eagle)} aria-current={!signal ? "true" : undefined}>
         <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("公开频道")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
@@ -120,6 +156,14 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
       </Link>)}
     </nav>
 
+    {linkable && process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" &&
+      <div className="channel-links">
+        <button className="button" type="button" disabled={lookup==="loading"} onClick={()=>related?setRelated(undefined):void lookupLinks()}>
+          {related?(language==="en"?"Hide links":"收起关联"):(language==="en"?"Related positions":"查看关联仓位")}
+        </button>
+        {lookup==="error" && (language==="en"?"Unavailable · Retry":"暂不可用，请重试")}
+        {related && !snapshot?.items.some(i=>related.has(i.id)) && (language==="en"?"No confirmed matches on this page":"本页暂无可确认的关联")}
+      </div>}
     <div className="activity-layout">
       <section className={`feed-pane feed-${channel.kind} channel-${channel.key}`} aria-labelledby="feed-title">
         <header className="feed-heading"><span className="channel-emblem"><ChannelIcon channel={channel} /></span>
@@ -133,7 +177,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
           </label>
           {Array.from(days, ([date, items]) => <section className="feed-day" key={date} aria-labelledby={`feed-date-${date}`}>
             <h3 tabIndex={-1} id={`feed-date-${date}`}><span>{dayLabel(date)}</span></h3>
-            <ul>{items.map((item, index) => <FeedEntry key={item.id} translator={translation.translator} item={item} channel={channel} continued={index > 0 && items[index - 1].author === item.author && items[index - 1].postedAt - item.postedAt <= 5 * 60_000} />)}</ul>
+            <ul>{items.map((item, index) => <FeedEntry key={item.id} positions={related?.get(item.id)} translator={translation.translator} item={item} channel={channel} continued={index > 0 && items[index - 1].author === item.author && items[index - 1].postedAt - item.postedAt <= 5 * 60_000} />)}</ul>
           </section>)}
         </> : <div className="empty" role="status"><span className="empty-icon"><ChannelIcon channel={channel} /></span>
           <h3>{snapshot ? t("暂无公开动态") : reading ? t("暂时无法读取频道") : t("正在读取频道")}</h3>
@@ -152,5 +196,6 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
         </nav>}
       </aside>
     </div>
+    </>}
   </section>;
 }
