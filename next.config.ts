@@ -8,6 +8,7 @@ const config: NextConfig = {
     "/api/telegram/poll": ["./db/014-telegram-notification-modes.sql"],
     "/api/telegram/webhook": ["./db/014-telegram-notification-modes.sql"],
     "/api/trader-requests": ["./db/005-trader-requests.sql"],
+    "/request-trader": ["./db/005-trader-requests.sql"],
     "/api/position-follows": ["./db/005-trader-requests.sql", "./db/008-position-follows.sql"],
   },
 };

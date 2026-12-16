@@ -4,8 +4,9 @@ import { neonConfig } from "@neondatabase/serverless";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/trader-requests/route.ts";
+import { listTraderRequests } from "../lib/trader-request-store.ts";
 
-test("tracking requests spend one proof and deduplicate a Binance nickname and ID", async t => {
+test("tracking requests count verified submissions by account and reject replayed proofs", async t => {
   const oldFetch = neonConfig.fetchFunction;
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.CRON_SECRET = "trader-request-fixture";
@@ -33,12 +34,24 @@ test("tracking requests spend one proof and deduplicate a Binance nickname and I
       consumed.add(signature);
       return sqlResult("signature", 25, [[signature]]);
     }
-    assert.match(query, /ON CONFLICT \(platform, trader_id\) DO NOTHING/);
+    if (query.startsWith("SELECT platform")) {
+      assert.match(query, /ORDER BY submission_count DESC, submitted_at DESC/);
+      return Response.json({
+        fields: [
+          { name: "platform", dataTypeID: 25 }, { name: "trader_id", dataTypeID: 25 },
+          { name: "trader_name", dataTypeID: 25 }, { name: "submission_count", dataTypeID: 23 },
+          { name: "submitted_at", dataTypeID: 1184 },
+        ],
+        rows: [...requests.values()].map(row => [row.platform, row.id, row.name, String(row.count), "2026-12-16 14:00:00+00"]),
+      });
+    }
+    assert.match(query, /ON CONFLICT \(platform, trader_id\) DO UPDATE/);
+    assert.match(query, /submission_count = previous.submission_count \+ 1/);
     const [platform, id, name] = params;
     const identity = `${platform}/${id}`;
-    if (requests.has(identity)) return sqlResult("trader_id", 25, []);
-    requests.set(identity, name);
-    return sqlResult("trader_id", 25, [[id]]);
+    const count = (requests.get(identity)?.count ?? 0) + 1;
+    requests.set(identity, { platform, id, name, count });
+    return sqlResult("submission_count", 23, [[String(count)]]);
   };
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
@@ -109,5 +122,8 @@ test("tracking requests spend one proof and deduplicate a Binance nickname and I
     { nickname: trader.nickname, proofCount: 1 }, { id: trader.leadPortfolioId, proofCount: 1 },
     { id: trader.leadPortfolioId, proofCount: 2 }, { nickname: "爽翻", proofCount: 3 }, { nickname: "同名交易员", proofCount: 4 },
   ]);
-  assert.deepEqual([...requests], [[`binance/${trader.leadPortfolioId}`, trader.nickname]]);
+  assert.deepEqual(await listTraderRequests(), [{
+    platform: "binance", traderId: trader.leadPortfolioId, name: trader.nickname,
+    submissionCount: 2, lastSubmittedAt: "2026-12-16T14:00:00.000Z",
+  }]);
 });

@@ -21,7 +21,28 @@
 .trader-request-notice.success { color: #22684e; background: #e6f5ee; }
 .trader-request-notice svg { flex: 0 0 auto; margin-top: 2px; }
 
+.request-history { margin-top: 20px; overflow: hidden; }
+.request-history header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; }
+.request-history h2 { font-size: 1.125rem; }
+.request-history table { min-width: 0; font-variant-numeric: tabular-nums; }
+.request-history td.request-platform { padding-left: 18px; }
+.request-history thead span { font-size: .75rem; font-weight: 450; color: var(--muted); }
+.request-history th[scope="row"] { white-space: normal; overflow-wrap: anywhere; font-weight: 650; }
+.request-history small { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; font-weight: 450; }
+.request-history .request-mobile-platform { display: none; }
+.request-history time { color: var(--muted); }
+.request-history thead th:last-child, .request-count { text-align: right; }
+.request-count { color: var(--blue); font-weight: 700; }
+.request-history .request-history-message { text-align: center; color: var(--muted); white-space: normal; padding: 24px 16px; }
+
 @media (max-width: 535px) {
   .trader-request-fields { grid-template-columns: minmax(0, 1fr); }
   .trader-request-actions { flex-direction: column; align-items: stretch; }
+  .request-history header { padding: 12px; }
+  .request-history :is(th, td) { padding-inline: 6px; font-size: .8125rem; }
+  .request-history :is(.request-platform, .request-trader-id) { display: none; }
+  .request-history .request-mobile-platform, .request-history thead span { display: block; }
+  .request-history th[scope="row"], .request-history thead th:nth-child(2) { padding-left: 12px; }
+  .request-history :is(th, td):last-child { padding-right: 12px; }
+  .request-history time { display: block; white-space: normal; width: 6em; }
 }

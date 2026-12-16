@@ -38,9 +38,10 @@ export async function POST(request: Request) {
     const tracked = profiles.some(profile => confirmed.platform === "okx" ? profile.okxCode === confirmed.traderId :
       profile.platform === "币安" && profile.url.endsWith(`/lead-details/${confirmed.traderId}`));
     if (tracked) return json({ status: "already_tracked", traderName: result.name });
-    const saved = await saveTraderRequest({ ...confirmed, name: result.name });
-    if (saved) conversion(request,"request_success",confirmed.platform+"/"+confirmed.traderId);
-    return json({ status: saved ? "submitted" : "duplicate", traderName: result.name }, saved ? 201 : 200);
+    const count = await saveTraderRequest({ ...confirmed, name: result.name });
+    const first = count === 1;
+    if (first) conversion(request, "request_success", confirmed.platform + "/" + confirmed.traderId);
+    return json({ status: first ? "submitted" : "duplicate", traderName: result.name }, first ? 201 : 200);
   } catch (error) {
     console.warn("Trader tracking request failed", error instanceof Error ? error.name : "UnknownError");
     return json({ error: "service_unavailable" }, 503);

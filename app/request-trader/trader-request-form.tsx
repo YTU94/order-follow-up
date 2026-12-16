@@ -1,11 +1,14 @@
 "use client";
 import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
+import type { TraderRequestSummary } from "../../lib/trader-request-store";
 
 import { ArrowLeft, CircleCheck } from "lucide-react";
 import Link from "next/link";
-import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { createElement, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
+import { Refresh } from "../feed-ui";
 import { LanguageSwitch, useLanguage } from "../language";
 
 const endpoint = "/api/trader-requests";
@@ -25,14 +28,21 @@ const messages = {
   service_unavailable: "暂时无法提交，请稍后重试。",
   invalid_origin: "请从本站重新打开申请页。",
   submitted: "申请已保存，等待收录。",
-  duplicate: "这个交易员已经有一条申请。",
+  duplicate: "已记录本次提名，提交次数已更新。",
   already_tracked: "这个交易员已加入追踪。",
 } as const;
 
 type Feedback = { message: string; success?: boolean; name?: string };
 
-export default function TraderRequestForm() {
+const submissionTime = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+
+export default function TraderRequestForm({ requests }: { requests: TraderRequestSummary[] | null }) {
   const { language, t } = useLanguage();
+  const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
+  const refresh = () => startTransition(() => router.refresh());
   const [platform, setPlatform] = useState<Platform>("binance");
   const field = fields[platform];
   const [loader, setLoader] = useState<"loading" | "ready" | "error">("loading");
@@ -77,6 +87,7 @@ export default function TraderRequestForm() {
       const result = await response.json() as { status?: unknown; error?: unknown; traderName?: unknown } | null;
       const status = result?.status;
       if (response.ok && (status === "submitted" || status === "duplicate" || status === "already_tracked")) {
+        if (status !== "already_tracked") refresh();
         setFeedback({
           message: messages[status],
           success: true,
@@ -148,6 +159,37 @@ export default function TraderRequestForm() {
           <span>{t(feedback.message)}{feedback.name && <><br /><strong>{feedback.name}</strong></>}</span>
         </p>}
       </form>
+    </section>
+    <section className="panel request-history" aria-labelledby="request-history-title" aria-busy={refreshing}>
+      <header>
+        <h2 id="request-history-title">{t("历史申请记录")}</h2>
+        <Refresh busy={refreshing} onClick={refresh} />
+      </header>
+      <table aria-labelledby="request-history-title">
+        <thead><tr>
+          <th scope="col" className="request-platform">{t("交易平台")}</th>
+          <th scope="col">{t("交易员")}</th>
+          <th scope="col">{t("最近提交")} <span>UTC+8</span></th>
+          <th scope="col">{t("提交次数")}</th>
+        </tr></thead>
+        <tbody>
+          {requests?.length ? requests.map(row => {
+            const exchange = row.platform === "binance" ? t("币安") : "OKX";
+            return <tr key={row.platform + "/" + row.traderId}>
+              <td className="request-platform">{exchange}</td>
+              <th scope="row">
+                <bdi>{row.name || row.traderId}</bdi>
+                <small className="request-mobile-platform">{exchange}</small>
+                {row.name && <small className="request-trader-id">{row.traderId}</small>}
+              </th>
+              <td><time dateTime={row.lastSubmittedAt}>{submissionTime.format(new Date(row.lastSubmittedAt))}</time></td>
+              <td className="request-count">{row.submissionCount}</td>
+            </tr>;
+          }) : <tr><td className="request-history-message" colSpan={4}>
+            <span role="status">{t(requests ? "暂无申请记录。" : "暂时无法读取申请记录，请刷新重试。")}</span>
+          </td></tr>}
+        </tbody>
+      </table>
     </section>
   </main>;
 }
