@@ -1,6 +1,6 @@
 "use client";
 
-import { useLastTrader } from "../return-visit";
+import { Select } from "../select";
 import { MobileNav } from "../mobile-nav";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,8 +23,7 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
 }) {
   const { t, language } = useLanguage();
   const router = useRouter();
-  const lastAccount=useLastTrader();
-  const back=selected?.trader??lastAccount;
+  const back=selected?.trader;
   const [busy, start] = useTransition();
   const workspace = useSimulatedFollows(true, sessionHint, bindingHint);
   const hasOpenFollows = workspace.data.follows.some(row => row.status === "OPEN");
@@ -54,7 +53,7 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
       <h2 id="my-follows-create-title">{t("模拟跟单")}</h2>
       {groups.length ? <label className="my-follows-picker">
         {language === "en" ? "Choose a position" : "选择仓位"}
-        <select value={selection} disabled={busy} onChange={event => {
+        <Select value={selection} disabled={busy} onChange={event => {
           const href = event.currentTarget.value || myFollowsPath;
           start(() => router.replace(href, { scroll: false }));
         }}>
@@ -64,7 +63,7 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
               {position.instrument} · {t(position.side === "long" ? "做多" : "做空")}
             </option>)}
           </optgroup>)}
-        </select>
+        </Select>
       </label> : <p role="status" className="follow-hint">
         {language === "en" ? "No positions are available. Refresh to check again." : "暂无可选仓位，可刷新查看。"}
       </p>}

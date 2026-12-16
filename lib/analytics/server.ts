@@ -47,7 +47,7 @@ export async function preference(request: Request, action: "accept" | "reject" |
 
 const pages = ["overview","history","activity","sources","follows","notifications","request","trader","watch","strategy","timeline"];
 const allowed = ["view","trader_switch","lifecycle","history","activity","follow_visible","follow_start","subscribe_start","request_start","related_position"];
-const entries = ["default","direct","link","manual","empty","available","unsupported","telegram","channel","current","history","resume","timeline"];
+const entries = ["default","direct","link","manual","empty","available","unsupported","telegram","channel","current","history","timeline"];
 export function parseEvents(body: Record<string, unknown>) {
   const { events, session } = body;
   if (typeof session !== "string" || !uuid.test(session) || !Array.isArray(events) || !events.length || events.length > 8) return;

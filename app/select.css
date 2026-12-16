@@ -1,0 +1,106 @@
+.select-control {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+}
+
+.select-control select {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 34px 7px 11px;
+  border: 1px solid #ccd5e7;
+  border-radius: 9px;
+  background: white;
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-filter select {
+  min-height: 37px;
+  border-color: #dfe5f0;
+  background: #f9faff;
+  color: #3c4a67;
+}
+
+.select-control > svg {
+  position: absolute;
+  inset-inline-end: 10px;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .select-control select:where(:enabled):hover { border-color: #a4b3d5; }
+}
+.select-control select:focus-visible { outline-offset: 2px; }
+.select-control select:focus { border-color: var(--blue); }
+.select-control select:focus + svg { color: var(--blue); }
+.select-control select:open { background: white; border-color: var(--blue); }
+.select-control select:open + svg { transform: rotate(180deg); color: var(--blue); }
+.select-control select:disabled { background: var(--canvas); color: var(--muted); cursor: not-allowed; opacity: 1; }
+.select-control select:disabled + svg { opacity: .5; }
+
+@media (max-width: 635px), (pointer: coarse) {
+  .select-control select { min-height: 44px; font-size: 1rem; }
+  .select-filter select { padding-inline: 9px 29px; }
+  .select-filter > svg { inset-inline-end: 8px; }
+}
+
+/* Enhance the browser's own menu on desktop. Keep touch pickers and forced colors native. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports (appearance: base-select) and selector(select::picker(select)) {
+    .select-control select, .select-control select::picker(select) { appearance: base-select; }
+    .select-control select::picker-icon { display: none; }
+    .select-control select::picker(select) {
+      min-width: max(10rem, anchor-size(width));
+      max-width: calc(100vw - 24px);
+      max-height: min(22rem, 55dvh);
+      margin-block: 5px;
+      padding: 4px;
+      border: 1px solid #dbe2f0;
+      border-radius: 12px;
+      background: white;
+      color: var(--ink);
+      font-size: .875rem;
+      font-weight: 500;
+      box-shadow: 0 8px 24px #182b541a, 0 2px 5px #182b540a;
+      overscroll-behavior: contain;
+    }
+    .select-control optgroup { padding: 6px; color: var(--muted); font-size: .78rem; font-weight: 650; }
+    .select-control optgroup + optgroup { border-top: 1px solid var(--line); }
+    .select-control option {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 36px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      color: var(--ink);
+      font-size: .875rem;
+      font-weight: 500;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+    .select-control option::checkmark { order: 1; margin-inline-start: auto; }
+    .select-control option:where(:enabled):hover { background: var(--canvas); }
+    .select-control option:checked { color: var(--blue); background: #edf2ff; font-weight: 650; }
+    .select-control option:focus-visible { outline-offset: -2px; }
+    .select-control option:disabled { color: var(--muted); cursor: default; }
+  }
+}
+
+@media (forced-colors: active) {
+  .select-control select { appearance: auto; padding-inline-end: 4px; }
+  .select-control > svg { display: none; }
+}

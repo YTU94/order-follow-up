@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { ArrowLeft, Bell, Send } from "lucide-react";
@@ -257,9 +258,9 @@ export default function NotificationSettings({ targets }: { targets: readonly To
         <form onSubmit={save} aria-busy={pending}>
           <fieldset className="notification-fields" disabled={pending}>
             <label>{say("服务", "Service")}
-              <select value={provider} onChange={event => edit(event.currentTarget.value as Provider)}>
+              <Select value={provider} onChange={event => edit(event.currentTarget.value as Provider)}>
                 {(Object.keys(providers) as Provider[]).map(option => <option key={option} value={option}>{providerName(option)}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="notification-full">{provider === "bark" ? say("Bark 推送地址", "Bark push URL") : say("Webhook 地址", "Webhook URL")}
               <input type="password" name="url" ref={urlInput} required maxLength={1024} inputMode="url"
@@ -275,12 +276,12 @@ export default function NotificationSettings({ targets }: { targets: readonly To
               <span id="notification-secret-hint" className="notification-hint">{say("机器人开启签名校验时，请填入签名密钥。", "Enter the bot’s signing secret if signature verification is enabled.")}</span>
             </label>}
             <label>{say("监控对象", "Watch target")}
-              <select value={targetId} onChange={event => setTargetId(event.currentTarget.value)}>
+              <Select value={targetId} onChange={event => setTargetId(event.currentTarget.value)}>
                 <optgroup label={t("交易员")}>{targets.filter(target => target.kind === "trader").map(target =>
                   <option key={target.slug} value={target.slug}>{t(target.name)}</option>)}</optgroup>
                 <optgroup label={t("标的")}>{targets.filter(target => target.kind === "watch").map(target =>
                   <option key={target.slug} value={target.slug}>{target.name}</option>)}</optgroup>
-              </select>
+              </Select>
             </label>
             <label>{say("仓位数量变动（%）", "Position size change (%)")}
               <input type="number" name="threshold" min={1} max={100} step={1} required value={threshold}

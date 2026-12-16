@@ -7,6 +7,7 @@ import { LanguageProvider } from "./language";
 import "./globals.css";
 import "./usage.css";
 import "./mobile.css";
+import "./select.css";
 
 export const viewport = { viewportFit: "cover" };
 

@@ -90,7 +90,8 @@
 }
 .notification-fields .notification-full { grid-column: 1 / -1; }
 .notification-fields label { min-width: 0; font-size: .875rem; font-weight: 650; }
-.notification-fields input, .notification-fields select {
+.notification-fields .select-control { margin-top: 5px; }
+.notification-fields input {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -125,6 +126,10 @@
   line-height: 1.5;
 }
 .notification-feedback.success { background: #e6f5ee; color: #22684e; }
+
+@media (max-width: 460px) {
+  .notification-fields { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 680px) {
   .notification-grid { grid-template-columns: minmax(0, 1fr); }

@@ -111,13 +111,11 @@ button:disabled { cursor: wait; opacity: .66; }
 .panel-heading p { margin-top: 5px; color: var(--muted); font-size: .875rem; }
 .count { padding: 4px 8px; border-radius: 8px; background: #edf1fc; color: #405681; white-space: nowrap; font-size: .813rem; }
 .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 20px 12px; }
-.search, .select { display: inline-flex; position: relative; align-items: center; min-height: 36px; border: 1px solid #dfe5f0; border-radius: 9px; background: #f9faff; color: #53627d; }
+.search { display: inline-flex; position: relative; align-items: center; min-height: 36px; border: 1px solid #dfe5f0; border-radius: 9px; background: #f9faff; color: #53627d; }
 .search { flex: 0 1 185px; gap: 6px; padding-left: 9px; }
 .search svg { flex-shrink: 0; }
 .search input { min-width: 0; width: 100%; height: 35px; padding: 0 8px 0 1px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: .875rem; }
 .search input::placeholder { color: var(--muted); }
-.select select { appearance: none; width: 100%; height: 35px; padding: 0 28px 0 10px; border: 0; border-radius: 8px; background: transparent; color: #3c4a67; font-size: .875rem; }
-.select svg { pointer-events: none; position: absolute; right: 8px; }
 .segments { display: inline-flex; gap: 2px; padding: 3px; min-width: max-content; background: #eef2fb; border-radius: 9px; }
 .segments button { min-height: 29px; padding: 3px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: .813rem; }
 .segments button[aria-pressed="true"] { background: #fff; color: #314caa; border-color: #dfe6f7; font-weight: 700; }

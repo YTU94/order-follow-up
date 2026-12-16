@@ -67,7 +67,7 @@
   .mobile-ui .filters { padding:0 10px 8px; gap:6px }
   .mobile-ui .filters .search { min-width:90px; flex:1 }
   .mobile-ui .filters .segments { flex-basis:100%; justify-content:space-between }
-  .mobile-ui .filters :is(input,select) { height:44px; font-size:1rem }
+  .mobile-ui .filters input { height:42px; font-size:1rem }
   .mobile-ui .table-scroll { overflow:visible }
   .mobile-ui .table-scroll :is(table,tbody) { display:block; min-width:0; width:100% }
   .mobile-ui .table-scroll thead,.mobile-ui .activity-view .feed-heading {

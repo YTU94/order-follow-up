@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { ArrowLeft, CircleCheck } from "lucide-react";
@@ -109,10 +110,10 @@ export default function TraderRequestForm() {
       <form onSubmit={submit} aria-busy={pending}>
         <fieldset disabled={pending || feedback?.success} className="trader-request-fields">
           <label htmlFor="request-platform">{t("交易平台")}
-            <select id="request-platform" value={platform} onChange={event => setPlatform(event.target.value as Platform)}>
+            <Select id="request-platform" value={platform} onChange={event => setPlatform(event.target.value as Platform)}>
               <option value="binance">{t("币安")}</option>
               <option value="okx">OKX</option>
-            </select>
+            </Select>
           </label>
           <label htmlFor="request-trader">{t(field.label)}
             <input id="request-trader" name={field.name} required maxLength={80}

@@ -83,8 +83,8 @@
   .activity-layout { grid-template-columns: minmax(0, 1fr); }
   .feed-rail { position: static; }
   .date-index { display: none; }
-  .mobile-days { display: flex; align-items: center; gap: 6px; padding: 4px 18px; color: var(--muted); border-bottom: 1px solid var(--line); font-size: .76rem; }
-  .mobile-days select { margin-left: auto; padding: 6px 4px; color: #3e5275; border: 0; background: transparent; font-size: .78rem; }
+  .mobile-days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; color: var(--muted); border-bottom: 1px solid var(--line); font-size: .813rem; }
+  .mobile-days .select-control { margin-inline-start: auto; }
 }
 @media (max-width: 635px) {
   .activity-content { padding-top: 18px; }

@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "./select";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { profiles } from "../lib/catalog";
@@ -109,22 +110,22 @@ export default function TraderTimeline({initial}:{initial:string}) {
   const query=new URLSearchParams({trader,kind,days,symbol}).toString();
   return <section className="panel trader-timeline">
     <form onSubmit={e=>{e.preventDefault();setSymbol(String(new FormData(e.currentTarget).get("symbol")??"").trim().toUpperCase());}}>
-      <select aria-label={en?"Trader":"交易员"} value={trader} onChange={e=>{
+      <Select variant="filter" aria-label={en?"Trader":"交易员"} value={trader} onChange={e=>{
         setTrader(e.target.value);
         record("trader_switch","timeline",{target:e.target.value,entry:"manual"});
         record("view","timeline",{target:e.target.value,entry:"manual"});
       }}>
         {traders.map(p=><option key={p.slug} value={p.slug}>{t(p.name)}</option>)}
-      </select>
-      <select aria-label={en?"Type":"类型"} value={kind} onChange={e=>setKind(e.target.value)}>
+      </Select>
+      <Select variant="filter" aria-label={en?"Type":"类型"} value={kind} onChange={e=>setKind(e.target.value)}>
         <option value="all">{en?"All events":"全部动态"}</option>
         {Object.entries(actions).map(([k,label])=><option key={k} value={k}>{t(label)}</option>)}
         <option value="post">{en?"Public posts":"公开发言"}</option>
-      </select>
-      <select aria-label={en?"Period":"时间范围"} value={days} onChange={e=>setDays(e.target.value)}>
+      </Select>
+      <Select variant="filter" aria-label={en?"Period":"时间范围"} value={days} onChange={e=>setDays(e.target.value)}>
         {[7,30,90].map(d=><option key={d} value={d}>{d} {t("天")}</option>)}
-      </select>
-      <input name="symbol" aria-label={t("搜索合约")} placeholder={en?"Asset, e.g. BTC":"标的，如 BTC"} maxLength={48} pattern={"[A-Za-z0-9_\\-]*"} type="search"
+      </Select>
+      <input name="symbol" aria-label={t("搜索合约")} placeholder={en?"e.g. BTC":"标的，如 BTC"} maxLength={48} pattern={"[A-Za-z0-9_\\-]*"} type="search"
         onChange={e=>{if(!e.target.value)setSymbol("");}}/>
       <button type="submit" className="button">{en?"Filter":"筛选"}</button>
     </form>

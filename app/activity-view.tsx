@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import dynamic from "next/dynamic";
 import { record } from "../lib/analytics/client";
 import { profiles } from "../lib/catalog";
@@ -173,7 +174,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
         {translation.downloadable && <button className="button" type="button" onClick={translation.enable}>{language === "en" ? "Enable on-device post translation" : "启用设备端动态翻译"}</button>}
         {dates.length > 0 ? <>
           <label className="mobile-days"><CalendarDays size={15} />{t("跳转日期")}
-            <select aria-label={t("跳转日期")} value="" onChange={event => jump(event.target.value)}><option value="" disabled>{t("选择日期")}</option>{dates.map(date => <option key={date} value={date}>{dayLabel(date)}</option>)}</select>
+            <Select variant="filter" aria-label={t("跳转日期")} value="" onChange={event => jump(event.target.value)}><option value="" disabled>{t("选择日期")}</option>{dates.map(date => <option key={date} value={date}>{dayLabel(date)}</option>)}</Select>
           </label>
           {Array.from(days, ([date, items]) => <section className="feed-day" key={date} aria-labelledby={`feed-date-${date}`}>
             <h3 tabIndex={-1} id={`feed-date-${date}`}><span>{dayLabel(date)}</span></h3>

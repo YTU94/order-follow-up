@@ -11,7 +11,6 @@
 .my-follows-create h2 { font-size: 1.0625rem; }
 .my-follows-picker, .my-follows-create .follow-editor { max-width: 560px; }
 .my-follows-picker { display: grid; gap: 5px; margin-top: 12px; color: var(--muted); font-size: .875rem; font-weight: 650; }
-.my-follows-picker select { min-width: 0; min-height: 42px; padding: 8px 11px; border: 1px solid #ccd5e7; border-radius: 9px; background: #fff; color: var(--ink); }
 .my-follows-create > .follow-hint { margin-top: 9px; }
 
 .follow-hint, .follow-proof, .follow-error { color: var(--muted); font-size: .82rem; line-height: 1.5; }

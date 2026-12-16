@@ -60,14 +60,14 @@ export function record(name:string,page:string,fields:Fields={}) {
   else if(!timer) timer=window.setTimeout(flush,3500);
   return id;
 }
-export function switchTrader(key:string,resume=false) {
+export function switchTrader(key:string) {
   if(!active || choice()!=="accept")return;
-  try { sessionStorage.setItem("pw.switch",JSON.stringify([key,Date.now(),resume])); } catch {}
+  try { sessionStorage.setItem("pw.switch",JSON.stringify([key,Date.now()])); } catch {}
 }
 export function consumeSwitch(account:string) {
   try {
-    const [key,at,resume]=JSON.parse(sessionStorage.getItem("pw.switch") || "[]");
+    const [key,at]=JSON.parse(sessionStorage.getItem("pw.switch") || "[]");
     sessionStorage.removeItem("pw.switch");
-    return account===key && Date.now()-at < 30000 ? (resume?"resume":"manual"):false;
+    return account===key && Date.now()-at < 30000 ? "manual":false;
   } catch {return false;}
 }

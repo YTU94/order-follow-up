@@ -1,7 +1,8 @@
 "use client";
 
+import { Select } from "./select";
 import { switchTrader } from "../lib/analytics/client";
-import { AccountTools, VisitSummary, rememberAccount } from "./return-visit";
+import { VisitSummary } from "./return-visit";
 import { MobileNav } from "./mobile-nav";
 import Link from "next/link";
 import { PositionsTable } from "./positions-table";
@@ -127,6 +128,11 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const unsupported = reading?.state === "unsupported";
 
   useEffect(() => {
+    // Discard the retired account shortcuts without touching per-account unread markers.
+    try {
+      localStorage.removeItem("pw.watch.stars");
+      localStorage.removeItem("pw.watch.last");
+    } catch {}
     function openLegacyLink() {
       if (window.location.hash === "#my-follows") {
         window.location.replace(myFollowsPath);
@@ -214,13 +220,12 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <button className="mobile-toggle" type="button" aria-label={language==="en"?"All accounts":undefined} aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
                 {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
               </button>
-              {process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <AccountTools profile={selected} history={history}/>}
               <Link prefetch={false} href="/request-trader" className="profile-request-link">
                 <Plus size={15} aria-hidden="true" />{language==="en"?"Request trader":t("申请追踪交易员")}
               </Link>
             </div>
             <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
-              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { rememberAccount(profile.key); if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
+              {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
                 <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
                 {profile.key === selected.key && <Check size={15} className="profile-check" />}
@@ -256,9 +261,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
                   <button type="button" key={day} aria-pressed={period === day} onClick={() => { setDays(day); setLimit(15); }}>{day} {t("天")}</button>
                 )}</div>}
                 <label className="search"><Search size={17} /><input value={query} onChange={event => { setQuery(event.target.value); setLimit(15); }} placeholder={t("搜索合约")} aria-label={t("搜索合约")} /></label>
-                <label className="select"><select value={direction} onChange={event => { setDirection(event.target.value); setLimit(15); }} aria-label={t("仓位方向")}>
+                <Select variant="filter" value={direction} onChange={event => { setDirection(event.target.value); setLimit(15); }} aria-label={t("仓位方向")}>
                   <option value="all">{t("全部方向")}</option><option value="long">{t("做多")}</option><option value="short">{t("做空")}</option>
-                </select><ChevronDown size={15} aria-hidden="true" /></label>
+                </Select>
               </div>}
               {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
                 canFollow={reading?.state==="fresh" || reading?.state==="quiet"} stale={reading?.state === "stale" || reading?.state === "quiet"} /> :
