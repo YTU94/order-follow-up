@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { applyFeedPage, type Packet } from "./feed-page";
 
-export function useFeed<T extends { nextCursor?: string }>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T, initial?: Packet<T>) {
+export function useFeed<T extends object>(url: string | null, interval: number, merge?: (previous: T, page: T, refresh: boolean) => T, initial?: Packet<T>) {
   const [cache, setCache] = useState<Record<string, Packet<T>>>(() => url && initial ? { [url]: initial } : {});
   const [pending, setPending] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);

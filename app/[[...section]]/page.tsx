@@ -8,8 +8,7 @@ import Dashboard from "../dashboard";
 import { profiles } from "../../lib/catalog";
 import { defaultProfile, hasHistory, pageHref, pageTitle, resolveSection, siteName, siteUrl } from "../../lib/site";
 import { activityFeed, positionFeed } from "../../lib/upstream";
-import { savedPositions } from "../../lib/saved-positions";
-import { summarizePositions } from "../../lib/consensus";
+import { readConsensus } from "../../lib/consensus";
 
 type RouteProps = {
   params: Promise<{ section?: string[] }>;
@@ -58,12 +57,11 @@ export default async function Page(props: RouteProps) {
   const topic = findTopic((await props.params).section ?? []);
   if (topic) return <TopicView topic={topic} accounts={await readTopic(topic)} />;
   const { view, profile, channel, positions, title, description, canonical, initialQuery } = await readRoute(props);
-  const [position, activity, saved] = await Promise.all([
+  const [position, activity, consensus] = await Promise.all([
     positions ? positionFeed(profile, view === "history" ? "history" : "current") : undefined,
     view === "activity" ? activityFeed(channel, 0) : undefined,
-    view === "overview" ? savedPositions() : undefined,
+    view === "overview" ? readConsensus() : undefined,
   ]);
-  const consensus = saved ? summarizePositions(saved, Date.now()) : undefined;
   const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: "Aoying Position Watch" };
   const webpage = { "@type": view === "sources" ? "AboutPage" : "CollectionPage", url: canonical, name: title, description,
     inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(view === "activity" ? { isBasedOn: channel.source } : {}) };

@@ -8,6 +8,7 @@ import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Readi
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 import { positionAgeMs } from "./qwer.ts";
+import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
 export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
@@ -15,6 +16,7 @@ export function isTraderArchiveCursor(cursor: string) {
   return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
 }
 const jobKey = (key: string) => "job/trader-position-archive/" + key;
+export const closeKey = (key: string) => "consensus/close/" + key;
 const pageSize = 15;
 
 export type TraderArchiveProgress = {
@@ -22,6 +24,22 @@ export type TraderArchiveProgress = {
   current: Reading;
   history?: { source: Source; updatedAt: string; checkedAt?: string; state: State; cursor?: string; ready: boolean; incomplete?: boolean };
 };
+
+export function sampleMaxAge(source?: Source) {
+  return source === "公开监测快照" ? positionAgeMs : traderCheckMaxAge;
+}
+
+// Keep the last observation still valid at Beijing midnight, even if the next poll fails.
+export function consensusCloseDay({ current, checkedAt }: TraderArchiveProgress) {
+  const checked = Date.parse(checkedAt);
+  if (current.state !== "fresh" || !Number.isFinite(checked)) return null;
+  const { updatedAt, source, positions, nextCursor } = current.snapshot;
+  const end = beijingMidnight(checked) + dayMs;
+  const observed = Date.parse(updatedAt);
+  if (end - checked >= traderCheckMaxAge || !(observed < end && end - observed < sampleMaxAge(source)) ||
+    !Array.isArray(positions) || nextCursor) return null;
+  return beijingDate(checked);
+}
 
 export type TraderArchiveEvent = {
   source: Source;
@@ -58,6 +76,7 @@ export async function saveTraderArchive(
   profile: Profile, previous: TraderArchiveProgress | undefined, progress: TraderArchiveProgress,
   snapshots: Snapshot[], events: TraderArchiveEvent[],
 ) {
+  const closeDay = consensusCloseDay(progress);
   const [row] = await db()`
     WITH saved AS (
       INSERT INTO watch_feed (feed_key, packet, collected_at)
@@ -65,7 +84,14 @@ export async function saveTraderArchive(
       ON CONFLICT (feed_key) DO UPDATE SET packet = EXCLUDED.packet, collected_at = EXCLUDED.collected_at
       WHERE watch_feed.packet IS NOT DISTINCT FROM ${previous ? marketJson(previous) : null}::jsonb
          OR watch_feed.packet = ${previous ? JSON.stringify(previous) : null}::jsonb
-      RETURNING feed_key
+      RETURNING feed_key, packet
+    ), closing AS (
+      INSERT INTO watch_daily (day, feed_key, packet, collected_at)
+      SELECT ${closeDay}::date, ${closeKey(profile.key)}, packet - 'history',
+        (packet->'current'->'snapshot'->>'updatedAt')::timestamptz
+      FROM saved WHERE ${closeDay !== null}
+      ON CONFLICT (day, feed_key) DO UPDATE SET packet = EXCLUDED.packet, collected_at = EXCLUDED.collected_at
+      WHERE watch_daily.collected_at < EXCLUDED.collected_at
     ), holdings AS (
       INSERT INTO position_snapshots (account_key, source, observed_at, snapshot)
       SELECT ${profile.key}, item->>'source', (item->>'updatedAt')::timestamptz, item
@@ -103,7 +129,7 @@ export async function readTraderArchiveHealth() {
     const checkedAt = progress?.checkedAt ?? null;
     const alive = !!checkedAt && !expired(checkedAt);
     const sampledAt = current?.snapshot?.updatedAt ?? null;
-    const ageLimit = current?.snapshot?.source === "公开监测快照" ? positionAgeMs : traderCheckMaxAge;
+    const ageLimit = sampleMaxAge(current?.snapshot?.source);
     const currentState = current?.state === "fresh" && (!sampledAt || expired(sampledAt, ageLimit))
       ? "stale" : current?.state ?? "unavailable";
     // Position collection advances checkedAt even when a history refresh fails or isn't due.

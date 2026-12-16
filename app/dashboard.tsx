@@ -13,6 +13,7 @@ import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
+import type { Packet } from "../lib/feed-page";
 import { number, money, percent, valueText } from "../lib/numbers";
 import { defaultProfile, hasChanges, myFollowsPath, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
@@ -93,7 +94,7 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
 }
 
 export default function Dashboard({ view, selected, channel, position, activity, consensus, initialQuery }: {
-  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Consensus;
+  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
   const { t, language } = useLanguage();
   const [showAll,setShowAll] = useState(false);
@@ -115,6 +116,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
   const showChanges = view === "overview" && hasChanges(selected);
   const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000, mergeChanges);
+  const summary = useFeed<Consensus>(consensus ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
@@ -210,11 +212,17 @@ export default function Dashboard({ view, selected, channel, position, activity,
         </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label ?? "")}</strong></div>
         <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
-          {!unsupported && <Refresh busy={busy || changes.busy} onClick={() => { void load(); if (showChanges) void changes.load(); }} />}</>}</div>
+          {(!unsupported || consensus) && <Refresh busy={busy || changes.busy || summary.busy} onClick={() => {
+            void load();
+            if (showChanges) void changes.load();
+            if (consensus) void summary.load();
+          }} />}</>}</div>
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
-        {consensus ? <div className="overview-intro">{hero}<ConsensusCard data={consensus} /></div> : hero}
+        {summary.reading?.snapshot ? <div className="overview-intro">{hero}
+          <ConsensusCard data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
+        </div> : hero}
         {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact profile-heading">

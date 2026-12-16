@@ -1,7 +1,10 @@
 import { getCache } from "@vercel/functions";
 import { restoreMarketData, storeMarketData } from "./market-storage.ts";
 import type { Position, Reading, Snapshot } from "./model.ts";
-import { readTraderArchiveProgress } from "./trader-archive.ts";
+import { closeKey, readTraderArchiveProgress, type TraderArchiveProgress } from "./trader-archive.ts";
+import { profiles } from "./catalog.ts";
+import { db } from "./db.ts";
+import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
 type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" | "openedAt" | "closedAt">;
 type SavedPosition = {
@@ -48,4 +51,32 @@ export async function savedPositions(cache?: SnapshotCache) {
   const saved = await readSavedPositions();
   if (Object.keys(saved).length) await cache?.set(cacheKey, storeMarketData(saved), { ttl: savedPositionCacheSeconds }).catch(() => undefined);
   return saved;
+}
+
+export async function savedCloses(now: number, cache?: SnapshotCache) {
+  const midnight = beijingMidnight(now);
+  const days = [beijingDate(midnight - dayMs), beijingDate(midnight - 2 * dayMs)];
+  const key = "positions/consensus-close/v1/" + days[0];
+  const closes = { yesterday: {} as SavedPositions, previous: {} as SavedPositions };
+  if (!process.env.DATABASE_URL) return closes;
+  try {
+    cache ??= getCache();
+    const saved = await cache.get(key);
+    if (saved) return restoreMarketData(saved) as typeof closes;
+  } catch { /* Read both days from the archive on cache failure. */ }
+  const keys = new Map(profiles.map(profile => [closeKey(profile.key), profile.key]));
+  const rows = await db()`
+    SELECT day::text AS day, feed_key, packet FROM watch_daily
+    WHERE day = ANY(${days}::date[]) AND feed_key = ANY(${[...keys.keys()]}::text[])`;
+  for (const row of rows) {
+    const account = keys.get(row.feed_key);
+    const progress = row.packet as TraderArchiveProgress;
+    if (!account || !progress?.current) continue;
+    const saved = row.day === days[0] ? closes.yesterday : closes.previous;
+    saved[account] = savedSnapshot(progress.current, progress.checkedAt);
+  }
+  // Let writes already in flight at midnight settle before caching for longer.
+  const ttl = now - midnight < 120_000 ? 30 : 3600;
+  await cache?.set(key, storeMarketData(closes), { ttl }).catch(() => undefined);
+  return closes;
 }

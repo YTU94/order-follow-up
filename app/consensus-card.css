@@ -8,22 +8,35 @@
   .overview-intro .subscribe-link { margin-top: 13px; }
 }
 @media (max-width: 635px) {
+  .consensus .mobile-toggle[aria-expanded=true] span { display: none; }
   .overview-intro { grid-template-columns: minmax(0, 1fr); border-radius: 12px; }
 }
-.consensus { min-width: 0; display: grid; align-content: center; gap: 12px; padding: 16px clamp(16px, 2vw, 28px); scroll-margin-top: 12px; }
-.consensus-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
+.consensus { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 15px clamp(16px, 2vw, 28px); scroll-margin-top: 12px; font-variant-numeric: tabular-nums; }
+.consensus-heading, .consensus-metrics, .consensus-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
 .consensus-heading h2 { color: var(--ink); font-size: 1.125rem; letter-spacing: -.025em; }
-.consensus-heading p, .consensus-empty, .consensus-sources { color: var(--muted); font-size: .8rem; line-height: 1.55; }
-.consensus-heading p { flex-basis: 100%; }
-.consensus-grid { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
-.consensus-mix { flex: 1 1 180px; }
-.consensus-mix > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-weight: 720; font-variant-numeric: tabular-nums; }
-.consensus-bar { overflow: hidden; height: 6px; margin-top: 6px; border-radius: 5px; background: #b44767; }
-.consensus-bar i { display: block; height: 100%; background: #278364; }
-.consensus-assets { display: flex; flex: 1 1 240px; justify-content: space-between; flex-wrap: wrap; gap: 5px 16px; margin: 0; padding: 0; list-style: none; }
-.consensus-assets li { display: grid; gap: 2px; max-width: 100%; font-size: .8rem; }
-.consensus-assets li strong { overflow-wrap: anywhere; }
-.consensus-assets span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.consensus-heading .report-trigger { margin-left: auto; }
+.consensus-empty, .consensus-meta, .consensus-sources, .consensus-warning { color: var(--muted); font-size: .79rem; line-height: 1.5; }
+.consensus-metrics { gap: 3px clamp(15px, 2.5vw, 34px); font-size: .86rem; font-weight: 600; }
+.consensus-metrics strong { font-size: 1.3rem; margin-inline: 2px; vertical-align: -.04em; }
+.consensus .split, .consensus-warning { color: #8a5814; }
+.consensus .both { color: #624797; }
+.consensus-assets { min-width: 0; table-layout: fixed; font-size: .82rem; }
+.consensus-assets :is(th,td) { white-space: normal; overflow-wrap: anywhere; padding: 5px 8px; }
+.consensus-assets thead th { font-size: .77rem; font-weight: 550; border-top: 0; }
+.consensus-assets th:first-child { width: 29%; }
+.consensus-assets td:first-of-type { font-weight: 590; }
+.consensus-assets td + td { color: var(--muted); }
+.consensus-more { justify-self: start; background: none; color: var(--blue); font-size: .78rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; padding: 2px 0; border: 0; }
+.consensus-more[aria-expanded=true] svg { transform: rotate(180deg); }
+.consensus-more:hover { text-decoration: underline; }
+.consensus-meta { gap: 2px 13px; }
+@media (max-width: 635px) {
+  .consensus-heading .report-trigger, .consensus-more { min-height: 44px; }
+  .consensus-metrics { justify-content: space-between; gap: 4px 8px; font-size: .78rem; }
+  .consensus-metrics strong { font-size: 1.08rem; margin: 0; }
+  .consensus-assets :is(th,td) { padding: 6px 4px; font-size: .78rem; }
+  .consensus-assets th:first-child { width: 26%; }
+}
 .consensus-sources { border-top: 1px solid var(--line); padding-top: 6px; }
 .consensus-sources summary, .report-caption summary { cursor: pointer; width: fit-content; }
 .consensus-sources p { margin-top: 5px; }

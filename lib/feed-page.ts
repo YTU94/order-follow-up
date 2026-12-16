@@ -1,9 +1,9 @@
 import type { Reading } from "./model.ts";
 
 type Page = { nextCursor?: string; storage?: "neon"; incomplete?: boolean };
-export type Packet<T> = { state: Reading["state"]; snapshot: T | null; paged?: boolean; refreshFailed?: boolean };
+export type Packet<T> = { state: Reading["state"]; snapshot: (T & Page) | null; paged?: boolean; refreshFailed?: boolean };
 
-export function applyFeedPage<T extends Page>(
+export function applyFeedPage<T extends object>(
   previous: Packet<T> | undefined, incoming: Packet<T>, cursor?: string,
   merge?: (previous: T, page: T, refresh: boolean) => T,
 ): Packet<T> {
