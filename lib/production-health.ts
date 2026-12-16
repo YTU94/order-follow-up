@@ -7,7 +7,7 @@ type Reading = { state: string; snapshot: unknown } | undefined;
 
 export function archiveReport(day: string, readings: Reading[], archived: number) {
   const feeds = readings.length;
-  const fresh = readings.filter(reading => reading?.snapshot && (reading.state === "fresh" || reading.state === "quiet")).length;
+  const fresh = readings.filter(reading => reading?.snapshot && reading.state === "fresh").length;
   const stale = readings.filter(reading => reading?.snapshot && reading.state === "stale").length;
   const unavailable = feeds - fresh - stale;
   return { day, feeds, fresh, stale, unavailable, archived, ok: fresh > 0 && unavailable === 0 && archived === feeds };

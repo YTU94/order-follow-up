@@ -3,7 +3,7 @@ import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
 import { dedupeChanges } from "../lib/position-lifecycle";
 import type { ChangesPage } from "../lib/model";
-import { liuyuanSource, type Profile } from "../lib/catalog";
+import type { Profile } from "../lib/catalog";
 import { ReportButton } from "./report-button";
 import { reportHref } from "../lib/site";
 import { timeText } from "./feed-ui";
@@ -24,7 +24,6 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
 }) {
   const { t, language } = useLanguage();
   const [showReports, setShowReports] = useState(false);
-  const telegram = profile.source === "telegram";
   const all = useMemo(() => dedupeChanges(page?.changes ?? []), [page?.changes]);
   const rows = all.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction)).sort((a, b) => b.at - a.at);
 
@@ -47,11 +46,11 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
           <time dateTime={new Date(trade.at).toISOString()}>{timeText(trade.at, language)}</time>
         </li>)}</ul> : <p className="changes-message">{t("没有符合筛选条件的变动")}</p>}
     </> : <>
-    <p className="changes-caption">{telegram ? t("显示 Telegram 频道记录的变动时间和前后持仓量。") : t("汇总公开播报、平仓记录和同源持仓快照。")}</p>
+    <p className="changes-caption">{t("汇总公开播报、平仓记录和同源持仓快照。")}</p>
     {rows.length > 0 ? <ul aria-label={t("仓位变动记录")}>{rows.map(row => {
       const observed = row.observed || page?.basis === "snapshots";
       const signal = row.source === "公开平仓信号" || page?.basis === "signal";
-      const source = telegram ? liuyuanSource : observed ? "相邻持仓快照" : signal ? "公开交易信号" : row.source ?? page?.source ?? "监测平仓记录";
+      const source = observed ? "相邻持仓快照" : signal ? "公开交易信号" : row.source ?? page?.source ?? "监测平仓记录";
       const timeLabel = observed ? "观测时间" : signal ? "信号时间" : source === "监测平仓记录" ? "平仓检测时间" : "平仓时间";
       const leverage = row.kind === "leverage";
       const side = t(row.side === "long" ? "多仓" : "空仓");

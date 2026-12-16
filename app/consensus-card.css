@@ -1,14 +1,26 @@
-.consensus { display: grid; gap: 12px; margin-top: 16px; padding: 15px clamp(14px, 2.2vw, 22px); scroll-margin-top: 12px; }
-.consensus-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 3px 12px; }
+.overview-intro { display: grid; grid-template-columns: minmax(0, 39fr) minmax(0, 61fr); background: #fff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+.overview-intro .hero { border: 0; border-radius: 0; }
+@media (min-width: 636px) {
+  .overview-intro .hero { min-height: 0; padding: 20px clamp(16px, 2vw, 32px); align-items: flex-start; }
+  .overview-intro .hero h1 { font-size: clamp(1.4rem, 2.4vw, 2.375rem); line-height: 1.2; letter-spacing: -.045em; text-wrap: balance; }
+  .overview-intro .hero p { font-size: .88rem; line-height: 1.5; max-width: 28em; text-wrap: pretty; }
+  .overview-intro .hero-art { top: auto; bottom: -150px; right: -165px; transform: scale(.5) rotate(-16deg); opacity: .4; }
+  .overview-intro .subscribe-link { margin-top: 13px; }
+}
+@media (max-width: 635px) {
+  .overview-intro { grid-template-columns: minmax(0, 1fr); border-radius: 12px; }
+}
+.consensus { min-width: 0; display: grid; align-content: center; gap: 12px; padding: 16px clamp(16px, 2vw, 28px); scroll-margin-top: 12px; }
+.consensus-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
 .consensus-heading h2 { color: var(--ink); font-size: 1.125rem; letter-spacing: -.025em; }
 .consensus-heading p, .consensus-empty, .consensus-sources { color: var(--muted); font-size: .8rem; line-height: 1.55; }
-.consensus-heading p { margin-top: 3px; }
+.consensus-heading p { flex-basis: 100%; }
 .consensus-grid { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
 .consensus-mix { flex: 1 1 180px; }
 .consensus-mix > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-weight: 720; font-variant-numeric: tabular-nums; }
 .consensus-bar { overflow: hidden; height: 6px; margin-top: 6px; border-radius: 5px; background: #b44767; }
 .consensus-bar i { display: block; height: 100%; background: #278364; }
-.consensus-assets { display: flex; flex: 1 1 254px; flex-wrap: wrap; gap: 5px 16px; margin: 0; padding: 0; list-style: none; }
+.consensus-assets { display: flex; flex: 1 1 240px; justify-content: space-between; flex-wrap: wrap; gap: 5px 16px; margin: 0; padding: 0; list-style: none; }
 .consensus-assets li { display: grid; gap: 2px; max-width: 100%; font-size: .8rem; }
 .consensus-assets li strong { overflow-wrap: anywhere; }
 .consensus-assets span { color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -2,12 +2,11 @@ import { storeMarketData } from "../../../lib/market-storage.ts";
 import { profiles } from "../../../lib/catalog";
 import { changeFeed, positionFeed } from "../../../lib/upstream";
 import { hasChanges } from "../../../lib/site";
-import { telegramCursor } from "../../../lib/liuyuan-telegram";
 import { isTraderArchiveCursor } from "../../../lib/trader-archive";
 
 function positionResponse(reading: { state: string; snapshot: unknown }, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });
-  if (status === 200 && (reading.state === "fresh" || reading.state === "quiet")) {
+  if (status === 200 && reading.state === "fresh") {
     headers.set("Vercel-CDN-Cache-Control", "public, s-maxage=20");
   }
   return Response.json(storeMarketData(reading), { status, headers });
@@ -20,19 +19,17 @@ export async function GET(request: Request) {
   const cursor = query.get("cursor") || undefined;
   const invalid = () => Response.json({ error: "Invalid request" }, { status: 400 });
   if (!profile) return invalid();
-  const fromArchive = cursor && profile.source !== "telegram" && isTraderArchiveCursor(cursor);
-  if (cursor?.startsWith("db:") && !fromArchive) return invalid();
+  const fromArchive = cursor && isTraderArchiveCursor(cursor);
+  if (cursor?.startsWith("tg:") || (cursor?.startsWith("db:") && !fromArchive)) return invalid();
   if (feed === "changes") {
-    const cursorFormat = profile.source === "telegram" ? telegramCursor :
-      profile.key === "aoying-binance" ? /^(?:signals|snapshots):\d{1,5}$/ : /^[A-Za-z0-9_+=.:/-]{1,300}$/;
+    const cursorFormat = profile.key === "aoying-binance" ? /^(?:signals|snapshots):\d{1,5}$/ : /^[A-Za-z0-9_+=.:/-]{1,300}$/;
     if (!hasChanges(profile) || (cursor && !fromArchive && !cursorFormat.test(cursor))) return invalid();
     const reading = await changeFeed(profile, cursor);
     return positionResponse(reading, reading.snapshot ? 200 : 503);
   }
   if (feed !== "current" && feed !== "history") return invalid();
   if (cursor) {
-    const valid = profile.source === "telegram" ? telegramCursor.test(cursor) :
-      (profile.key === "aoying-binance" && /^signals:\d{1,6}$/.test(cursor)) ||
+    const valid = (profile.key === "aoying-binance" && /^signals:\d{1,6}$/.test(cursor)) ||
       (profile.okxCode && /^okx:\d{1,32}$/.test(cursor)) ||
       (profile.archiveKey && /^qwer:[A-Za-z0-9_+=.:/-]{1,300}$/.test(cursor));
     if (feed !== "history" || (!valid && !fromArchive)) return invalid();

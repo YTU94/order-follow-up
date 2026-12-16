@@ -21,7 +21,7 @@ import {
   Activity, Bell, Check, ChevronDown, CircleDollarSign, Clock3, Database, History,
   Layers, LayoutGrid, Plus, Search, Send, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
-import { channels, liuyuanChannelUrl, liuyuanSource, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
+import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -70,15 +70,11 @@ function Sources() {
         <div className="source-links"><OriginLink href={okxDocs}>{t("接口文档")}</OriginLink></div>
       </div><Status tone="blue" text={t("交易所直连")} /></article>
       <article><span className="icon-tile blue"><Layers size={18} /></span><div>
-        <h3>{t("币安公开组合")}</h3><p>{t("直接读取公开组合的 30 天收益。持仓仅在交易员开启公开展示时从币安读取。")}</p>
+        <h3>{t("币安公开组合")}</h3><p>{t("读取币安公开组合的收益、最新交易记录和仓位历史。交易员公开持仓时，优先使用币安仓位。")}</p>
         <div className="source-links"><OriginLink href={defaultProfile.url}>{t("查看平台账户")}</OriginLink></div>
       </div><Status tone="blue" text={t("交易所直连")} /></article>
-      <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("熬鹰币安的仓位变动来自原始交易信号。信号暂缺时显示相邻完整快照的净变化。历史监测按平仓检测时间显示，保留当时记录的标记价与浮盈。")}</p>
+      <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("币安未公开持仓时，使用可用的公开监测快照。熬鹰币安另有公开交易信号。快照变化按同源数据计算，监测平仓显示检测时间、标记价和浮盈。")}</p>
         <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
-      </div><Status tone="blue" text={t("公开页面数据")} /></article>
-      <article><span className="icon-tile blue"><Send size={18} /></span><div>
-        <h3>{liuyuanSource}</h3><p>{t("鎏渊（公域）的持仓、仓位变动和已平仓记录来自该频道的公开播报。")}</p>
-        <div className="source-links"><OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink></div>
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
         <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
@@ -114,7 +110,6 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const [limit, setLimit] = useState(15);
   const history = view === "history";
   const isPosition = view === "overview" || history;
-  const telegramPositions = view === "overview" && selected.source === "telegram";
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
@@ -167,6 +162,17 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
+  const hero = view !== "activity" && <section className="hero" aria-labelledby="title">
+    <div className="hero-copy">
+      <h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` :
+        selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1>
+      <p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : view === "overview" && selected.key === defaultProfile.key ?
+        "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p>
+      {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
+    </div>
+    <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
+  </section>;
+
   return <div className="app-shell">
     <title>{pageTitle(view, selected, channel, t)}</title>
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
@@ -203,17 +209,12 @@ export default function Dashboard({ view, selected, channel, position, activity,
           </nav>
         </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label ?? "")}</strong></div>
-        <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state, telegramPositions)} /></div>
+        <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
           {!unsupported && <Refresh busy={busy || changes.busy} onClick={() => { void load(); if (showChanges) void changes.load(); }} />}</>}</div>
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>
-        {view !== "activity" && <section className="hero" aria-labelledby="title">
-          <div className="hero-copy"><h1 id="title">{view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` : selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}</h1><p>{t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : view === "overview" && selected.key === defaultProfile.key ? "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}</p>{isPosition && <SubscribeLink targetId={traderSlug(selected)} />}</div>
-          <div className="hero-art" aria-hidden="true"><i className="orbit orbit-1" /><i className="orbit orbit-2" /><i className="orbit orbit-3" /><i className="orbit orbit-4" /><i className="spark spark-1" /><i className="spark spark-2" /></div>
-        </section>}
-
-        {consensus && <ConsensusCard data={consensus} />}
+        {consensus ? <div className="overview-intro">{hero}<ConsensusCard data={consensus} /></div> : hero}
         {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact profile-heading">
@@ -267,7 +268,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
                 </Select>
               </div>}
               {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
-                canFollow={reading?.state==="fresh" || reading?.state==="quiet"} stale={reading?.state === "stale" || reading?.state === "quiet"} /> :
+                canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
                 <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
                   <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>
                   {unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
@@ -289,13 +290,12 @@ export default function Dashboard({ view, selected, channel, position, activity,
                 <dl><div><dt>{t("数据渠道")}</dt><dd>{t(snapshot?.source ?? (unsupported ? "原页查看" : "等待数据"))}</dd></div>
                   {!!changes.reading?.snapshot?.trades?.length && <div><dt>{t("最新交易记录")}</dt>
                     <dd>{t(selected.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录")}</dd></div>}
-                  <div><dt>{t(telegramPositions ? "仓位快照时间" : "最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
+                  <div><dt>{t("最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
                   {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
                 </dl>
                 <div className="source-links">
                   <Link prefetch={false} href={`/trader/${traderSlug(selected)}`}>{t("交易员介绍")}</Link>
                   <OriginLink href={selected.url}>{t("查看平台账户")}</OriginLink>
-                  {selected.source === "telegram" && <OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink>}
                 </div>
               </section>
               <section className="panel companion-card activity-card">

@@ -22,6 +22,7 @@ const progress = [
   ["aoying-okx", { checkedAt, current: reading("OKX 公开接口", ["BTC-USDT-SWAP", "ETH-USDT-SWAP", "SOL-USDT-SWAP", "XRP-USDT-SWAP"]) }],
   ["aoying-binance", { checkedAt, current: reading("币安公开组合", ["BTCUSDT"], "stale") }],
   ["btc_xingchen", { checkedAt, current: reading("币安公开组合", []) }],
+  ["liuyuan", { checkedAt, current: reading("公开监测快照", ["CLUSDT"]) }],
   ["chaodi_jiedao", { checkedAt, current: { state: "unsupported", snapshot: null } }],
 ];
 const result = (columns, rows) => Response.json({ fields: columns.map(([name, dataTypeID]) => ({ name, dataTypeID })), rows });
@@ -30,12 +31,6 @@ neonConfig.fetchFunction = async (_url, { body }) => {
   const { query } = JSON.parse(body);
   queries.push(query);
   assert.match(query, /^SELECT /);
-  if (query.includes("collected_at")) {
-    assert.match(query, /positions\/liuyuan\/current\/telegram/);
-    return result([["packet", 3802], ["collected_at", 1184]], [
-      [JSON.stringify(reading("Telegram @liuyuan777", [], "quiet")), "2026-12-10 10:44:00+00"],
-    ]);
-  }
   return result([["feed_key", 25], ["packet", 3802]], progress.map(([key, packet]) => [
     "job/trader-position-archive/" + key, JSON.stringify(packet),
   ]));
@@ -71,11 +66,11 @@ try {
   assert.doesNotMatch(content(okx), /XRP/);
   assert.match(content(binance), /数据延迟/);
   assert.match(content(xingchen), /快照中无公开仓位/);
-  assert.match(content(liuyuan), /频道暂无新快照/);
+  assert.match(content(liuyuan), /来源 公开监测快照/);
   assert.match(content(eth), /仓位查询暂不受支持/);
   assert.match(okx.reply_markup.inline_keyboard[0][0].url, /example\.com\/\?account=aoying-okx$/);
   assert.match(okx.reply_markup.inline_keyboard[0][1].url, /^https:\/\/www\.okx\.com\//);
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 1);
 
   assert.deepEqual((await query("熬鹰")).results.map(card => card.id), ["aoying-okx", "aoying-binance"]);
   assert.deepEqual((await query("熬鹰 ＯＫＸ")).results.map(card => card.id), ["aoying-okx"]);
@@ -86,7 +81,7 @@ try {
   assert.match(content(btc.results[0]), /BTC-USDT-SWAP/);
   assert.doesNotMatch(content(btc.results[0]), /ETH-USDT-SWAP/);
   assert.match(content(btc.results[2]), /快照中无 BTC 公开仓位/);
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 1);
   assert.equal(cache.size, 1);
 
   const expired = await answerInlineQuery({ id: "old", query: "OKX" }, { ...deps, now: () => now() + 6 * 60_000 });

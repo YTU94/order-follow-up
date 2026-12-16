@@ -8,7 +8,7 @@ import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Readi
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 
-export const archivedTraders = profiles.filter(profile => profile.source !== "telegram");
+export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
 export function isTraderArchiveCursor(cursor: string) {
   return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
@@ -91,7 +91,7 @@ export async function readTraderArchiveHealth() {
     sql`SELECT keys.account_key,
       (SELECT count(*)::int FROM position_snapshots s WHERE s.account_key = keys.account_key) AS snapshots,
       (SELECT count(*)::int FROM position_events e WHERE e.account_key = keys.account_key AND e.source_event_id IS NOT NULL) AS events,
-      (SELECT count(*)::int FROM position_events e WHERE e.account_key = keys.account_key AND e.event ? 'close') AS closes
+      (SELECT count(*)::int FROM position_events e WHERE e.account_key = keys.account_key AND e.source_event_id IS NOT NULL AND e.event ? 'close') AS closes
       FROM unnest(${archivedTraders.map(p => p.key)}::text[]) AS keys(account_key)`,
   ], { readOnly: true, isolationLevel: "RepeatableRead" });
   const accounts = Object.fromEntries(archivedTraders.map(profile => {
@@ -124,7 +124,7 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
       WHERE account_key = ${profile.key} AND source_event_id IS NOT NULL
         AND CASE WHEN ${history}::boolean THEN event ? 'close' ELSE event ?| ARRAY['change', 'leverage'] END
         AND (${anchor}::bigint IS NULL OR (event_at, archive_id) < (
-          SELECT event_at, archive_id FROM position_events WHERE archive_id = ${anchor}::bigint AND account_key = ${profile.key}
+          SELECT event_at, archive_id FROM position_events WHERE archive_id = ${anchor}::bigint AND account_key = ${profile.key} AND source_event_id IS NOT NULL
         ))
       ORDER BY event_at DESC, archive_id DESC LIMIT ${pageSize + 1}
     ), sources AS (
@@ -195,17 +195,15 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
 // Resolve the row in the public archive first. The client never supplies quantities or time bounds.
 export async function readPositionLifecycle(profile: Profile, feed: Feed,
   ref: Pick<Position, "instrument" | "side" | "id"> & { source: string }) {
-  const sql = db(), telegram = profile.source === "telegram", history = feed === "history";
+  const sql = db(), history = feed === "history";
   const [row] = await sql`
-    SELECT (SELECT packet FROM watch_feed WHERE feed_key =
-      ${telegram ? "job/liuyuan-position-events" : jobKey(profile.key)}) AS progress,
-      (SELECT packet FROM watch_feed WHERE ${telegram && !history} AND feed_key = 'positions/liuyuan/current/telegram') AS channel,
+    SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}) AS progress,
       (SELECT packet->'snapshot' FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}) AS book,
       (SELECT event->'close' FROM position_events
-       WHERE ${history} AND account_key = ${profile.key} AND source = ${ref.source} AND kind = 'close'
+       WHERE ${history} AND account_key = ${profile.key} AND source_event_id IS NOT NULL AND source = ${ref.source} AND kind = 'close'
          AND event->'close'->>'id' = ${ref.id}) AS closed`;
   const progress = row.progress;
-  const current: Reading | undefined = telegram ? row.channel : progress?.current;
+  const current: Reading | undefined = progress?.current;
   const snapshot = current?.snapshot;
   const matches = (p: Position) => p.instrument === ref.instrument && p.side === ref.side;
   const candidates = snapshot?.positions.filter(matches) ?? [];
@@ -217,8 +215,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   if (!position || !matches(position)) return null;
   const at = history ? position.closedAt : Date.parse(snapshot!.updatedAt);
   if (!at || !Number.isFinite(at)) return null;
-  const incomplete = telegram ? !progress?.lastSuccessAt || progress.failed || !!progress.scan || !!progress.unparsed?.length :
-    hasHistory(profile) && (!progress?.history?.ready || progress.history.incomplete || progress.history.state === "stale");
+  const incomplete = hasHistory(profile) && (!progress?.history?.ready || progress.history.incomplete || progress.history.state === "stale");
   const target: LifecycleTarget = { ...position, at, source: history ? ref.source as Source : snapshot!.source,
     incomplete: incomplete || (!history && current?.state === "stale") };
   if (!position.side || (!history && candidates.length > 1 && target.source !== "OKX 公开接口")) {
@@ -250,12 +247,12 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   const events = await sql`
     SELECT source, event->'change' AS change, event->'close'->>'closedAt' AS closed_at
     FROM position_events
-    WHERE account_key = ${profile.key} AND kind <> 'leverage' AND (source_event_id IS NOT NULL OR ${telegram})
+    WHERE account_key = ${profile.key} AND kind <> 'leverage' AND source_event_id IS NOT NULL
       AND event_at BETWEEN ${from}::timestamptz AND ${until}::timestamptz
       AND coalesce(event->'change', event->'close')->>'instrument' = ${ref.instrument}
       AND coalesce(event->'change', event->'close')->>'side' = ${position.side}
       AND (NOT ${subPosition} OR (source = ${target.source} AND event->'close'->>'id' = ${ref.id}))
-    ORDER BY event_at DESC, message_id DESC, archive_id DESC LIMIT 500`;
+    ORDER BY event_at DESC, archive_id DESC LIMIT 500`;
   // A close without a published quantity still separates two lifecycles.
   const boundary = events.find(e => !e.change && e.closed_at && Number(e.closed_at) <= at);
   const since = boundary ? Number(boundary.closed_at) + 1 : 0;
@@ -268,7 +265,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     return buildLifecycle(target, [...prefix, ...orders]);
   }
   const result = buildLifecycle(target, changes);
-  if (telegram || result.coverage === "complete") return result;
+  if (result.coverage === "complete") return result;
 
   // Sparse archives can contain quantity samples from before change collection was enabled.
   const samples = await sql`

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { profiles, channels, liuyuanSource } from '../lib/catalog.ts';
+import { profiles, channels } from '../lib/catalog.ts';
 import { hasHistory } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
@@ -31,6 +31,11 @@ const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
 assert.match(homeHtml, /熬鹰仓位观察/);
+assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
+for (const feed of ["changes", "history"]) {
+  assert.equal((await get("/api/positions?account=liuyuan&feed=" + feed + "&cursor=tg:1")).status, 400);
+}
+assert.equal((await get('/api/health?check=liuyuan')).status, 400);
 const homeImage = await checkShareImages(homeHtml, '/');
 assert.equal((await get('/api/positions?account=anything&feed=current')).status, 400);
 assert.equal((await get('/api/positions?account=liuyuan_private&feed=current')).status, 400);
@@ -50,6 +55,10 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
+  if (path === '/sources') {
+    assert.ok(html.includes('5108371059752839168'));
+    assert.doesNotMatch(html, /t\.me\/s\/|Telegram @/);
+  }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
   assert.equal(canonical, 'https://aoying-position-watch.vercel.app' + path);
   assert.match(html, /<script type="application\/ld\+json">/);
@@ -85,7 +94,7 @@ for (let i=0;i<checks.length;i+=4) {
       const data = await response.json();
       const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
       assert.equal(response.status, 200);
-      const states = group === 'positions' && key === 'liuyuan' ? ['fresh', 'quiet', 'stale'] : ['fresh', 'stale'];
+      const states = ['fresh', 'stale'];
       assert.ok(states.includes(data.state) && Array.isArray(rows));
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
       if (group==='activity') {
@@ -93,7 +102,7 @@ for (let i=0;i<checks.length;i+=4) {
         assert.ok(rows.every(item => (item.images ?? []).every(url => /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/.test(url))));
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
-        if (key === 'liuyuan') assert.equal(data.snapshot.source, liuyuanSource);
+        if (key === 'liuyuan') assert.ok((group === 'history' ? ['监测平仓记录'] : ['币安公开组合', '公开监测快照']).includes(data.snapshot.source));
       }
       summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };
       if (group === 'activity') {

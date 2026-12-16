@@ -4,7 +4,6 @@ import { PrivacyButton } from "./analytics-preferences";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
-import { liuyuanChannelUrl } from "../lib/catalog";
 import type { TopicAccounts, TraderStats } from "../lib/topic-data";
 import { siteName, myFollowsPath, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
@@ -47,7 +46,6 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
         {accounts.map(({ profile }) => <OriginLink key={profile.key} href={profile.url}>
           {t(profile.platform)} {t("带单主页")}
         </OriginLink>)}
-        {topic.slug === "liuyuan" && <OriginLink href={liuyuanChannelUrl}>{t("查看 Telegram 频道")}</OriginLink>}
         {intro.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}
       </div>
       {stats && <TraderStatsSummary stats={stats} />}
@@ -69,10 +67,10 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
           return <article key={profile.key}><div className="topic-account"><div>
             <Link prefetch={false} href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)} ↗</Link>
             <small>{t(snapshot.source)} · <time dateTime={snapshot.updatedAt}>{timeText(snapshot.updatedAt, language)} UTC+8</time></small></div>
-            <Status {...statusOf(reading!.state, !history && profile.source === "telegram")} /></div>
+            <Status {...statusOf(reading!.state)} /></div>
             <PositionsTable rows={snapshot.positions.slice(0, 8)} history={history} snapshot={snapshot} profile={profile}
-              canFollow={reading!.state==="fresh" || reading!.state==="quiet"}
-              stale={reading!.state === "stale" || reading!.state === "quiet"} />
+              canFollow={reading!.state==="fresh"}
+              stale={reading!.state === "stale"} />
             {snapshot.positions.length > 8 && <Link className="topic-more" href={pageHref(history ? "history" : "overview", profile.key)}>{t("查看账户全部记录")} ↗</Link>}
           </article>;
         })}
@@ -80,7 +78,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
           available.length ? "已读取的快照中暂无匹配记录。" : "来源暂不可用，请稍后刷新。")}</p>}
         <details className="topic-coverage"><summary>{t("查看账户与数据状态")}</summary>
           <ul>{accounts.map(({ profile, [feed]: reading }) => <li key={profile.key}><Link href={pageHref(history ? "history" : "overview", profile.key)}>{t(profile.name)} · {t(profile.platform)}</Link>
-            <span>{t(statusOf(reading?.state ?? "unsupported", !history && profile.source === "telegram").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
+            <span>{t(statusOf(reading?.state ?? "unsupported").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
         </details></section>;
     })}
     <TopicLinks /><footer className="footer"><span>{t("时间为北京时间")}</span><div className="footer-links"><Link href="/sources">{t("数据来源")}</Link><PrivacyButton /></div></footer>

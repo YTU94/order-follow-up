@@ -1,4 +1,3 @@
-import { liuyuanSource } from "./catalog.ts";
 import type { ChangesPage, CopyTrade, Position, PositionChange, Source } from "./model.ts";
 
 export const matchWindowMs = 90_000;
@@ -21,7 +20,7 @@ export function dedupeChanges(changes: Change[]): (Change & { observation?: Evid
     const key = row.instrument + ":" + row.side;
     const prior = previous.get(key);
     previous.set(key, row);
-    if (!row.observed && row.source !== "公开平仓信号" && row.source !== liuyuanSource) continue;
+    if (!row.observed && row.source !== "公开平仓信号") continue;
     const signature = [key, row.unit, row.kind, row.before, row.after].join(":");
     const recent = (seen.get(signature) ?? []).filter(other => row.at - other.at <= matchWindowMs);
     for (const other of recent) {

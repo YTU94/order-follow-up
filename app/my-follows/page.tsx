@@ -35,7 +35,7 @@ export default async function MyFollowsPage({ searchParams }: {
   const entry = profile && target ? simulatedEntry(source, profile, target.ref, now) : null;
   const selected = profile && target ? {
     trader: profile.key, target, referencePrice: entry?.price ?? null,
-    stale: source?.state === "quiet" || source?.state === "stale" || !entry,
+    stale: source?.state === "stale" || !entry,
   } : undefined;
 
   return <FollowWorkspace groups={groups} selected={selected} unavailable={Boolean(!selected && (query.trader || query.position))}

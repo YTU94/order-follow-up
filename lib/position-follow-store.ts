@@ -4,7 +4,6 @@ import { join } from "node:path";
 import type { Profile } from "./catalog.ts";
 import { round2 } from "./numbers.ts";
 import { db } from "./db.ts";
-import type { Reading } from "./model.ts";
 import { followTarget, followUnit, type FollowTarget } from "./position-follow.ts";
 import { readTraderPositions } from "./trader-archive.ts";
 
@@ -24,14 +23,8 @@ function prepare(sql: ReturnType<typeof db>) {
 }
 
 export async function currentFollowTarget(profile: Profile, ref: string) {
-  let reading: Reading | undefined;
-  if (profile.source === "telegram") {
-    const [row] = await db()`SELECT packet FROM watch_feed WHERE feed_key = ${`positions/${profile.key}/current/telegram`}`;
-    reading = row?.packet as Reading | undefined;
-  } else {
-    reading = await readTraderPositions(profile, "current");
-  }
-  if (reading?.state !== "fresh" && reading?.state !== "quiet") return null;
+  const reading = await readTraderPositions(profile, "current");
+  if (reading.state !== "fresh") return null;
   for (const position of reading.snapshot.positions) {
     const target = followTarget(profile.platform, position);
     if (target?.ref === ref) return target;

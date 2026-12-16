@@ -8,24 +8,23 @@ import { storedFeed } from "./archive.ts";
 import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
-import { profiles, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
+import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import type { ActivityReading, ChangesPage, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
-import { liuyuanEventChanges, liuyuanEventHistory } from "./liuyuan-events.ts";
-import { liuyuanPositions, type LiuyuanPageReader } from "./liuyuan-telegram.ts";
 import { readTraderChanges, readTraderPositions } from "./trader-archive.ts";
 import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
 const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
 const xActivityCacheKey = "aoying-position-watch/activity/x";
+// A source change must not seed the collector with a different provider's cached data.
+const versionSuffix = (profile: Profile) => profile.feedVersion ? "/" + profile.feedVersion : "";
 export const feedKeys = {
-  position: (profile: Profile, feed: Feed) => `positions/${profile.key}/${feed}${profile.source === "telegram" ? "/telegram" : ""}`,
+  position: (profile: Profile, feed: Feed) => `positions/${profile.key}/${feed}${versionSuffix(profile)}`,
   activity: (channel: ActivitySource) => `activity/${channel.key}`,
-  change: (profile: Profile) => `changes/${profile.key}`,
+  change: (profile: Profile) => `changes/${profile.key}${versionSuffix(profile)}`,
 };
-const liuyuan = profiles.find(profile => profile.key === "liuyuan")!;
 
 function messagesPath(key: ActivitySource["key"] = "statements", offset = 0, positionLimit = 12) {
   // Smaller windows keep the upstream Worker within its execution limit.
@@ -197,18 +196,15 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   return emptyOkx ?? { state: profile.okxCode ? "unavailable" : "unsupported", snapshot: null };
 }
 
-export async function collectPositions(profile: Profile, feed: Feed, cursor?: string, previous?: Snapshot | null,
-  readLiuyuanPage?: LiuyuanPageReader): Promise<Reading> {
+export async function collectPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
   try {
-    const telegram = profile.source === "telegram";
-    if (telegram && feed === "history") return await liuyuanEventHistory(cursor);
     const [reading, roi, book] = await Promise.all([
-      telegram ? liuyuanPositions(previous, readLiuyuanPage) : readPositions(profile, feed, cursor),
-      feed === "current" && !telegram ? officialPerformance(profile) : undefined,
+      readPositions(profile, feed, cursor),
+      feed === "current" ? officialPerformance(profile) : undefined,
       feed === "current" && profile.platform === "币安" ? copyTradeFeed(profile).catch(() => null) : undefined,
     ]);
     if (reading.snapshot && feed === "current") {
-      if (!telegram) reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
+      reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
       if (book?.snapshot) enrichOpenings(reading.snapshot, book.snapshot);
     }
     return reading;
@@ -218,16 +214,10 @@ export async function collectPositions(profile: Profile, feed: Feed, cursor?: st
   }
 }
 
-export function liuyuanCurrentFeed(readPage?: LiuyuanPageReader) {
-  return storedFeed<Reading>(feedKeys.position(liuyuan, "current"), 55,
-    last => collectPositions(liuyuan, "current", undefined, last?.snapshot, readPage), { keepStatusWhileRefreshing: true });
-}
-
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
-  if (profile.source === "telegram" && feed === "current" && !cursor) return liuyuanCurrentFeed();
-  const load = (last?: Reading): Promise<Reading> => profile.source !== "telegram" && process.env.DATABASE_URL
+  const load = (): Promise<Reading> => process.env.DATABASE_URL
     ? readTraderPositions(profile, feed, cursor).catch(() => ({ state: "unavailable", snapshot: null }))
-    : collectPositions(profile, feed, cursor, last?.snapshot);
+    : collectPositions(profile, feed, cursor);
   // Cache official current positions here so their original observation time survives cache hits.
   return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load);
 }
@@ -365,7 +355,6 @@ async function binanceChangeFeed(cursor?: string) {
 
 async function collectChanges(profile: Profile, cursor?: string) {
   try {
-    if (profile.source === "telegram") return await liuyuanEventChanges(cursor);
     if (process.env.DATABASE_URL) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
     if (!hasHistory(profile)) return { state: "fresh" as const, snapshot: { changes: [] } };
@@ -392,9 +381,8 @@ export function changeFeed(profile: Profile, cursor?: string) {
       // Reconcile only orders backed by the same public position snapshot in this read.
       let current:Snapshot|undefined;
       const book = await (process.env.DATABASE_URL
-        ? db()`SELECT packet,(SELECT CASE WHEN ${profile.source==="telegram"} THEN packet->'snapshot'
-            ELSE packet->'current'->'snapshot' END FROM watch_feed WHERE feed_key=${profile.source==="telegram"
-              ?"positions/liuyuan/current/telegram":"job/trader-position-archive/"+profile.key}) AS positions
+        ? db()`SELECT packet,(SELECT packet->'current'->'snapshot' FROM watch_feed
+            WHERE feed_key=${"job/trader-position-archive/"+profile.key}) AS positions
           FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`.then(rows => {
             current=rows[0]?.positions;
             return rows[0]?.packet as BookReading | undefined;

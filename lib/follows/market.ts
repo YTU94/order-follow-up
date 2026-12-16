@@ -14,8 +14,8 @@ function recent(time: string | null | undefined, now: number, maxAge: number) {
 }
 
 function usable(saved: SavedPositions[string], now: number) {
-  return saved && (saved.state === "fresh" || saved.state === "quiet") && recent(saved.checkedAt, now, traderCheckMaxAge) &&
-    recent(saved.updatedAt, now, saved.state === "quiet" ? 24 * 60 * 60_000 : 10 * 60_000);
+  return saved && saved.state === "fresh" && recent(saved.checkedAt, now, traderCheckMaxAge) &&
+    recent(saved.updatedAt, now, 10 * 60_000);
 }
 
 export function simulatedEntry(saved: SavedPositions[string], profile: Profile, ref: string, now = Date.now()) {
@@ -35,7 +35,7 @@ export function followMarks(saved: SavedPositions, now = Date.now()): FollowMark
     const source = saved[profile.key];
     const at = source?.updatedAt;
     if (!at || !Number.isFinite(Date.parse(at))) continue;
-    const stale = !usable(source, now) || source?.state === "quiet";
+    const stale = !usable(source, now);
     const taken = new Set<string>();
     for (const row of source?.positions ?? []) {
       if (!priceAvailable(row.price)) continue;

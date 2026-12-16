@@ -76,16 +76,16 @@ test("per-account baselines suppress backfill, refreshes and duplicates while re
   const read=advance(base,boundary({changes:rows},rows));
   assert.deepEqual(afterVisit(rows,read),[]);
   assert.deepEqual(advance(read,base),read);
-  assert.equal(pageMissing({changes:rows.slice(1),nextCursor:"tg:1"},base),true);
-  assert.equal(pageMissing({changes:rows,nextCursor:"tg:1"},base),false);
+  assert.equal(pageMissing({changes:rows.slice(1),nextCursor:"db:1"},base),true);
+  assert.equal(pageMissing({changes:rows,nextCursor:"db:1"},base),false);
   assert.equal(visitChanges({...sample,confirmed:[{...row,id:"bn:1",source:"币安最新交易记录"}]}).length,1);
   assert.equal(visitChanges({changes:[],trades:[{at:600,increase:true}]}).length,0);
   assert.equal(visitChanges({changes:[{...row,kind:"leverage"}]}).length,0);
 });
 
 import { matchOrderEvidence } from "../lib/order-evidence.ts";
-test("MINIMAX partial broadcasts reconcile to a single complete fill only with continuous evidence",()=>{
-  const source="Telegram @liuyuan777";
+test("MINIMAX partial signals reconcile to a single complete fill only with continuous evidence",()=>{
+  const source="公开平仓信号";
   const leg=(before,after,at)=>({id:String(at),source,kind:"add",instrument:"MINIMAXUSDT",side:"long",unit:"MINIMAX",at,before,after});
   const chain=[leg(5000,6367.68,1797279467000),leg(6367.68,6717.23,1797288524000),leg(6717.23,10000,1797289003000)];
   const order={...leg(5000,10000,1797288951506),source:"币安最新交易记录"};

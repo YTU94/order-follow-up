@@ -207,121 +207,59 @@ const neonPage = { state: 'fresh', snapshot: { ids: [7, 4], nextCursor: 'db:4', 
 assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
-const { profiles: siteProfiles, channels: siteChannels, liuyuanChannelUrl, liuyuanSource } = await import("../lib/catalog.ts");
+const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
 const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
-const { liuyuanEventPage, liuyuanPositions } = await import("../lib/liuyuan-telegram.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
-const tgPost = (id, lines, postedAt = '2025-01-01T02:01:00+00:00') => '<div data-post="liuyuan777/' + id + '"><div class="tgme_widget_message_text js-message_text">' +
-  '<b>【鎏渊（公域）币安实盘】</b><br/><br/>' + lines.join("<br/>") +
-  '</div><time datetime="' + postedAt + '"></time></div>';
-const tgSnapshot = [
-  'ETHUSDT · 空', '【持仓量】 1,200 ETH · 【持仓均价】 1,532.13 USDT',
-  '【浮动收益】 +23,788.05 USDT（99.81%）', '【实际杠杆】 44x · 【强平价格】 暂无数据',
-];
-const tgTime = "2025/01/01 10:00:00（北京时间）";
-const telegramPage = '<a data-before="20"></a>' + tgPost(20, [
-  '🔴 平仓 · SNDKUSDT 永续 · 平多', '【平仓量】 12,000.31 SNDK · 已全部平仓', '【本次平仓均价】 89.00 USDT',
-  '【平仓前持仓均价】 87.29 USDT', '【本次已实现盈亏】 +20,507.43 USDT', tgTime,
-]) + tgPost(21, ['🟢 开仓 · ETHUSDT 永续 · 做空', '【开仓量】 1,100 ETH', tgTime]) +
-  tgPost(22, ['📈 加仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,100 ETH → 【现仓位】 1,200 ETH', tgTime,
-    '【持仓快照】 2025/01/01 10:00:10（北京时间）', '当前持仓 · 1 个', ...tgSnapshot]);
-const incompletePost = tgPost(23, ['📉 减仓 · ETHUSDT 永续 · 做空', '【原仓位】 1,200 ETH', tgTime, '当前持仓 · 2 个', ...tgSnapshot]);
-const tgPlaceholder = id => `<div class="tgme_widget_message text_not_supported_wrap" data-post="liuyuan777/${id}">` +
-  '<div class="message_media_not_supported_wrap">Please open Telegram to view this post</div><time datetime="2025-01-01T02:08:00+00:00"></time></div>';
-const canonicalPost = (id, lines) => `<meta property="og:description" content="【鎏渊（公域）币安实盘】&#10;&#10;${lines.join('&#10;')}">` +
-  `<script data-telegram-post="liuyuan777/${id}"></script>`;
+assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
+assert.equal(feedKeys.position(liuyuan, 'current'), 'positions/liuyuan/current/leader');
+assert.equal(feedKeys.position(liuyuan, 'history'), 'positions/liuyuan/history/leader');
+assert.equal(feedKeys.change(liuyuan), 'changes/liuyuan/leader');
+assert.equal(feedKeys.change(primary), 'changes/aoying-binance');
+assert.throws(() => qwerPositions({leaders:{liuyuan:{key:'liuyuan_private', positions:[], observedAt:now}}}, liuyuan));
+let showPositions = false;
+const requested = new Set();
 delete process.env.DATABASE_URL;
 try {
-  let preview = telegramPage + incompletePost;
-  const canonical = new Map();
-  globalThis.fetch = async (requested, options) => {
-    const url = new URL(requested);
-    if (url.hostname === "www.binance.com") return Response.json({ code: "000000", data: {
-      leadPortfolioId: liuyuan.url.split("/").at(-1), portfolioType: "PRIVATE" } });
-    assert.equal(options.cache, "no-store");
-    if (canonical.has(url.pathname)) {
-      assert.equal(url.origin, 'https://t.me');
-      return new Response(canonical.get(url.pathname), { headers: { "content-type": "text/html" } });
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    const endpoint = url.pathname.split('/').at(-1);
+    requested.add(url.hostname + "/" + endpoint);
+    if (url.hostname === 'www.binance.com') {
+      if (endpoint === 'detail') return Response.json({code:'000000',data:{
+        leadPortfolioId:'5108371059752839168',portfolioType:'PUBLIC',positionShow:showPositions }});
+      if (endpoint === 'positions') return Response.json({code:'000000',data:[
+        {symbol:'ETHUSDT',positionSide:'SHORT',positionAmount:'3'}]});
+      if (endpoint === 'performance') return Response.json({code:'000000',data:{timeRange:'30D',roi:1}});
+      if (endpoint.endsWith('-history')) return Response.json({code:'000000',data:{list:[]}});
     }
-    assert.equal(url.origin + url.pathname, liuyuanChannelUrl);
-    if (preview === null) return new Response(null, { status: 503 });
-    const before = url.searchParams.get("before");
-    const page = before === "20" ? tgPost(19, [
-      '📉 减仓 · BTCUSDT 永续 · 做空', '【原仓位】 35 BTC → 【现仓位】 25 BTC', tgTime,
-    ]) : preview;
-    return new Response(page, { headers: { "content-type": "text/html" } });
+    if (url.hostname === 'www.qwer22.com' && endpoint === 'leader-positions')
+      return Response.json({leaders:{liuyuan:{key:'liuyuan',positions:[ordinary],observedAt:now}}});
+    if (url.hostname === 'www.qwer22.com' && endpoint === 'leader-history')
+      return Response.json({source:url.searchParams.get('source'),records:[
+        {event_type:'CLOSE',event_id:'12',detected_at:Date.now(),position:ordinary}],nextCursor:'123456'});
+    throw Error("Unexpected endpoint " + url.hostname);
   };
-  const current = await positionFeed(liuyuan, 'current');
-  assert.equal(current.state, 'stale');
-  assert.equal(current.snapshot.source, liuyuanSource);
-  assert.equal(current.snapshot.updatedAt, '2025-01-01T02:00:10.000Z');
-  assert.deepEqual(current.snapshot.positions.map(row => [row.instrument, row.side, row.quantity, row.entry, row.price, row.leverage]),
-    [['ETHUSDT', 'short', 1200, 1532.13, null, 44]]);
-  assert.equal(current.snapshot.performance, undefined);
-  assert.equal(feedKeys.position(liuyuan, 'current'), 'positions/liuyuan/current/telegram');
-  assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
-  const telegram = await liuyuanEventPage();
-  const closes = telegram.events.flatMap(event => event.close ? [event.close] : []);
-  assert.deepEqual(closes.map(row => [row.quantity, row.price, row.pnl, row.closedAt]),
-    [[12000.31, 89, 20507.43, Date.parse('2025-01-01T02:00:00Z')]]);
-  assert.deepEqual(telegram.events.map(({ change }) => [change.kind, change.before, change.after]),
-    [['add', 1100, 1200], ['open', 0, 1100], ['close', 12000.31, 0]]);
-  assert.deepEqual(telegram.unparsed, [23]);
-  assert.equal(telegram.nextCursor, 'tg:20');
-  const older = await liuyuanEventPage(telegram.nextCursor);
-  assert.deepEqual(older.events.map(({ change }) => [change.kind, change.before, change.after]), [['reduce', 35, 25]]);
-  assert.equal(older.nextCursor, undefined);
-
-  canonical.set('/liuyuan777/23', canonicalPost(23, ['📈 加仓 · MINIMAXUSDT · 成交笔数待确认', '【方向】 做多 🟩',
-    '【原仓位】 85.26 MINIMAX', '【现仓位】 5,000 MINIMAX', tgTime, '当前持仓 · 1 个',
-    'MINIMAXUSDT · 多', '【持仓量】 5,000 MINIMAX · 【持仓均价】 28.00 USDT', '【账户保证金】 751…']));
-  canonical.set('/liuyuan777/24', canonicalPost(23, ['当前持仓 · 0 个']));
-  canonical.set('/liuyuan777/25', canonicalPost(25, ['当前持仓 · 2 个', ...tgSnapshot]));
-  preview = telegramPage + tgPlaceholder(23) + tgPlaceholder(24) + tgPlaceholder(25);
-  const recovered = await positionFeed(liuyuan, 'current');
-  assert.equal(recovered.state, 'stale');
-  assert.equal(recovered.snapshot.telegramPostId, '23');
-  assert.equal(recovered.snapshot.updatedAt, '2025-01-01T02:08:00.000Z');
-  assert.deepEqual(recovered.snapshot.positions.map(row => [row.instrument, row.side, row.quantity, row.entry]),
-    [['MINIMAXUSDT', 'long', 5000, 28]]);
-  const recoveredEvents = await liuyuanEventPage();
-  assert.deepEqual(recoveredEvents.events[0].change, { id: 'tg:23', kind: 'add', instrument: 'MINIMAXUSDT',
-    side: 'long', before: 85.26, after: 5000, unit: 'MINIMAX', at: Date.parse('2025-01-01T02:00:00Z') });
-  assert.deepEqual(recoveredEvents.unparsed, [24]);
-  assert.ok(recoveredEvents.resolved.includes(23));
-  preview = telegramPage + tgPlaceholder(23);
-  assert.equal((await positionFeed(liuyuan, 'current')).state, 'quiet');
-
-  canonical.set('/liuyuan777/27', '<meta property="og:description" content="手续费折扣推广">' +
-    '<script data-telegram-post="liuyuan777/27"></script>');
-  canonical.set('/liuyuan777/28', canonicalPost(28, ['【持仓数量】 1', 'ZECUSDT · 空', '【持仓量】…']));
-  preview = telegramPage + tgPlaceholder(27) + tgPlaceholder(28);
-  const afterPromo = await liuyuanEventPage();
-  assert.deepEqual(afterPromo.unparsed, []);
-  assert.ok(afterPromo.resolved.includes(27));
-  assert.equal((await liuyuanPositions()).state, 'stale');
-  const confirmed = { ...recovered.snapshot, telegramPostId: '28' };
-  assert.deepEqual(await liuyuanPositions(confirmed), { state: 'quiet', snapshot: confirmed });
-  canonical.set('/liuyuan777/29', canonicalPost(29, ['【持仓数量】 1', 'ZECUSDT · 空', '【持仓量】…']));
-  preview += tgPlaceholder(29);
-  assert.deepEqual(await liuyuanPositions(confirmed), { state: 'stale', snapshot: confirmed });
-
-  preview = telegramPage + tgPost(24, ['频道公告']);
-  assert.deepEqual(await positionFeed(liuyuan, 'current'), { ...current, state: 'quiet' });
-  const postedAt = new Date().toISOString();
-  preview += tgPost(25, ['当前持仓 · 0 个'], postedAt);
-  const latest = await positionFeed(liuyuan, 'current');
-  assert.equal(latest.state, 'fresh');
-  assert.equal(latest.snapshot.updatedAt, postedAt);
-  assert.deepEqual(latest.snapshot.positions, []);
-  preview = null;
-  assert.deepEqual(await positionFeed(liuyuan, 'current'), { state: 'unavailable', snapshot: null });
+  const monitored = await positionFeed(liuyuan, 'current');
+  assert.equal(monitored.state, 'fresh');
+  assert.equal(monitored.snapshot.source, '公开监测快照');
+  assert.equal(monitored.snapshot.positions[0].quantity, 2);
+  assert.ok(!requested.has('www.binance.com/positions'));
+  assert.ok(requested.has('www.binance.com/order-history'));
+  const past = await positionFeed(liuyuan, 'history');
+  assert.equal(past.snapshot.source, '监测平仓记录');
+  assert.equal(past.snapshot.nextCursor, 'qwer:123456');
+  showPositions = true;
+  requested.clear();
+  const official = await positionFeed(liuyuan, 'current');
+  assert.equal(official.snapshot.source, '币安公开组合');
+  assert.equal(official.snapshot.positions[0].quantity, 3);
+  assert.ok([...requested].every(key => key.startsWith('www.binance.com/')));
 } finally {
   globalThis.fetch = originalFetch;
   if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
-console.log("Liuyuan Telegram holdings, sync states, signals, history and pagination checked.");
+console.log("Liuyuan public portfolio, monitoring fallback and isolated archive checked.");
 
 assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao"]);
 for (const profile of siteProfiles) {

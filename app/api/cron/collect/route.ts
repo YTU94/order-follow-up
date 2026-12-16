@@ -3,13 +3,11 @@ import { db } from "../../../../lib/db.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
 import { configureTelegramInline, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
 import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
-import { collectLiuyuanEvents } from "../../../../lib/liuyuan-events.ts";
-import { createLiuyuanReader } from "../../../../lib/liuyuan-telegram.ts";
 import { collectTraderArchives } from "../../../../lib/trader-collector.ts";
 import { trimArchive } from "../../../../lib/archive.ts";
 import { recordArchive, recordPoll } from "../../../../lib/production-health.ts";
 import { hasChanges, hasHistory } from "../../../../lib/site.ts";
-import { archiveActivity, positionFeed, changeFeed, feedKeys, liuyuanCurrentFeed, refreshXActivity } from "../../../../lib/upstream.ts";
+import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream.ts";
 
 export const maxDuration = 60;
 
@@ -44,11 +42,6 @@ export async function POST(request: Request) {
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
-  if (body.pollLiuyuan === true) {
-    // Forward already queued Liuyuan ticks into the shared loop during rollout.
-    await wakeXPoll();
-    return Response.json({ queued: true }, { status: 202 });
-  }
   if (body.pollTraders === true) {
     const nextInSeconds = await scheduleNextTraderPoll();
     if (nextInSeconds === null) return Response.json({ skipped: true });
@@ -58,18 +51,7 @@ export async function POST(request: Request) {
   }
   if (body.pollX === true) {
     await Promise.all([wakeXPoll(), seedTraderPoll()]);
-    const readLiuyuanPage = createLiuyuanReader();
-    const [x, liuyuan, snapshot] = await Promise.allSettled([
-      pollXActivity(deployment, startedAt, body.batchId), collectLiuyuanEvents(readLiuyuanPage), liuyuanCurrentFeed(readLiuyuanPage),
-    ]);
-    if (liuyuan.status === "fulfilled") console.info("Liuyuan event polling completed", liuyuan.value);
-    if (snapshot.status === "fulfilled") console.info("Liuyuan snapshot polling completed", {
-      state: snapshot.value.state, latestPostId: snapshot.value.snapshot?.telegramPostId,
-    });
-    if (x.status === "rejected") throw x.reason;
-    if (liuyuan.status === "rejected") throw liuyuan.reason;
-    if (snapshot.status === "rejected") throw snapshot.reason;
-    return Response.json({ state: x.value });
+    return Response.json({ state: await pollXActivity(deployment, startedAt, body.batchId) });
   }
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
   await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });

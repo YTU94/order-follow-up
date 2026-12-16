@@ -1,4 +1,3 @@
-import { liuyuanSource } from "./catalog.ts";
 import { assetOf, type Position, type PositionChange, type Snapshot, type Source } from "./model.ts";
 
 export const traderStatsDays = 30;
@@ -15,7 +14,7 @@ export type TraderSampleRow = {
 type OpenPosition = { openedAt: number; lastAt: number; quantity: number; unit: string };
 
 function openingFromSignal(row: TraderSampleRow, open: Map<string, OpenPosition>) {
-  if (row.source !== binanceSignalSource && row.source !== liuyuanSource) return null;
+  if (row.source !== binanceSignalSource) return null;
   const signal = row.change;
   const position = signal ?? row.closed;
   if (!position?.side) return null;

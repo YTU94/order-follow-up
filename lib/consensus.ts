@@ -15,9 +15,9 @@ export function summarizePositions(saved: SavedPositions, now: number) {
     const observed = Date.parse(entry?.updatedAt ?? "");
     const checked = Date.parse(entry?.checkedAt ?? "");
     const hasSnapshot = Array.isArray(entry?.positions) && Number.isFinite(observed) && observed <= now + 60_000;
-    const usable = hasSnapshot && (entry.state === "fresh" || entry.state === "quiet") &&
+    const usable = hasSnapshot && entry.state === "fresh" &&
       Number.isFinite(checked) && checked <= now + 60_000 && now - checked < traderCheckMaxAge && now - observed < maxSnapshotAge;
-    const state = usable ? (entry.state === "quiet" ? "quiet" : "fresh") : hasSnapshot ? "stale" : "unavailable";
+    const state = usable ? "fresh" : hasSnapshot ? "stale" : "unavailable";
     const account = { key: profile.key, name: profile.name, platform: profile.platform, state,
       updatedAt: hasSnapshot ? entry.updatedAt : undefined, source: hasSnapshot ? entry.source : undefined };
     if (!usable) return account;

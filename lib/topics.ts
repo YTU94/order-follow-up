@@ -21,9 +21,9 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
   },
   liuyuan: {
     title: "鎏渊持仓查询与加减仓记录（公域）",
-    summary: "查看鎏渊公域频道 @liuyuan777 播报的币安持仓和近期平仓。进入账户概览可按播报时间追踪开仓、加仓和减仓，持仓快照以频道最近一次更新为准。",
-    trading: "公开播报区分开仓、加仓、减仓和平仓，并标明合约和多空方向。可以按播报时间核对每次仓位调整。",
-    coverage: "当前仓位取频道最近一份可识别的持仓快照，近期平仓取自已归档的频道播报。",
+    summary: "查看鎏渊公域在币安的持仓方向、数量和近期平仓。持仓过程优先核对币安最新交易记录，并区分成交时间与监测时间。",
+    trading: "可按合约查看开仓、加仓、减仓和平仓。缺少完整成交记录时，持仓过程会标明可核实的区间。",
+    coverage: monitoredCoverage,
   },
   chaodi_jiedao: {
     title: "Eth孙满仓持仓查询与币安合约仓位变化",

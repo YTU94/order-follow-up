@@ -1,4 +1,3 @@
-import { liuyuanSource } from "./catalog";
 import { db } from "./db";
 import type { Feed, Reading } from "./model";
 import { hasHistory } from "./site";
@@ -29,12 +28,12 @@ async function readArchivedSamples(topic: Topic, from: number, to: number) {
     SELECT account_key AS "accountKey", source, event->'close' AS closed, event->'change' AS change
     FROM position_events
     WHERE account_key = ANY(${topicProfiles(topic).map(profile => profile.key)}::text[])
-      AND event_at <= ${new Date(to).toISOString()}::timestamptz
+      AND source_event_id IS NOT NULL AND event_at <= ${new Date(to).toISOString()}::timestamptz
       AND (
         (event_at >= ${new Date(from).toISOString()}::timestamptz AND kind = 'close' AND event ? 'close')
-        OR (event_at >= ${signalFrom}::timestamptz AND source IN (${binanceSignalSource}, ${liuyuanSource}) AND event ? 'change')
+        OR (event_at >= ${signalFrom}::timestamptz AND source = ${binanceSignalSource} AND event ? 'change')
       )
-    ORDER BY event_at, message_id, archive_id` as TraderSampleRow[];
+    ORDER BY event_at, archive_id` as TraderSampleRow[];
 }
 
 export async function readTraderTopic(topic: Topic) {
@@ -48,7 +47,7 @@ export async function readTraderTopic(topic: Topic) {
   const snapshots = accounts.flatMap(({ current }) => current.snapshot ? [current.snapshot] : []);
   const stats = summarizeTraderStats(snapshots, rows, from, to);
   const partial = archived === null || accounts.some(({ current, history }) =>
-    (current.state !== "fresh" && current.state !== "quiet") || (history !== null && history.state !== "fresh"));
+    current.state !== "fresh" || (history !== null && history.state !== "fresh"));
   return { accounts, stats: { ...stats, partial } };
 }
 

@@ -85,13 +85,13 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
   const since=Date.now()-days*day;
   const from=new Date(since-matchWindowMs).toISOString();
   const sql=db(), keys=accounts.map(p=>p.key);
-  const feeds=keys.flatMap(key=>["job/trader-position-archive/"+key,tradeBookKey(key),"positions/"+key+"/current/telegram"]);
+  const feeds=keys.flatMap(key=>["job/trader-position-archive/"+key,tradeBookKey(key)]);
   const [packets,archived,posts]=await sql.transaction([
     sql`SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'current'->'snapshot' ELSE packet->'snapshot' END AS snapshot
         FROM watch_feed WHERE feed_key=ANY(${feeds}::text[])`,
     sql`SELECT account_key AS account,source,archive_id::text AS id,floor(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
           event->'change' AS change,event->'close' AS closed
-        FROM position_events WHERE account_key=ANY(${keys}::text[]) AND event_at>=${from}::timestamptz AND kind!='leverage'
+        FROM position_events WHERE account_key=ANY(${keys}::text[]) AND source_event_id IS NOT NULL AND event_at>=${from}::timestamptz AND kind!='leverage'
         ORDER BY event_at DESC,archive_id DESC LIMIT 501`,
     sql`SELECT channel,post_id,author,body,excerpt,url,linkable,floor(extract(epoch FROM posted_at)*1000)::float8 AS at,
           floor(extract(epoch FROM first_seen_at)*1000)::float8 AS seen
@@ -104,7 +104,7 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
   let canLink=archived.length<=500;
   for(const profile of accounts){
     const account=profile.key;
-    const snapshot=snapshots.get(profile.source==="telegram"?"positions/"+account+"/current/telegram":"job/trader-position-archive/"+account) as Snapshot|undefined;
+    const snapshot=snapshots.get("job/trader-position-archive/"+account) as Snapshot|undefined;
     const book=snapshots.get(tradeBookKey(account)) as TradeBook|undefined;
     const events=archived.filter(row=>row.account===account) as Event[];
     if(!snapshot || snapshot.nextCursor){partial=true;canLink=false;}

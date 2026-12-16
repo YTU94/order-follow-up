@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildLifecycle, dedupeChanges } from "../lib/position-lifecycle.ts";
-import { liuyuanSource } from "../lib/catalog.ts";
 
 const signal = "公开平仓信号", monitor = "公开监测快照";
 const at = time => Date.parse("2026-12-" + time.replace(" ", "T") + "+08:00");
@@ -13,7 +12,7 @@ function target(row) {
   const closed = row.kind === "close";
   return { id: closed ? row.id : "position-0", instrument: row.instrument, side: row.side, unit: row.unit,
     quantity: closed ? row.before : row.after, openedAt: null, closedAt: closed ? row.at : null,
-    at: closed ? row.at : row.at + 60000, source: closed || row.source === liuyuanSource ? row.source : monitor };
+    at: closed ? row.at : row.at + 60000, source: closed ? row.source : monitor };
 }
 const ant = [
   change("signal:495812", "11 22:37:46", 0, 4337.64),
@@ -60,10 +59,10 @@ test("BTC closed short is anchored to the selected close, separated from reopens
   assert.equal(buildLifecycle({ ...target(btc[4]), id: "different" }, all).changes.length, 0);
 });
 
-test("Liuyuan MINIMAX keeps all four adds and flags an incomplete Telegram feed", () => {
+test("Liuyuan MINIMAX keeps all four adds and flags an incomplete trade history", () => {
   const rows = [["129","14 16:37:38",0,85.26],["130","14 18:17:38",85.26,5000],
     ["132","15 04:17:47",5000,6367.68],["133","15 06:48:44",6367.68,6717.23],["134","15 06:56:43",6717.23,10000]]
-    .map(([id,time,before,after]) => change("tg:" + id, time, before, after, "MINIMAX", "long", liuyuanSource));
+    .map(([id,time,before,after]) => change("trade:" + id, time, before, after, "MINIMAX", "long", "币安最新交易记录"));
   const result = buildLifecycle({ ...target(rows[4]), incomplete: true }, rows.toReversed());
   assert.deepEqual(result.changes.map(c => c.after), [85.26, 5000, 6367.68, 6717.23, 10000]);
   assert.equal(result.adds, 4);

@@ -44,7 +44,7 @@ function article(profile: Profile, position: SavedPositions[string], symbol: str
     const selected = symbol ? rows.filter(row => assetOf(row.instrument.toUpperCase()) === symbol || contractKey(row.instrument) === contractKey(symbol)) : rows;
     const result = selected.length ? `${symbol ? symbol + " " : ""}公开仓位 ${selected.length} 笔` :
       symbol ? `快照中无 ${symbol} 公开仓位` : "快照中无公开仓位";
-    const status = stale ? "数据延迟 · 上次快照" : position?.state === "quiet" ? "频道暂无新快照" : "最近公开快照";
+    const status = stale ? "数据延迟 · 上次快照" : "最近公开快照";
     description = `${status} · ${result}`;
     lines.push(status, result, ...selected.slice(0, 3).map(positionLine));
     if (selected.length > 3) lines.push(`另有 ${selected.length - 3} 笔，查看完整仓位。`);

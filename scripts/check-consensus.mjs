@@ -15,12 +15,12 @@ test("counts disclosed positions across saved accounts and groups the same asset
     "aoying-okx": snapshot([position("BTC-USDT-SWAP", "long"), position("NVDA-USDT-SWAP", null)], { source: "OKX 公开接口" }),
     "aoying-binance": snapshot([position("BTCUSDT", "short"), position("ETHUSDC", "short")], { observed: -80_000 }),
     btc_xingchen: snapshot([]),
-    liuyuan: snapshot([position("ETHUSDT", "long"), position("ETHUSDT", "short")], { state: "quiet", observed: -3_600_000 }),
+    liuyuan: snapshot([position("ETHUSDT", "long"), position("ETHUSDT", "short")], { state: "fresh", observed: -3_600_000 }),
   };
   const consensus = summarizePositions(saved, now);
   assert.equal(consensus.included, 4);
   assert.equal(consensus.accounts.length, 5);
-  assert.equal(consensus.accounts.find(account => account.key === "liuyuan").state, "quiet");
+  assert.equal(consensus.accounts.find(account => account.key === "liuyuan").state, "fresh");
   assert.equal(consensus.accounts.find(account => account.key === "chaodi_jiedao").state, "unavailable");
   assert.deepEqual([consensus.long, consensus.short, consensus.unknown], [2, 3, 1]);
   assert.deepEqual(consensus.instruments, [
@@ -35,7 +35,7 @@ test("excludes delayed and expired observations while preserving source attribut
   const consensus = summarizePositions({
     "aoying-okx": snapshot(holding, { state: "stale", source: "OKX 公开接口" }),
     "aoying-binance": snapshot(holding, { observed: -24 * 60 * 60_000 }),
-    liuyuan: snapshot(holding, { checked: -6 * 60_000, state: "quiet" }),
+    liuyuan: snapshot(holding, { checked: -6 * 60_000, state: "fresh" }),
     chaodi_jiedao: snapshot(holding, { observed: 60_001 }),
   }, now);
   assert.deepEqual([consensus.long, consensus.short, consensus.included], [0, 0, 0]);

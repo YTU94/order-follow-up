@@ -1,7 +1,6 @@
 import { marketJson } from "../market-storage.ts";
 import { db } from "../db.ts";
 import { profiles, type Profile } from "../catalog.ts";
-import { telegramRecentMs } from "../liuyuan-telegram.ts";
 import { traderSlug } from "../topics.ts";
 import { positionFeed } from "../upstream.ts";
 import { followExitEvents, observationEvents, quantities, type Observation } from "./events.ts";
@@ -13,7 +12,7 @@ async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
   const reading = await positionFeed(profile, "current");
   if (!reading.snapshot || reading.state === "stale") return;
   const { updatedAt, source } = reading.snapshot;
-  const maxAge = profile.source === "telegram" ? telegramRecentMs : 10 * 60_000;
+  const maxAge = 10 * 60_000;
   if (Date.now() - Date.parse(updatedAt) > maxAge) return;
   const holdings = quantities(reading.snapshot);
   if (!holdings) return;

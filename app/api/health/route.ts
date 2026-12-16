@@ -1,7 +1,6 @@
 import { db } from "../../../lib/db";
 import { readArchiveReport, readPoll } from "../../../lib/production-health";
 import { subscriptionTargetIds } from "../../../lib/telegram/targets";
-import { readLiuyuanEventHealth } from "../../../lib/liuyuan-events";
 import { readTraderArchiveHealth } from "../../../lib/trader-archive";
 
 function report<T extends { ok: boolean }>(body: T, status = body.ok ? 200 : 503) {
@@ -11,7 +10,6 @@ function report<T extends { ok: boolean }>(body: T, status = body.ok ? 200 : 503
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   try {
-    if (query.get("check") === "liuyuan") return report(await readLiuyuanEventHealth());
     if (query.get("check") === "traders") return report(await readTraderArchiveHealth());
     if (query.get("check") === "archive") {
       const day = new Date().toISOString().slice(0, 10);

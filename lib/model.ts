@@ -1,8 +1,5 @@
-import type { liuyuanSource } from "./catalog.ts";
-
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
-export type TelegramPositionState = State | "quiet";
 export type Position = {
   id: string;
   instrument: string;
@@ -22,7 +19,7 @@ export type Position = {
   source?: Source;
 };
 export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
-export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof liuyuanSource;
+export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档";
 export type CopyTrade = {
   instrument: string; side: "long" | "short"; unit: string; at: number;
   increase: boolean; quantity: number; price: number | null;
@@ -31,13 +28,12 @@ export type Snapshot = {
   updatedAt: string;
   positions: Position[];
   source: Source;
-  telegramPostId?: string;
   estimated?: boolean;
   performance?: Performance;
   nextCursor?: string;
   storage?: "neon";
 };
-export type Reading = { state: TelegramPositionState; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
+export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {
   holdings: { symbol: string; side: string }[];
   count: number | null;

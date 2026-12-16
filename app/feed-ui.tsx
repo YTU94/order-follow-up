@@ -12,10 +12,8 @@ export function timeText(value: number | string | null, language: Language) {
   return Number.isFinite(time.getTime()) ? clocks[language].format(time) : "—";
 }
 
-export function statusOf(state?: string, telegramPositions = false) {
+export function statusOf(state?: string) {
   if (state === "fresh") return { tone: "green", text: "已同步" };
-  if (state === "quiet") return { tone: "neutral", text: "频道暂无更新" };
-  if (telegramPositions && (state === "stale" || state === "unavailable")) return { tone: "amber", text: "同步延迟" };
   if (state === "stale") return { tone: "amber", text: "上次快照" };
   if (state === "unavailable") return { tone: "amber", text: "数据暂不可用" };
   if (state === "unsupported") return { tone: "neutral", text: "原页查看" };

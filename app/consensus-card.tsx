@@ -27,25 +27,26 @@ export function ConsensusCard({ data }: { data: Consensus }) {
   const empty = t(included ? "暂无已披露方向的仓位" : "暂无符合时效的公开快照");
   const assetLabels = instruments.map(item => ({ name: item.instrument, mix: `${t("多")} ${item.long} / ${t("空")} ${item.short}` }));
   const sources = [...new Set(accounts.flatMap(account =>
-    account.source && (account.state === "fresh" || account.state === "quiet") ? [t(account.source)] : []))];
+    account.source && account.state === "fresh" ? [t(account.source)] : []))];
   const captionUrl = new URL("/?utm_source=consensus_report&utm_medium=social#position-consensus", siteUrl).href;
   const caption = [
     `${period}｜${count ? mix : empty}`, detail,
     assetLabels.map(item => `${item.name} ${item.mix}`).join(" · "), range, scope, captionUrl,
   ].filter(Boolean).join("\n");
 
-  return <section className="consensus panel" id="position-consensus" aria-labelledby="consensus-title">
+  return <section className="consensus" id="position-consensus" aria-label={title}>
     <button className="mobile-toggle" type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>
       {title} <span>{count ? <><b className="positive">{longLabel}</b> / <b className="negative">{shortLabel}</b></> : empty}</span><ChevronDown size={16}/>
     </button>
     <div className="consensus-heading">
-      <div><h2 id="consensus-title">{title}</h2><p>{detail}{range && ` · ${range}`}</p></div>
+      <h2>{title}</h2>
       {included > 0 && <ReportButton label={t(evening ? "生成晚盘战报" : "生成早盘战报")} report={{
         account: period, title, label: scope, value: count ? mix : empty, detail,
         source: [t("数据来源"), ...sources].join(" · "),
         timeLabel: t("汇总时间"), at: asOf, href: "/#position-consensus", caption,
         consensus: { long, short, longLabel, shortLabel, instruments: assetLabels, range, empty, evening },
       }} />}
+      <p>{detail}{range && ` · ${range}`}</p>
     </div>
     <div className="consensus-grid">
       {count ? <div className="consensus-mix">
@@ -61,8 +62,7 @@ export function ConsensusCard({ data }: { data: Consensus }) {
       <p>{t("统计最近 24 小时的公开快照，延迟和缺失的账户不计入。同一交易员的跨平台账户分别统计。")}</p>
       <ul>{accounts.map(account => <li key={account.key}>
         <strong>{t(account.name)} · {t(account.platform)}</strong>
-        <span>{t(account.state === "fresh" ? "已同步" : account.state === "quiet" ? "频道暂无更新" :
-          account.state === "stale" ? "同步延迟" : "数据暂不可用")}{account.source && ` · ${t(account.source)}`}
+        <span>{t(account.state === "fresh" ? "已同步" : account.state === "stale" ? "同步延迟" : "数据暂不可用")}{account.source && ` · ${t(account.source)}`}
           {account.updatedAt && ` · ${timeText(account.updatedAt, language)} UTC+8`}</span>
       </li>)}</ul>
     </details>
