@@ -1,7 +1,7 @@
-import { db } from "../../../lib/db";
-import { readArchiveReport, readPoll } from "../../../lib/production-health";
-import { subscriptionTargetIds } from "../../../lib/telegram/targets";
-import { readTraderArchiveHealth } from "../../../lib/trader-archive";
+import { db } from "../../../lib/db.ts";
+import { readArchiveReport, readPoll } from "../../../lib/production-health.ts";
+import { subscriptionTargetIds } from "../../../lib/telegram/targets.ts";
+import { readTraderArchiveHealth } from "../../../lib/trader-archive.ts";
 
 function report<T extends { ok: boolean }>(body: T, status = body.ok ? 200 : 503) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });

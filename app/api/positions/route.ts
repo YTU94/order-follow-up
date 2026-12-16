@@ -1,8 +1,8 @@
 import { storeMarketData } from "../../../lib/market-storage.ts";
-import { profiles } from "../../../lib/catalog";
-import { changeFeed, positionFeed } from "../../../lib/upstream";
-import { hasChanges } from "../../../lib/site";
-import { isTraderArchiveCursor } from "../../../lib/trader-archive";
+import { profiles } from "../../../lib/catalog.ts";
+import { changeFeed, positionFeed } from "../../../lib/upstream.ts";
+import { hasChanges } from "../../../lib/site.ts";
+import { isTraderArchiveCursor } from "../../../lib/trader-archive.ts";
 
 function positionResponse(reading: { state: string; snapshot: unknown }, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });

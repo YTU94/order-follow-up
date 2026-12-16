@@ -18,8 +18,9 @@ export function mergeChanges(previous: ChangesPage, page: ChangesPage): ChangesP
   return { ...page, checkedAt:previous.checkedAt,confirmed:page.confirmed??previous.confirmed, trades: page.trades ?? previous.trades, tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
 }
 
-export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction, embedded }: {
+export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction, embedded, refreshFailed }: {
   embedded?: boolean; profile: Profile; page?: ChangesPage | null; state?: string;
+  refreshFailed?: boolean;
   busy: boolean; load: (cursor?: string) => void; pagingError: boolean; term: string; direction: string;
 }) {
   const { t, language } = useLanguage();
@@ -28,6 +29,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
   const rows = all.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction)).sort((a, b) => b.at - a.at);
 
   const hasTrades = Boolean(page?.trades?.length);
+  const failed = refreshFailed || state === "unavailable";
   const trades = page?.trades?.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction));
   const exchange = profile.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录";
   return <div className="position-changes" id={embedded?undefined:"changes"}>
@@ -35,6 +37,10 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
       <button type="button" aria-pressed={!showReports} onClick={() => setShowReports(false)}>{t("最新交易记录")}</button>
       <button type="button" aria-pressed={showReports} onClick={() => setShowReports(true)}>{t("最近仓位变动")}</button>
     </div> : <h3>{t("最近仓位变动")}</h3>}
+    {failed && <div className="changes-message" role="status">
+      {t(all.length ? "仓位变动读取失败，已保留上次记录。" : "仓位变动暂时无法读取")}
+      {" "}<button type="button" className="button" disabled={busy} onClick={() => load()}>{t("重试仓位变动")}</button>
+    </div>}
     {hasTrades && !showReports ? <>
       <p className="changes-caption"><a href={profile.url} target="_blank" rel="noopener noreferrer">{t(exchange)} ↗</a>
         {" · "}{t(profile.platform === "OKX" ? "操作时间" : "成交更新时间")}{page?.tradesStale && " · " + t("上次快照")}</p>
@@ -68,13 +74,15 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
             source: [t(source), state === "stale" && t("上次快照")].filter(Boolean).join(" · "),
             timeLabel: t(timeLabel), at: row.at, href: reportHref(profile.key, row.instrument, "changes") }} /></div>
       </li>;
-    })}</ul> : <p className="changes-message" role="status">{!page ? state ? t("仓位变动暂时无法读取") : t("正在读取仓位变动") :
+    })}</ul> : failed ? null : <p className="changes-message" role="status">{!page ? t("正在读取仓位变动") :
       all.length ? t("没有符合筛选条件的变动") : page.incomplete ? t("当前记录不足以确认变动") : t("当前记录中暂无仓位变动")}</p>}
-    {page?.incomplete && rows.length > 0 && <p className="changes-message">{t("部分来源记录不完整，仅显示可确认的变动。")}</p>}
-    {state === "stale" && <p className="changes-message">{t("来源同步有延迟，显示上次快照。")}</p>}
-    {pagingError && <p className="changes-message" role="status">{t("更早变动读取失败，已保留当前记录。")}</p>}
-    {(page?.nextCursor || state === "unavailable") && <button type="button" className="button" disabled={busy} onClick={() => load(page?.nextCursor)}>
-      {page?.nextCursor ? t("加载更早变动") : t("重试仓位变动")}</button>}
+    {!failed && <>
+      {page?.incomplete && rows.length > 0 && <p className="changes-message">{t("部分来源记录不完整，仅显示可确认的变动。")}</p>}
+      {state === "stale" && <p className="changes-message">{t("来源同步有延迟，显示上次快照。")}</p>}
+      {pagingError && <p className="changes-message" role="status">{t("更早变动读取失败，已保留当前记录。")}</p>}
+      {page?.nextCursor && <button type="button" className="button" disabled={busy} onClick={() => load(page.nextCursor)}>
+        {t("加载更早变动")}</button>}
+    </>}
     </>}
   </div>;
 }

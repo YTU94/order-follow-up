@@ -380,6 +380,7 @@ export const english: Readonly<Record<string, string>> = {
   "多仓": "Long",
   "空仓": "Short",
   "仓位变动暂时无法读取": "Position changes unavailable",
+  "仓位变动读取失败，已保留上次记录。": "Could not refresh position changes. Showing previous records.",
   "正在读取仓位变动": "Loading position changes",
   "没有符合筛选条件的变动": "No changes match your filters",
   "当前记录不足以确认变动": "Insufficient data to confirm a change",

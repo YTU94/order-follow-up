@@ -28,7 +28,7 @@ export function useFeed<T extends { nextCursor?: string }>(url: string | null, i
         if (cursor) setPageError(url);
         else setCache(previous => {
           const last = previous[url]?.snapshot ?? null;
-          return { ...previous, [url]: { ...previous[url], state: last ? "stale" : "unavailable", snapshot: last } };
+          return { ...previous, [url]: { ...previous[url], refreshFailed: true, state: last ? "stale" : "unavailable", snapshot: last } };
         });
       }
     } finally {

@@ -254,7 +254,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <div className="workspace">
             <section className="panel positions-panel" aria-labelledby="positions-title">
               {showChanges && process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <VisitSummary key={selected.key} profile={selected}
-                page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError}/>}
+                page={changes.reading?.refreshFailed ? null : changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError}/>}
               <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
                 <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
                 {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>
@@ -281,6 +281,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
               {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
               {showChanges && <PositionChanges key={selected.key} profile={selected}
+                refreshFailed={changes.reading?.refreshFailed}
                 page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
             </section>
 

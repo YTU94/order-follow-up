@@ -2,7 +2,7 @@ import { marketJson } from "./market-storage.ts";
 import { setTimeout } from "node:timers/promises";
 import { db } from "./db.ts";
 
-type Packet = { state: string; snapshot: unknown };
+type Packet = { state: string; snapshot: unknown; refreshFailed?: boolean };
 const unavailable = { state: "unavailable", snapshot: null } as const;
 
 function stale<T extends Packet>(packet: T): T {
@@ -51,8 +51,9 @@ export async function storedFeed<T extends Packet>(
     return readStored<T>(key);
   }
   const incoming = await load(last);
-  const failed = incoming.state === "unavailable";
-  const result = failed && last?.snapshot ? stale(last) : incoming;
+  // A partial response can still show another feed while its primary read failed.
+  const failed = incoming.state === "unavailable" || incoming.refreshFailed === true;
+  const result = failed && !incoming.snapshot && last?.snapshot ? stale(last) : incoming;
   try {
     const [saved] = await db()`
       WITH saved AS (
@@ -62,7 +63,7 @@ export async function storedFeed<T extends Packet>(
         WHERE feed_key = ${key} AND lease_id = ${lease} RETURNING feed_key, packet
       ), archived AS (
         INSERT INTO watch_daily (day, feed_key, packet)
-        SELECT (now() AT TIME ZONE 'UTC')::date, feed_key, packet FROM saved WHERE ${Boolean(incoming.snapshot)}
+        SELECT (now() AT TIME ZONE 'UTC')::date, feed_key, packet FROM saved WHERE ${!failed && Boolean(incoming.snapshot)}
         ON CONFLICT (day, feed_key) DO UPDATE SET packet = EXCLUDED.packet, collected_at = EXCLUDED.collected_at
         WHERE watch_daily.packet->>'state' = 'stale' AND EXCLUDED.packet->>'state' = 'fresh'
       )

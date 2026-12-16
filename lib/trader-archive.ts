@@ -7,6 +7,7 @@ import { db } from "./db.ts";
 import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
+import { positionAgeMs } from "./qwer.ts";
 
 export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
@@ -100,18 +101,25 @@ export async function readTraderArchiveHealth() {
     const current = progress?.current;
     const history = progress?.history;
     const checkedAt = progress?.checkedAt ?? null;
-    const historyState = checkedAt && history ? savedHistoryState(history, checkedAt) : "unavailable";
-    const ready = Boolean(current?.snapshot && totals?.snapshots && checkedAt &&
-      !expired(checkedAt) && (!hasHistory(profile) || (history?.ready && !expired(history.checkedAt ?? checkedAt))));
+    const alive = !!checkedAt && !expired(checkedAt);
+    const sampledAt = current?.snapshot?.updatedAt ?? null;
+    const ageLimit = current?.snapshot?.source === "公开监测快照" ? positionAgeMs : traderCheckMaxAge;
+    const currentState = current?.state === "fresh" && (!sampledAt || expired(sampledAt, ageLimit))
+      ? "stale" : current?.state ?? "unavailable";
+    // Position collection advances checkedAt even when a history refresh fails or isn't due.
+    const historyState = history ? savedHistoryState(history, history.updatedAt) : "unavailable";
+    const ready = Boolean(alive && currentState === "fresh" && totals?.snapshots &&
+      (!hasHistory(profile) || (history?.ready && historyState === "fresh")));
     return [profile.key, {
-      ready, checkedAt, currentState: current?.state ?? "unavailable", source: current?.snapshot?.source ?? null,
+      ready, alive, checkedAt, sampledAt, currentState, source: current?.snapshot?.source ?? null,
       snapshots: totals?.snapshots ?? 0, events: totals?.events ?? 0, closes: totals?.closes ?? 0,
       history: hasHistory(profile) ? historyState : "unsupported",
       historyCheckedAt: history?.checkedAt ?? null,
       backfillPending: Boolean(history?.cursor && !history.ready),
     }];
   }));
-  return { ok: Object.values(accounts).every(account => account.ready), accounts };
+  const statuses = Object.values(accounts);
+  return { ok: statuses.every(account => account.ready), alive: statuses.every(account => account.alive), accounts };
 }
 
 async function traderEventPage(profile: Profile, history: boolean, cursor?: string) {
@@ -145,9 +153,10 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
 }
 
 const unavailable = { state: "unavailable", snapshot: null } as const;
-function expired(checkedAt: string) {
+function expired(checkedAt: string, maxAge = traderCheckMaxAge) {
   const time = Date.parse(checkedAt);
-  return !Number.isFinite(time) || Date.now() - time >= traderCheckMaxAge;
+  const age = Date.now() - time;
+  return !Number.isFinite(age) || age < -60_000 || age >= maxAge;
 }
 
 function savedHistoryState(history: NonNullable<TraderArchiveProgress["history"]>, checkedAt: string): State {

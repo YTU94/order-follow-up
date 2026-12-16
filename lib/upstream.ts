@@ -12,7 +12,7 @@ import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import type { ActivityReading, ChangesPage, Feed, Performance, Reading, PositionChange, Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
-import { readTraderChanges, readTraderPositions } from "./trader-archive.ts";
+import { readTraderChanges, readTraderPositions, traderCheckMaxAge } from "./trader-archive.ts";
 import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
@@ -373,9 +373,30 @@ async function collectChanges(profile: Profile, cursor?: string) {
   }
 }
 
+type ChangeReading = { state: "fresh" | "stale"; snapshot: ChangesPage; refreshFailed?: true }
+  | { state: "unavailable"; snapshot: null };
+
+function failedChanges(previous?: ChangesPage | null, book?: BookReading | null): ChangeReading {
+  const trades = book?.snapshot ? book.snapshot.trades.slice(0, 20) : previous?.trades;
+  if (!previous && !trades?.length) return { state: "unavailable", snapshot: null };
+  return {
+    state: "stale", refreshFailed: true,
+    snapshot: {
+      ...(previous ?? { changes: [], storage: process.env.DATABASE_URL ? "neon" : undefined }), incomplete: true, trades,
+      tradesStale: bookIsStale(book),
+    },
+  };
+}
+
+function bookIsStale(book?: BookReading | null) {
+  if (book?.state !== "fresh") return true;
+  const age = Date.now() - book.snapshot.checkedAt;
+  return !Number.isFinite(age) || age < -60_000 || age >= traderCheckMaxAge;
+}
+
 export function changeFeed(profile: Profile, cursor?: string) {
   if (cursor) return collectChanges(profile, cursor);
-  return storedFeed(feedKeys.change(profile), 55, async () => {
+  return storedFeed<ChangeReading>(feedKeys.change(profile), 55, async previous => {
     const reading = await collectChanges(profile);
     if (profile.platform === "币安") {
       // Reconcile only orders backed by the same public position snapshot in this read.
@@ -388,15 +409,16 @@ export function changeFeed(profile: Profile, cursor?: string) {
             return rows[0]?.packet as BookReading | undefined;
           })
         : copyTradeFeed(profile)).catch(() => null);
+      if (!reading.snapshot) return failedChanges(previous?.snapshot, book);
       if (!book?.snapshot?.trades.length) return reading;
-      const snapshot: ChangesPage = reading.snapshot ?? { changes: [] };
       const checked=book.snapshot;
-      const confirmed=current && book.state==="fresh" && Date.now()-checked.checkedAt<360000 ? current.positions.flatMap(p=>
+      const tradesStale = bookIsStale(book);
+      const confirmed=current && !tradesStale ? current.positions.flatMap(p=>
         tradeTrace(p,Date.parse(current!.updatedAt),checked)?.changes??[]).sort((a,b)=>b.at-a.at).slice(0,20):undefined;
-      return { state: reading.snapshot ? reading.state : book.state, snapshot: { ...snapshot,confirmed,
-        trades: book.snapshot.trades.slice(0, 20), tradesStale: book.state !== "fresh" || Date.now() - book.snapshot.checkedAt > 360_000 } };
+      return { state: reading.state, snapshot: { ...reading.snapshot, confirmed, trades: checked.trades.slice(0, 20), tradesStale } };
     }
-    if (reading.snapshot && profile.okxCode) {
+    if (!reading.snapshot) return failedChanges(previous?.snapshot);
+    if (profile.okxCode) {
       const [current, history] = await Promise.all([positionFeed(profile, "current"), positionFeed(profile, "history")]);
       const trades = okxTrades(current.snapshot, history.snapshot);
       if (trades.length) return { ...reading, snapshot: { ...reading.snapshot, trades,
