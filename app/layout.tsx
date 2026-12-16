@@ -6,6 +6,9 @@ import { ReportProvider } from "./report-button";
 import { LanguageProvider } from "./language";
 import "./globals.css";
 import "./usage.css";
+import "./mobile.css";
+
+export const viewport = { viewportFit: "cover" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || siteUrl),
@@ -17,7 +20,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-CN">
-      <body>
+      <body className={process.env.NEXT_PUBLIC_COMPACT_MOBILE === "off" ? undefined : "mobile-ui"}>
         <LanguageProvider><ReportProvider>{children}</ReportProvider>
           <Suspense fallback={null}><AnalyticsPreferences enabled={process.env.VERCEL_ENV==="production" && process.env.PRODUCT_ANALYTICS!=="off"} /></Suspense>
         </LanguageProvider>

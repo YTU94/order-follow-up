@@ -59,13 +59,13 @@ export function PositionsTable({ rows, history, snapshot, profile, stale }: {
             </span></span></th>
           <td><span className={`direction ${row.side ?? ""}`}>{row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}</span>
             {row.leverage !== null && <small className="cell-meta">{valueText(row.leverage)}×</small>}</td>
-          <td>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td>{valueText(row.entry)}</td><td>{valueText(row.price)}</td>
-          <td><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
+          <td data-label={t("数量")}>{valueText(row.quantity)}{row.quantity !== null && row.unit ? ` ${t(row.unit)}` : ""}</td><td data-label={t("开仓均价")}>{valueText(row.entry)}</td><td data-label={t(record.price)}>{valueText(row.price)}</td>
+          <td data-label={t(record.pnl)}><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
-          <td className="time-cell">{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
+          <td className="time-cell"><span className="position-time" data-label={t(record.time)}>{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
             {!history && row.openingSource && <small className="cell-meta">{t(row.openingSource)}{row.openingSource === "币安最新交易记录" && t("（推算）")}</small>}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
-            <div className="position-actions"><ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
+            </span><div className="position-actions"><ReportButton report={{ account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
               label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
               detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
               timeLabel: t(history && row.closedAt ? record.time : "快照时间"),

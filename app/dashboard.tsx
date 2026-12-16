@@ -1,6 +1,7 @@
 "use client";
 
 import { switchTrader } from "../lib/analytics/client";
+import { MobileNav } from "./mobile-nav";
 import Link from "next/link";
 import { PositionsTable } from "./positions-table";
 import { traderSlug } from "../lib/topics";
@@ -96,6 +97,14 @@ export default function Dashboard({ view, selected, channel, position, activity,
   view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Consensus;
 }) {
   const { t, language } = useLanguage();
+  const [showAll,setShowAll] = useState(false);
+  useEffect(() => {
+    const active=document.querySelector<HTMLElement>('.profiles [aria-current="page"]');
+    const list=active?.parentElement;
+    if(active && list && matchMedia("(max-width:635px)").matches) {
+      list.scrollLeft += active.getBoundingClientRect().left-list.getBoundingClientRect().left-(list.clientWidth-active.offsetWidth)/2;
+    }
+  },[selected.key,showAll]);
   const [query, setQuery] = useState(initialQuery);
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
@@ -177,6 +186,14 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
     <main id="content" className="main" tabIndex={-1}>
       <header className="top-bar">
+        <details className="mobile-more"><summary>{language==="en"?"Menu":"更多"} <ChevronDown size={14}/></summary>
+          <nav>
+            <Link prefetch={false} href="/notifications">{language==="en"?"Alerts":"通知渠道"}</Link>
+            <Link prefetch={false} href={pageHref("sources",selected.key)}>{t("数据来源")}</Link>
+            <OriginLink href="https://x.com/y_jianking">{t("关注我的 X")}</OriginLink>
+            <OriginLink href="https://t.me/linyi017">{t("Telegram 联系我")}</OriginLink>
+          </nav>
+        </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label ?? "")}</strong></div>
         <div className="top-actions"><LanguageSwitch />{isPosition && <><div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state, telegramPositions)} /></div>
           {!unsupported && <Refresh busy={busy || changes.busy} onClick={() => { void load(); if (showChanges) void changes.load(); }} />}</>}</div>
@@ -193,11 +210,14 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <section className="profile-section" aria-labelledby="profile-title">
             <div className="section-heading compact profile-heading">
               <h2 id="profile-title">{t("关注账户")}</h2>
+              <button className="mobile-toggle" type="button" aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
+                {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All accounts":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
+              </button>
               <Link prefetch={false} href="/request-trader" className="profile-request-link">
                 <Plus size={15} aria-hidden="true" />{t("申请追踪交易员")}
               </Link>
             </div>
-            <div className="profiles" role="group" aria-label={t("关注账户")}>
+            <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
               {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
                 <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
                 <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
@@ -281,5 +301,6 @@ export default function Dashboard({ view, selected, channel, position, activity,
         <footer className="footer"><span><Clock3 size={15} /> {t("时间为北京时间")}</span><Link prefetch={false} href={pageHref("sources", selected.key)}>{t("数据来源")}</Link></footer>
       </div>
     </main>
+    <MobileNav view={view} account={selected.key}/>
   </div>;
 }

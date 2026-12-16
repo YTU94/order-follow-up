@@ -1,5 +1,6 @@
 "use client";
 
+import { MobileNav } from "../mobile-nav";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -38,6 +39,7 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
   }, [hasOpenFollows, router]);
 
   return <main className="my-follows-page" id="content">
+    <MobileNav view="follows" account={selected?.trader}/>
     <header className="my-follows-page-nav">
       <Link className="my-follows-back" prefetch={false} href="/">
         <ArrowLeft size={16} aria-hidden="true" />{t("返回仓位概览")}

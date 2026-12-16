@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { Consensus } from "../lib/consensus";
 import { siteUrl } from "../lib/site";
 import { timeText } from "./feed-ui";
@@ -8,6 +10,7 @@ import { ReportButton } from "./report-button";
 import "./consensus-card.css";
 
 export function ConsensusCard({ data }: { data: Consensus }) {
+  const [open,setOpen]=useState(false);
   const { t, language } = useLanguage();
   const { included, accounts, long, short, unknown, instruments, oldest, newest, evening, asOf } = data;
   const title = t("多空共识汇总");
@@ -32,6 +35,9 @@ export function ConsensusCard({ data }: { data: Consensus }) {
   ].filter(Boolean).join("\n");
 
   return <section className="consensus panel" id="position-consensus" aria-labelledby="consensus-title">
+    <button className="mobile-toggle" type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      {title} <span>{count ? <><b className="positive">{longLabel}</b> / <b className="negative">{shortLabel}</b></> : empty}</span><ChevronDown size={16}/>
+    </button>
     <div className="consensus-heading">
       <div><h2 id="consensus-title">{title}</h2><p>{detail}{range && ` · ${range}`}</p></div>
       {included > 0 && <ReportButton label={t(evening ? "生成晚盘战报" : "生成早盘战报")} report={{
