@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { neonConfig } from "@neondatabase/serverless";
 import { profiles, starChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { binancePositions } from "../lib/binance.ts";
@@ -84,6 +85,52 @@ test("all Binance public portfolios use their own copy trades even when position
   isPublic=false;
   assert.equal((await copyTradeFeed(traders[0])).state,"unsupported");
   assert.deepEqual(requests,traders.flatMap(p=>["order-history","position-history"].map(k=>[p.url.split("/").at(-1),k])));
+});
+
+test("JSONB key order, new trades and gaps never trigger a second order request in one refresh", async t => {
+  const originalFetch = neonConfig.fetchFunction;
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  t.after(() => { neonConfig.fetchFunction = originalFetch; delete process.env.DATABASE_URL; });
+  let stored = null;
+  neonConfig.fetchFunction = async (_, { body }) => {
+    const { query, params } = JSON.parse(body);
+    if (query.trimStart().startsWith("WITH claim AS")) {
+      const fields = [{ name: "packet", dataTypeID: 3802 }, ...["owner", "valid"].map(name => ({ name, dataTypeID: 16 }))];
+      return Response.json({ fields, rows: [[stored, "t", "f"]] });
+    }
+    const packet = JSON.parse(params[0]);
+    packet.snapshot.trades = packet.snapshot.trades.map(row => Object.fromEntries(Object.entries(row).reverse()));
+    stored = JSON.stringify(packet);
+    return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
+  };
+  const requests = [];
+  const orders = Array.from({length: 25}, (_, i) => trade(1, now - i * 1000));
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/detail")) return Response.json({ code: "000000", data: {
+      portfolioType: "PUBLIC", leadPortfolioId: url.searchParams.get("portfolioId"), positionShow: false } });
+    const size = JSON.parse(options.body).pageSize;
+    if (url.pathname.endsWith("/order-history")) {
+      requests.push(size);
+      return Response.json(packet(orders.slice(0, size)));
+    }
+    requests.push("periods");
+    return Response.json(packet([period]));
+  });
+  const read = () => copyTradeFeed(profiles.find(p => p.key === "liuyuan"));
+  assert.equal((await read()).snapshot.trades.length, 25);
+  assert.equal((await read()).snapshot.trades.length, 25);
+  assert.deepEqual(requests.splice(0), [200, "periods", 20]);
+  orders.unshift(trade(5, now + 1000));
+  const updated = await read();
+  assert.equal(updated.snapshot.trades.length, 26);
+  assert.equal(updated.snapshot.trades[0].quantity, 5);
+  assert.deepEqual(requests.splice(0), [20, "periods"]);
+  await read();
+  orders.unshift(...Array.from({ length: 21 }, (_, i) => trade(1, now + (30 - i) * 1000)));
+  assert.equal((await read()).snapshot.trades.length, 20);
+  assert.equal((await read()).snapshot.trades.length, 47);
+  assert.deepEqual(requests, [200, "periods", 20, "periods", 200, "periods"]);
 });
 
 test("X originals retain only the named author's public, dated posts and trusted photos, without regressing", () => {

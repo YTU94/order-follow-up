@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, type TradeBook } from "./copy-trades.ts";
 import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
@@ -114,19 +115,25 @@ export function copyTradeFeed(profile: Profile) {
     try {
       if (!/^\d{1,19}$/.test(id) || !(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
       const last = previous?.snapshot;
-      if (last && Date.now() - last.fullAt < 3_600_000) {
-        const head = binanceTrades(await copyHistory(id, "order-history", 10));
-        if (JSON.stringify(head) === JSON.stringify(last.trades.slice(0, 10))) {
+      // Binance can reject consecutive requests to order-history for the same portfolio.
+      const incremental = last && Date.now() - last.fullAt < 3_600_000;
+      const size = incremental ? 20 : 200;
+      let trades = binanceTrades(await copyHistory(id, "order-history", size));
+      if (last?.trades.length && (!trades.length || trades[0].at < last.trades[0].at)) return { state: "stale", snapshot: last };
+      if (incremental) {
+        // JSONB does not preserve the original property order. Compare the actual records.
+        if (isDeepStrictEqual(trades, last.trades.slice(0, size))) {
           return { state: "fresh", snapshot: { ...last, checkedAt: Date.now() } };
         }
+        // Only append old orders if the overlap is exact. Otherwise refill on the next tick.
+        const overlap = trades.findIndex(t => t.at <= last.trades[0]?.at);
+        if (overlap >= 0 && isDeepStrictEqual(trades.slice(overlap), last.trades.slice(0, trades.length - overlap))) {
+          trades = [...trades.slice(0, overlap), ...last.trades].slice(0, 200);
+        }
       }
-      const [trades, periods] = await Promise.all([
-        copyHistory(id, "order-history", 200).then(binanceTrades),
-        copyHistory(id, "position-history", 200).then(binancePeriods).catch(() => null),
-      ]);
+      const periods = await copyHistory(id, "position-history", 200).then(binancePeriods).catch(() => null);
       const now = Date.now();
-      if (last?.trades.length && (!trades.length || trades[0].at < last.trades[0].at)) return { state: "stale", snapshot: last };
-      return { state: "fresh", snapshot: { trades, periods: periods ?? [], checkedAt: now, fullAt: periods ? now : 0 } };
+      return { state: "fresh", snapshot: { trades, periods: periods ?? [], checkedAt: now, fullAt: !periods || incremental ? 0 : now } };
     } catch (e) {
       console.warn("Copy trade records unavailable", profile.key, e instanceof Error ? e.message.slice(0, 64) : "read failed");
       return { state: "unavailable", snapshot: null };
