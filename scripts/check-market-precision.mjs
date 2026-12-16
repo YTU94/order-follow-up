@@ -34,7 +34,7 @@ test("market storage is idempotent and preserves units, time, identity and origi
   assert.deepEqual(p._units.price, ["1",8]);
   assert.deepEqual(storeMarketData(packed), packed);
   const read = parseMarketJson(marketJson(snapshot));
-  for (const field of ["id","quantity","entry","price","openedAt","closedAt","roi"]) {
+  for (const field of ["id","quantity","entry","price","leverage","openedAt","closedAt","roi"]) {
     assert.equal(read.positions[0][field], position[field]);
   }
   assert.equal(read.preview,snapshot.preview);

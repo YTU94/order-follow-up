@@ -89,12 +89,12 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
   const [packets,archived,posts]=await sql.transaction([
     sql`SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'current'->'snapshot' ELSE packet->'snapshot' END AS snapshot
         FROM watch_feed WHERE feed_key=ANY(${feeds}::text[])`,
-    sql`SELECT account_key AS account,source,archive_id::text AS id,(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
+    sql`SELECT account_key AS account,source,archive_id::text AS id,floor(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
           event->'change' AS change,event->'close' AS closed
         FROM position_events WHERE account_key=ANY(${keys}::text[]) AND event_at>=${from}::timestamptz AND kind!='leverage'
         ORDER BY event_at DESC,archive_id DESC LIMIT 501`,
-    sql`SELECT channel,post_id,author,body,excerpt,url,linkable,(extract(epoch FROM posted_at)*1000)::float8 AS at,
-          (extract(epoch FROM first_seen_at)*1000)::float8 AS seen
+    sql`SELECT channel,post_id,author,body,excerpt,url,linkable,floor(extract(epoch FROM posted_at)*1000)::float8 AS at,
+          floor(extract(epoch FROM first_seen_at)*1000)::float8 AS seen
         FROM public_statements WHERE trader=${params.get("trader")} AND posted_at>=${from}::timestamptz
         ORDER BY posted_at DESC,channel,post_id LIMIT 501`
   ]);

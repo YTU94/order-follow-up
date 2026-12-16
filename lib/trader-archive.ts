@@ -279,7 +279,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
           AND ${new Date(at).toISOString()}::timestamptz
       ORDER BY observed_at DESC LIMIT 500
     )
-    SELECT (extract(epoch FROM observed_at) * 1000)::float8 AS at,
+    SELECT floor(extract(epoch FROM observed_at) * 1000)::float8 AS at,
       CASE WHEN NOT (snapshot ? 'nextCursor') AND (NOT ${subPosition} OR jsonb_array_length(snapshot->'positions') < 100)
       THEN (SELECT CASE WHEN count(*) = 1 THEN jsonb_agg(
          jsonb_build_object('quantity',p->'quantity','_units',p->'_units'))->0 END

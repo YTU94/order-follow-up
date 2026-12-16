@@ -2,9 +2,9 @@ import { number, round2 } from "./numbers.ts";
 
 // Only market measurements are normalized. IDs, cursors, dates, free text and
 // exchange symbols must survive a storage round trip unchanged.
-const exact = new Set(["quantity", "before", "after", "closedVolume", "price", "entry",
+const exact = new Set(["quantity", "before", "after", "closedVolume", "price", "entry", "leverage",
   "entryPrice", "exitPrice", "initial", "maximum", "final"]);
-const measurements = new Set([...exact, "executionPrice", "leverage", "margin", "pnl", "virtualMargin", "changePct"]);
+const measurements = new Set([...exact, "executionPrice", "margin", "pnl", "virtualMargin", "changePct"]);
 type Units = Record<string, [string, number]>;
 
 export function fromTicks([digits, scale]: [string, number]) {
