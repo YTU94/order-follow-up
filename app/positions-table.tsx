@@ -35,11 +35,14 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
   const [selected, setSelected] = useState<{ row: Position; url: string } | null>(null);
   const labels = fieldLabels(source, history, estimated);
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
-    <table>
+    <table className="positions-table">
       <thead><tr>
-        <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th><th scope="col">{t("数量")}</th><th scope="col">{t("开仓均价")}</th>
-        <th scope="col">{t(labels.price)}</th><th scope="col">{t(labels.pnl)}</th>
-        <th scope="col">{t(labels.time)}</th><th scope="col">{t("操作")}</th>
+        <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th>
+        <th scope="col" className="numeric-cell">{t("数量")}</th>
+        <th scope="col" className="numeric-cell">{t("开仓均价")}</th>
+        <th scope="col" className="numeric-cell">{t(labels.price)}</th>
+        <th scope="col" className="numeric-cell">{t(labels.pnl)}</th>
+        <th scope="col">{t(labels.time)}</th><th scope="col" className="actions-cell">{t("操作")}</th>
       </tr></thead>
       <tbody>{rows.map((row) => {
         const coin = assetOf(row.instrument);
@@ -49,24 +52,28 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
         return <tr key={origin + ":" + row.id}>
-          <th scope="row"><span className="instrument"><span className="coin" aria-hidden="true">{coin.slice(0, 2)}</span>
-            <strong>{asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}</strong>
-          </span></th>
+          <th scope="row"><strong className="instrument">
+            {asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}
+          </strong></th>
           <td><span className={`direction ${row.side ?? ""}`}>
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
             {row.leverage !== null && ` ${valueText(row.leverage)}×`}
           </span></td>
-          <td data-label={t("数量")}>{valueText(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
-          <td data-label={t("开仓均价")}>{valueText(row.entry)}</td><td data-label={t(record.price)}>{valueText(row.price)}</td>
-          <td data-label={t(record.pnl)}><span className={profit}>{valueText(row.pnl, money, true)}{row.pnl !== null && row.currency ? ` ${row.currency}` : ""}</span>
-            {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}</td>
+          <td className="numeric-cell" data-label={t("数量")}>{valueText(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
+          <td className="numeric-cell" data-label={t("开仓均价")}>{valueText(row.entry)}</td>
+          <td className="numeric-cell" data-label={t(record.price)}>{valueText(row.price)}</td>
+          <td className="numeric-cell" data-label={t(record.pnl)}>
+            <span className={`pnl-value ${profit}`}>{valueText(row.pnl, money, true)}</span>
+            {row.pnl !== null && row.currency && <small className="pnl-currency">{` ${row.currency}`}</small>}
+            {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}
+          </td>
           <td className="time-cell" data-label={t(record.time)}>{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
             {!history && row.openingSource && <small className="cell-meta">{t(row.openingSource)}{row.openingSource === "币安最新交易记录" && t("（推算）")}</small>}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
           </td>
           <td className="actions-cell">
             <div className="position-actions">
-              <button type="button" className="report-trigger" aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
+              <button type="button" className="report-trigger" title={t("持仓过程")} aria-haspopup="dialog" aria-label={`${t("持仓过程")} · ${row.instrument}`}
                 onClick={() => setSelected({ row, url: "/api/positions/lifecycle?" + new URLSearchParams({
                   account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
                   side: row.side ?? "unknown", id: row.id, source: origin,
