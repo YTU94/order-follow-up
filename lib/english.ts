@@ -42,6 +42,7 @@ export const english: Readonly<Record<string, string>> = {
   "暂时无法读取申请记录，请刷新重试。": "Couldn’t load request history. Refresh to try again.",
   "我跟了": "I followed",
   "模拟跟单": "Simulate a follow",
+  "通知渠道": "Alerts",
   "我的跟单": "My follows",
   "参考价": "Reference price",
   "虚拟本金（U）": "Virtual margin (U)",

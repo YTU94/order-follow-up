@@ -1,16 +1,14 @@
 "use client";
 
 import { Select } from "../select";
-import { MobileNav } from "../mobile-nav";
-import Link from "next/link";
+import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useTransition } from "react";
 import type { FollowMark } from "../../lib/follows/types";
 import type { FollowTarget } from "../../lib/position-follow";
-import { myFollowsHref, myFollowsPath, pageHref } from "../../lib/site";
+import { myFollowsHref, myFollowsPath } from "../../lib/site";
 import { Refresh } from "../feed-ui";
-import { LanguageSwitch, useLanguage } from "../language";
+import { useLanguage } from "../language";
 import { MySimulatedFollows } from "./follow-records";
 import { useSimulatedFollows } from "./follow-state";
 import { SimulatedFollowEditor } from "./follow-editor";
@@ -23,7 +21,6 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
 }) {
   const { t, language } = useLanguage();
   const router = useRouter();
-  const back=selected?.trader;
   const [busy, start] = useTransition();
   const workspace = useSimulatedFollows(true, sessionHint, bindingHint);
   const hasOpenFollows = workspace.data.follows.some(row => row.status === "OPEN");
@@ -40,16 +37,12 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
     };
   }, [hasOpenFollows, router]);
 
-  return <main className="my-follows-page" id="content">
-    <MobileNav view="follows" account={back}/>
-    <header className="my-follows-page-nav">
-      <Link className="my-follows-back" prefetch={false} href={pageHref("overview",back)}>
-        <ArrowLeft size={16} aria-hidden="true" />{t("返回仓位概览")}
-      </Link>
-      <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div>
-    </header>
-    <h1>{t("我跟了")}</h1>
-    <section className="panel my-follows-create" aria-labelledby="my-follows-create-title" aria-busy={busy}>
+  return <DashboardLayout view="follows" account={selected?.trader}
+    actions={<Refresh busy={busy} onClick={() => start(() => router.refresh())} />}>
+    <DashboardHero title={t("我的跟单")} description={language === "en"
+      ? "Manage simulated follows, track profit and loss, and set up Telegram exit alerts."
+      : "创建和管理模拟跟单，查看模拟盈亏及 Telegram 逃顶提醒。"} />
+    <section className="dashboard-section panel my-follows-create" aria-labelledby="my-follows-create-title" aria-busy={busy}>
       <h2 id="my-follows-create-title">{t("模拟跟单")}</h2>
       {groups.length ? <label className="my-follows-picker">
         {language === "en" ? "Choose a position" : "选择仓位"}
@@ -73,5 +66,5 @@ export function FollowWorkspace({ groups, selected, unavailable, marks, sessionH
       {selected && <SimulatedFollowEditor key={selection} {...selected} workspace={workspace} />}
     </section>
     <MySimulatedFollows workspace={workspace} marks={marks} />
-  </main>;
+  </DashboardLayout>;
 }

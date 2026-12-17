@@ -4,7 +4,7 @@ import { ChartNoAxesColumn, History, MessagesSquare, Wallet } from "lucide-react
 import { myFollowsPath, pageHref, type View } from "../lib/site";
 import { useLanguage } from "./language";
 
-export function MobileNav({view,account}:{view:View|"follows";account?:string}) {
+export function MobileNav({view,account}:{view:View|"follows"|"notifications";account?:string}) {
   const {language}=useLanguage();
   const en=language==="en";
   const links=[

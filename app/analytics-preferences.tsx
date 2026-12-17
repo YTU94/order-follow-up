@@ -109,7 +109,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     } catch {setError(true);setOpen(true);} finally {setBusy(false);}
   }
   const available = mode !== "loading";
-  const standalone = ["/notifications", "/my-follows", "/request-trader"].includes(path);
+  const standalone = path === "/request-trader";
   return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>
     {children}
     {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}

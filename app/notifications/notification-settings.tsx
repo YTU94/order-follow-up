@@ -3,12 +3,12 @@ import { number } from "../../lib/numbers";
 import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
-import { ArrowLeft, Bell, Send } from "lucide-react";
-import Link from "next/link";
+import { Send } from "lucide-react";
+import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Topic } from "../../lib/topics";
 import { timeText } from "../feed-ui";
-import { LanguageSwitch, useLanguage } from "../language";
+import { useLanguage } from "../language";
 
 const providers = {
   discord: { name: "Discord", example: "https://discord.com/api/webhooks/…" },
@@ -176,125 +176,114 @@ export default function NotificationSettings({ targets }: { targets: readonly To
   }
 
   const existing = session?.channels.find(channel => channel.provider === provider);
-  const heading = say("通知渠道", "Notification channels");
 
-  return <main className="notification-settings">
-    <header className="notification-nav">
-      <Link prefetch={false} href="/" className="notification-back">
-        <ArrowLeft size={17} aria-hidden="true" />{t("返回仓位概览")}
-      </Link>
-      <LanguageSwitch />
-    </header>
-    <div className="notification-intro">
-      <span className="notification-mark"><Bell size={23} aria-hidden="true" /></span>
-      <div>
-        <h1>{heading}</h1>
-        <p>{say("用 Discord、Bark 或飞书接收公开仓位异动。", "Receive public position alerts in Discord, Bark or Feishu.")}</p>
-      </div>
-    </div>
+  return <DashboardLayout view="notifications">
+    <DashboardHero title={say("通知渠道", "Notification channels")}
+      description={say("用 Discord、Bark 或飞书接收公开仓位异动。", "Receive public position alerts in Discord, Bark or Feishu.")} />
+    <div className="dashboard-section notification-settings">
+      {feedback && <p className={`notification-feedback${feedback.success ? " success" : ""}`}
+        ref={notice} tabIndex={-1} role={feedback.success ? "status" : "alert"}>{say(...feedback.text)}</p>}
 
-    {feedback && <p className={`notification-feedback${feedback.success ? " success" : ""}`}
-      ref={notice} tabIndex={-1} role={feedback.success ? "status" : "alert"}>{say(...feedback.text)}</p>}
-
-    {loadError ? <section className="panel notification-panel">
-      <p role="alert">{say(...errors.service_unavailable)}</p>
-      <button className="button" type="button" onClick={() => {
-        setLoadError(false);
-        setLoadAttempt(value => value + 1);
-      }}>{t("重试")}</button>
-    </section> : !session ? <section className="panel notification-panel" aria-busy="true">
-      <p role="status">{say("正在读取设置…", "Loading settings…")}</p>
-    </section> : !session.signedIn ? <section className="panel notification-panel notification-login" aria-labelledby="notification-login-title">
-      <h2 id="notification-login-title">{say("免费注册或登录", "Create a free account or sign in")}</h2>
-      <p>{session.loginPending
-        ? say("在 Telegram 机器人里点「开始」授权，再回到这个浏览器继续。", "Tap Start in Telegram to authorize, then return to this browser.")
-        : say("使用 Telegram 账号登录，保存并管理你的通知设置。", "Use your Telegram account to save and manage your notifications.")}</p>
-      <div className="notification-actions">
-        {loginUrl ? <a className="button notification-primary" href={loginUrl} target="_blank" rel="noopener noreferrer">
-          <Send size={16} aria-hidden="true" />{say("打开 Telegram", "Open Telegram")}
-        </a> : <button type="button" className={`button${session.loginPending ? "" : " notification-primary"}`}
-          disabled={pending} onClick={() => void startLogin()}>{session.loginPending ? say("重新获取授权链接", "Get a new sign-in link") : say("通过 Telegram 继续", "Continue with Telegram")}</button>}
-        {session.loginPending && <button type="button" className="button" disabled={pending} onClick={() => void finishLogin()}>
-          {say("完成授权，继续", "Finish sign-in")}
-        </button>}
-      </div>
-    </section> : <div className="notification-grid">
-      <section className="panel notification-panel" aria-labelledby="notification-channels-title">
-        <div className="notification-panel-title">
-          <h2 id="notification-channels-title">{say("已配置的渠道", "Configured channels")}</h2>
-          <button type="button" className="notification-text" disabled={pending} onClick={() => void logout()}>{say("退出登录", "Sign out")}</button>
+      {loadError ? <section className="panel notification-panel">
+        <p role="alert">{say(...errors.service_unavailable)}</p>
+        <button className="button" type="button" onClick={() => {
+          setLoadError(false);
+          setLoadAttempt(value => value + 1);
+        }}>{t("重试")}</button>
+      </section> : !session ? <section className="panel notification-panel" aria-busy="true">
+        <p role="status">{say("正在读取设置…", "Loading settings…")}</p>
+      </section> : !session.signedIn ? <section className="panel notification-panel notification-login" aria-labelledby="notification-login-title">
+        <h2 id="notification-login-title">{say("免费注册或登录", "Create a free account or sign in")}</h2>
+        <p>{session.loginPending
+          ? say("在 Telegram 机器人里点「开始」授权，再回到这个浏览器继续。", "Tap Start in Telegram to authorize, then return to this browser.")
+          : say("使用 Telegram 账号登录，保存并管理你的通知设置。", "Use your Telegram account to save and manage your notifications.")}</p>
+        <div className="notification-actions">
+          {loginUrl ? <a className="button notification-primary" href={loginUrl} target="_blank" rel="noopener noreferrer">
+            <Send size={16} aria-hidden="true" />{say("打开 Telegram", "Open Telegram")}
+          </a> : <button type="button" className={`button${session.loginPending ? "" : " notification-primary"}`}
+            disabled={pending} onClick={() => void startLogin()}>{session.loginPending ? say("重新获取授权链接", "Get a new sign-in link") : say("通过 Telegram 继续", "Continue with Telegram")}</button>}
+          {session.loginPending && <button type="button" className="button" disabled={pending} onClick={() => void finishLogin()}>
+            {say("完成授权，继续", "Finish sign-in")}
+          </button>}
         </div>
-        {session.channels.length ? <ul className="notification-channels">{session.channels.map(channel => {
-          const target = targets.find(item => item.slug === channel.targetId);
-          return <li key={channel.id}>
-            <h3>{providerName(channel.provider)}</h3>
-            <p>{t(target?.name ?? channel.targetId)} <span aria-hidden="true">·</span> {say("变动", "Change")} ≥ {number.format(channel.minChangePct)}%</p>
-            {channel.lastStatus && <p>
-              {say("上次通知", "Last notification")} <strong>{deliveryLabels[channel.lastStatus][language === "en" ? 1 : 0]}</strong>
-              {channel.lastStatusAt && <time dateTime={channel.lastStatusAt}>{timeText(channel.lastStatusAt, language)}</time>}
-            </p>}
-            <div className="notification-actions">
-              {confirmRemoval === channel.id ? <>
-                <button type="button" className="button notification-danger" autoFocus disabled={pending} onClick={() => void remove(channel.id)}>
-                  {say(`确认移除 ${providerName(channel.provider)}`, `Remove ${providerName(channel.provider)}`)}
-                </button>
-                <button type="button" className="notification-text" disabled={pending} onClick={() => setConfirmRemoval(undefined)}>{say("取消", "Cancel")}</button>
-              </> : <>
-                <button type="button" className="button" disabled={pending} onClick={() => void test(channel.id)}
-                  aria-label={say(`向 ${providerName(channel.provider)} 发送测试`, `Send a test to ${providerName(channel.provider)}`)}>{say("发送测试", "Send test")}</button>
-                <button type="button" className="notification-text" disabled={pending} onClick={() => {
-                  edit(channel.provider);
-                  urlInput.current?.focus();
-                }} aria-label={say(`编辑 ${providerName(channel.provider)}`, `Edit ${providerName(channel.provider)}`)}>{say("编辑", "Edit")}</button>
-                <button type="button" className="notification-text" disabled={pending} onClick={() => setConfirmRemoval(channel.id)}
-                  aria-label={say(`移除 ${providerName(channel.provider)}`, `Remove ${providerName(channel.provider)}`)}>{say("移除", "Remove")}</button>
-              </>}
-            </div>
-          </li>;
-        })}</ul> : <p className="notification-empty">{say("添加一个渠道来接收通知。", "Add a channel to start receiving alerts.")}</p>}
-      </section>
-
-      <section className="panel notification-panel" aria-labelledby="notification-editor-title">
-        <h2 id="notification-editor-title">{existing ? say("更新渠道", "Update channel") : say("添加渠道", "Add channel")}</h2>
-        <form onSubmit={save} aria-busy={pending}>
-          <fieldset className="notification-fields" disabled={pending}>
-            <label>{say("服务", "Service")}
-              <Select value={provider} onChange={event => edit(event.currentTarget.value as Provider)}>
-                {(Object.keys(providers) as Provider[]).map(option => <option key={option} value={option}>{providerName(option)}</option>)}
-              </Select>
-            </label>
-            <label className="notification-full">{provider === "bark" ? say("Bark 推送地址", "Bark push URL") : say("Webhook 地址", "Webhook URL")}
-              <input type="password" name="url" ref={urlInput} required maxLength={1024} inputMode="url"
-                autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="notification-url-hint" />
-              <span id="notification-url-hint" className="notification-hint">
-                <code>{providers[provider].example}</code>
-                {existing && <span>{say("已保存的地址隐藏。更新设置时请重新填入。", "Your saved URL is hidden. Enter it again to update settings.")}</span>}
-              </span>
-            </label>
-            {provider === "feishu" && <label className="notification-full">{say("签名密钥（选填）", "Signing secret (optional)")}
-              <input type="password" name="secret" ref={secretInput} maxLength={256} autoComplete="off"
-                autoCapitalize="none" spellCheck={false} aria-describedby="notification-secret-hint" />
-              <span id="notification-secret-hint" className="notification-hint">{say("机器人开启签名校验时，请填入签名密钥。", "Enter the bot’s signing secret if signature verification is enabled.")}</span>
-            </label>}
-            <label>{say("监控对象", "Watch target")}
-              <Select value={targetId} onChange={event => setTargetId(event.currentTarget.value)}>
-                <optgroup label={t("交易员")}>{targets.filter(target => target.kind === "trader").map(target =>
-                  <option key={target.slug} value={target.slug}>{t(target.name)}</option>)}</optgroup>
-                <optgroup label={t("标的")}>{targets.filter(target => target.kind === "watch").map(target =>
-                  <option key={target.slug} value={target.slug}>{target.name}</option>)}</optgroup>
-              </Select>
-            </label>
-            <label>{say("仓位数量变动（%）", "Position size change (%)")}
-              <input type="number" name="threshold" min={1} max={100} step={1} required value={threshold}
-                onChange={event => setThreshold(event.currentTarget.value)} />
-            </label>
-          </fieldset>
-          <div className="notification-save">
-            <p>{say("达到变动阈值时发通知，每个渠道冷却 15 分钟。", "Alerts trigger at the threshold, with a 15-minute cooldown per channel.")}</p>
-            <button type="submit" className="button notification-primary" disabled={pending}>{say("保存渠道", "Save channel")}</button>
+      </section> : <div className="notification-grid">
+        <section className="panel notification-panel" aria-labelledby="notification-channels-title">
+          <div className="notification-panel-title">
+            <h2 id="notification-channels-title">{say("已配置的渠道", "Configured channels")}</h2>
+            <button type="button" className="notification-text" disabled={pending} onClick={() => void logout()}>{say("退出登录", "Sign out")}</button>
           </div>
-        </form>
-      </section>
-    </div>}
-  </main>;
+          {session.channels.length ? <ul className="notification-channels">{session.channels.map(channel => {
+            const target = targets.find(item => item.slug === channel.targetId);
+            return <li key={channel.id}>
+              <h3>{providerName(channel.provider)}</h3>
+              <p>{t(target?.name ?? channel.targetId)} <span aria-hidden="true">·</span> {say("变动", "Change")} ≥ {number.format(channel.minChangePct)}%</p>
+              {channel.lastStatus && <p>
+                {say("上次通知", "Last notification")} <strong>{deliveryLabels[channel.lastStatus][language === "en" ? 1 : 0]}</strong>
+                {channel.lastStatusAt && <time dateTime={channel.lastStatusAt}>{timeText(channel.lastStatusAt, language)}</time>}
+              </p>}
+              <div className="notification-actions">
+                {confirmRemoval === channel.id ? <>
+                  <button type="button" className="button notification-danger" autoFocus disabled={pending} onClick={() => void remove(channel.id)}>
+                    {say(`确认移除 ${providerName(channel.provider)}`, `Remove ${providerName(channel.provider)}`)}
+                  </button>
+                  <button type="button" className="notification-text" disabled={pending} onClick={() => setConfirmRemoval(undefined)}>{say("取消", "Cancel")}</button>
+                </> : <>
+                  <button type="button" className="button" disabled={pending} onClick={() => void test(channel.id)}
+                    aria-label={say(`向 ${providerName(channel.provider)} 发送测试`, `Send a test to ${providerName(channel.provider)}`)}>{say("发送测试", "Send test")}</button>
+                  <button type="button" className="notification-text" disabled={pending} onClick={() => {
+                    edit(channel.provider);
+                    urlInput.current?.focus();
+                  }} aria-label={say(`编辑 ${providerName(channel.provider)}`, `Edit ${providerName(channel.provider)}`)}>{say("编辑", "Edit")}</button>
+                  <button type="button" className="notification-text" disabled={pending} onClick={() => setConfirmRemoval(channel.id)}
+                    aria-label={say(`移除 ${providerName(channel.provider)}`, `Remove ${providerName(channel.provider)}`)}>{say("移除", "Remove")}</button>
+                </>}
+              </div>
+            </li>;
+          })}</ul> : <p className="notification-empty">{say("添加一个渠道来接收通知。", "Add a channel to start receiving alerts.")}</p>}
+        </section>
+
+        <section className="panel notification-panel" aria-labelledby="notification-editor-title">
+          <h2 id="notification-editor-title">{existing ? say("更新渠道", "Update channel") : say("添加渠道", "Add channel")}</h2>
+          <form onSubmit={save} aria-busy={pending}>
+            <fieldset className="notification-fields" disabled={pending}>
+              <label>{say("服务", "Service")}
+                <Select value={provider} onChange={event => edit(event.currentTarget.value as Provider)}>
+                  {(Object.keys(providers) as Provider[]).map(option => <option key={option} value={option}>{providerName(option)}</option>)}
+                </Select>
+              </label>
+              <label className="notification-full">{provider === "bark" ? say("Bark 推送地址", "Bark push URL") : say("Webhook 地址", "Webhook URL")}
+                <input type="password" name="url" ref={urlInput} required maxLength={1024} inputMode="url"
+                  autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="notification-url-hint" />
+                <span id="notification-url-hint" className="notification-hint">
+                  <code>{providers[provider].example}</code>
+                  {existing && <span>{say("已保存的地址隐藏。更新设置时请重新填入。", "Your saved URL is hidden. Enter it again to update settings.")}</span>}
+                </span>
+              </label>
+              {provider === "feishu" && <label className="notification-full">{say("签名密钥（选填）", "Signing secret (optional)")}
+                <input type="password" name="secret" ref={secretInput} maxLength={256} autoComplete="off"
+                  autoCapitalize="none" spellCheck={false} aria-describedby="notification-secret-hint" />
+                <span id="notification-secret-hint" className="notification-hint">{say("机器人开启签名校验时，请填入签名密钥。", "Enter the bot’s signing secret if signature verification is enabled.")}</span>
+              </label>}
+              <label>{say("监控对象", "Watch target")}
+                <Select value={targetId} onChange={event => setTargetId(event.currentTarget.value)}>
+                  <optgroup label={t("交易员")}>{targets.filter(target => target.kind === "trader").map(target =>
+                    <option key={target.slug} value={target.slug}>{t(target.name)}</option>)}</optgroup>
+                  <optgroup label={t("标的")}>{targets.filter(target => target.kind === "watch").map(target =>
+                    <option key={target.slug} value={target.slug}>{target.name}</option>)}</optgroup>
+                </Select>
+              </label>
+              <label>{say("仓位数量变动（%）", "Position size change (%)")}
+                <input type="number" name="threshold" min={1} max={100} step={1} required value={threshold}
+                  onChange={event => setThreshold(event.currentTarget.value)} />
+              </label>
+            </fieldset>
+            <div className="notification-save">
+              <p>{say("达到变动阈值时发通知，每个渠道冷却 15 分钟。", "Alerts trigger at the threshold, with a 15-minute cooldown per channel.")}</p>
+              <button type="submit" className="button notification-primary" disabled={pending}>{say("保存渠道", "Save channel")}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
+    </div>
+  </DashboardLayout>;
 }

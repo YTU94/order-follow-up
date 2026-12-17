@@ -31,7 +31,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
   const reportRows = active.length ? active : history;
   const priced = reportRows.filter(row => row.pnl && (row.follow.status === "CLOSED" || !row.mark?.stale));
   const total = priced.reduce((sum, row) => sum + (row.pnl?.amount ?? 0), 0);
-  const title = text("我的跟单", "My simulated follows");
+  const title = text("跟单记录", "Follow records");
   const coverage = text(`纳入盈亏 ${priced.length}/${reportRows.length} 笔`, `${priced.length}/${reportRows.length} priced`);
   const counts = text(`进行中 ${active.length} · 已结束 ${history.length}`, `${active.length} open · ${history.length} closed`);
   const report: Report = {

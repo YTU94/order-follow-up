@@ -51,6 +51,17 @@ for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu', 'liuyu
 }
 assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/[^\s]+\/sitemap\.xml/);
 assert.ok((await (await get('/llms.txt')).text()).includes('/sources'));
+for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows', '我的跟单']]) {
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const nav = html.match(/<nav class="navigation"[^>]*>(.*?)<\/nav>/s)?.[1];
+  const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
+  assert.equal(current?.length, 1, path);
+  assert.ok(current[0].includes(`href="${path}"`));
+  assert.ok(html.includes(`<h1 id="title">${title}</h1>`));
+  assert.match(html, /<footer class="footer">/);
+}
 for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx']) {
   const response = await get(path);
   assert.equal(response.status, 200);

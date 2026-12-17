@@ -10,7 +10,7 @@ import { FollowWorkspace } from "./follow-workspace";
 import "./my-follows.css";
 
 export const metadata: Metadata = {
-  title: `我跟了 | ${siteName}`,
+  title: `我的跟单 | ${siteName}`,
   description: "创建和管理模拟跟单，查看模拟盈亏及 Telegram 逃顶提醒。",
   robots: { index: false },
   referrer: "no-referrer",
