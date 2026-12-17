@@ -19,6 +19,7 @@ const aliases: Record<string, readonly string[]> = {
   btc_xingchen: ["星辰", "binance"],
   liuyuan: ["鎏渊", "binance"],
   chaodi_jiedao: ["binance", "孙满仓"],
+  shuangfantian: ["binance"],
 };
 
 function contractKey(symbol: string) {

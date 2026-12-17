@@ -1,5 +1,6 @@
 import { storeMarketData } from "../../../lib/market-storage.ts";
 import { profiles } from "../../../lib/catalog.ts";
+import { binanceHistoryCursor } from "../../../lib/binance.ts";
 import { changeFeed, positionFeed } from "../../../lib/upstream.ts";
 import { hasChanges } from "../../../lib/site.ts";
 import { isTraderArchiveCursor } from "../../../lib/trader-archive.ts";
@@ -22,7 +23,8 @@ export async function GET(request: Request) {
   const fromArchive = cursor && isTraderArchiveCursor(cursor);
   if (cursor?.startsWith("tg:") || (cursor?.startsWith("db:") && !fromArchive)) return invalid();
   if (feed === "changes") {
-    const cursorFormat = profile.key === "aoying-binance" ? /^(?:signals|snapshots):\d{1,5}$/ : /^[A-Za-z0-9_+=.:/-]{1,300}$/;
+    const cursorFormat = profile.key === "aoying-binance" ? /^(?:signals|snapshots):\d{1,5}$/ :
+      profile.source === "binance" ? binanceHistoryCursor : /^[A-Za-z0-9_+=.:/-]{1,300}$/;
     if (!hasChanges(profile) || (cursor && !fromArchive && !cursorFormat.test(cursor))) return invalid();
     const reading = await changeFeed(profile, cursor);
     return positionResponse(reading, reading.snapshot ? 200 : 503);
@@ -31,6 +33,7 @@ export async function GET(request: Request) {
   if (cursor) {
     const valid = (profile.key === "aoying-binance" && /^signals:\d{1,6}$/.test(cursor)) ||
       (profile.okxCode && /^okx:\d{1,32}$/.test(cursor)) ||
+      (profile.source === "binance" && binanceHistoryCursor.test(cursor)) ||
       (profile.archiveKey && /^qwer:[A-Za-z0-9_+=.:/-]{1,300}$/.test(cursor));
     if (feed !== "history" || (!valid && !fromArchive)) return invalid();
   }

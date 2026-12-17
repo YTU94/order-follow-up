@@ -261,7 +261,67 @@ try {
 }
 console.log("Liuyuan public portfolio, monitoring fallback and isolated archive checked.");
 
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao"]);
+const shuangfantian = siteProfiles.find(profile => profile.key === "shuangfantian");
+const shuangfantianId = "5170016259600335617";
+assert.ok(shuangfantian.url.endsWith("/" + shuangfantianId) && hasHistory(shuangfantian));
+const { GET: readPositionsApi } = await import("../app/api/positions/route.ts");
+const readOfficialPage = (feed, cursor) => readPositionsApi(new Request(
+  "https://example.test/api/positions?" + new URLSearchParams({ account: shuangfantian.key, feed, ...(cursor && { cursor }) }),
+));
+const closedAt = Date.now() - 60_000;
+const officialCloses = Array.from({ length: 101 }, (_, index) => ({
+  positionId: String(1185573973563691008n + BigInt(index)), symbol: "SOXLUSDT", side: "Short",
+  status: index ? "All Closed" : "Partially Closed", opened: closedAt - 60_000, closed: index ? closedAt : null,
+  closedVolume: "166.43", avgCost: "34.25", avgClosePrice: "33.30", leverage: "5", closingPnl: "157.56", roi: "0.1382",
+}));
+const officialRequests = [];
+delete process.env.DATABASE_URL;
+try {
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(input);
+    const endpoint = url.pathname.split("/").at(-1);
+    officialRequests.push([url.hostname, endpoint]);
+    assert.equal(url.hostname, "www.binance.com");
+    const packet = data => Response.json({ code: "000000", data });
+    if (endpoint === "detail") {
+      assert.equal(url.searchParams.get("portfolioId"), shuangfantianId);
+      return packet({ leadPortfolioId: shuangfantianId, portfolioType: "PUBLIC", positionShow: false });
+    }
+    if (endpoint === "performance") return packet({ timeRange: "30D", roi: 1 });
+    const { portfolioId, pageSize, pageNumber } = JSON.parse(options.body);
+    assert.equal(portfolioId, shuangfantianId);
+    if (endpoint === "order-history") return packet({ list: [{ symbol: "SOXLUSDT", side: "BUY", positionSide: "SHORT",
+      executedQty: "166.43", orderUpdateTime: closedAt, avgPrice: "33.30" }] });
+    assert.equal(endpoint, "position-history");
+    return packet({ total: officialCloses.length, list: officialCloses.slice((pageNumber - 1) * pageSize, pageNumber * pageSize) });
+  };
+  assert.deepEqual(await positionFeed(shuangfantian, "current"), { state: "unsupported", snapshot: null });
+  const { snapshot } = await positionFeed(shuangfantian, "history");
+  assert.equal(snapshot.source, "币安仓位历史");
+  assert.equal(snapshot.nextCursor, "binance:2");
+  assert.equal(snapshot.positions.length, 99);
+  assert.deepEqual(snapshot.positions[0], {
+    id: officialCloses[1].positionId, instrument: "SOXLUSDT", side: "short", unit: "SOXL", currency: "USDT",
+    quantity: 166.43, entry: 34.25, price: 33.3, leverage: 5, pnl: 157.56, roi: .1382, margin: null,
+    openedAt: closedAt - 60_000, closedAt,
+  });
+  const older = await readOfficialPage("history", snapshot.nextCursor);
+  assert.equal(older.status, 200);
+  const olderSnapshot = (await older.json()).snapshot;
+  assert.deepEqual(olderSnapshot.positions.map(row => row.id), [officialCloses.at(-1).positionId]);
+  assert.equal(olderSnapshot.nextCursor, undefined);
+  assert.equal((await readOfficialPage("history", "binance:0")).status, 400);
+  const changes = await readOfficialPage("changes");
+  assert.equal(changes.status, 200);
+  assert.equal((await changes.json()).snapshot.trades[0].instrument, "SOXLUSDT");
+  assert.ok(officialRequests.every(([host, endpoint]) => host === "www.binance.com" && endpoint !== "positions"));
+} finally {
+  globalThis.fetch = originalFetch;
+  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
+}
+console.log("Shuangfantian public closes, orders and hidden current positions checked.");
+
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian"]);
 for (const profile of siteProfiles) {
   for (const view of ["overview", "history"]) {
     const url = new URL(pageHref(view, profile.key), "https://example.com");

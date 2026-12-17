@@ -134,7 +134,8 @@ export async function readTraderArchiveHealth() {
       ? "stale" : current?.state ?? "unavailable";
     // Position collection advances checkedAt even when a history refresh fails or isn't due.
     const historyState = history ? savedHistoryState(history, history.updatedAt) : "unavailable";
-    const ready = Boolean(alive && currentState === "fresh" && totals?.snapshots &&
+    const currentReady = currentState === "fresh" && totals?.snapshots || profile.source === "binance" && currentState === "unsupported";
+    const ready = Boolean(alive && currentReady &&
       (!hasHistory(profile) || (history?.ready && historyState === "fresh")));
     return [profile.key, {
       ready, alive, checkedAt, sampledAt, currentState, source: current?.snapshot?.source ?? null,
@@ -214,7 +215,8 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
   const { entries, nextCursor, progress } = await traderEventPage(profile, false, cursor);
   if (!progress) return unavailable;
   const history = progress.history;
-  const state = expired(progress.checkedAt) || progress.current.state !== "fresh" ||
+  const hidden = profile.source === "binance" && progress.current.state === "unsupported";
+  const state = expired(progress.checkedAt) || (!hidden && progress.current.state !== "fresh") ||
     (hasHistory(profile) && (!history || savedHistoryState(history, progress.checkedAt) !== "fresh")) ? "stale" : "fresh";
   const changes: ChangesPage["changes"] = [];
   for (const event of entries) {

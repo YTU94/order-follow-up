@@ -105,6 +105,11 @@ for (let i=0;i<checks.length;i+=4) {
       const data = await response.json();
       const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
       assert.equal(response.status, 200);
+      if (group === 'current' && profiles.find(profile => profile.key === key)?.source === 'binance' && data.state === 'unsupported') {
+        assert.equal(data.snapshot, null);
+        summary.current[key] = { state: data.state };
+        return;
+      }
       const states = ['fresh', 'stale'];
       assert.ok(states.includes(data.state) && Array.isArray(rows));
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));

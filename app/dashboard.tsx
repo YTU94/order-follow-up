@@ -116,6 +116,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && snapshot?.storage === "neon";
   const unsupported = reading?.state === "unsupported";
+  const hiddenCurrent = !history && unsupported && selected.source === "binance";
 
   useEffect(() => {
     // Discard the retired account shortcuts without touching per-account unread markers.
@@ -151,7 +152,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const margin = sumOf(rows, "margin");
   const pnl = sumOf(rows, "pnl");
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
-  const empty = !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
+  const empty = hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
     rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
@@ -231,8 +232,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
           {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
-              <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>
-              {unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
+              {!hiddenCurrent && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
+              {hiddenCurrent ? <Link prefetch={false} href={pageHref("history", selected.key)} className="button">{t("已平仓记录")}</Link> :
+                unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
                 <button className="button" type="button" onClick={() => void load()} disabled={busy}>{t("重试")}</button>}
             </div>}
           {(moreVisible || more) && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => {

@@ -35,7 +35,7 @@ export function resolveSection([section, subject, ...extra]: string[]) {
 }
 
 export function hasHistory(profile: Profile) {
-  return profile.key === defaultProfile.key || Boolean(profile.archiveKey || profile.okxCode);
+  return profile.key === defaultProfile.key || profile.source === "binance" || Boolean(profile.archiveKey || profile.okxCode);
 }
 
 export function hasChanges(profile: Profile) {

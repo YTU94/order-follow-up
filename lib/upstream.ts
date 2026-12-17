@@ -5,7 +5,7 @@ import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
 import { storeStatements } from "./statement-archive.ts";
 import { storedFeed } from "./archive.ts";
-import { binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
+import { binanceHistory, binanceHistoryCursor, binanceHistoryPageSize, binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
@@ -98,10 +98,10 @@ const visibility = cache(async (id: string) => binanceVisibility(
 
 type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
-async function copyHistory(id: string, type: "order-history" | "position-history", pageSize: number) {
+async function copyHistory(id: string, type: "order-history" | "position-history", pageSize: number, pageNumber = 1) {
   const response = await fetch(binance + "friendly/future/copy-trade/lead-portfolio/" + type, {
     method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ portfolioId: id, pageNumber: 1, pageSize, ...(type === "position-history" && { sort: "LATEST" }) }),
+    body: JSON.stringify({ portfolioId: id, pageNumber, pageSize, ...(type === "position-history" && { sort: "LATEST" }) }),
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4000),
   });
   if (!response.ok) throw new UpstreamHttpError(response.status);
@@ -167,6 +167,14 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
     const offset = Number(cursor?.slice("signals:".length) ?? 0);
     return closedSignalsHistory(offset, start => binancePage(start, 100).catch(() => binancePage(start, 100, "https://qwer22.com/api/ao-ying/")));
   }
+  if (feed === "history" && profile.source === "binance") {
+    if (cursor && !binanceHistoryCursor.test(cursor)) throw new Error("Invalid Binance history cursor");
+    const id = portfolioId(profile);
+    if (!(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
+    const page = cursor ? Number(cursor.slice("binance:".length)) : 1;
+    const payload = await copyHistory(id, "position-history", binanceHistoryPageSize, page);
+    return binanceHistory(payload, new Date().toISOString(), page);
+  }
   if (cursor?.startsWith("qwer:")) return fromQwer(profile, feed, cursor.slice(5));
   if (cursor?.startsWith("okx:") && profile.okxCode) return fromOkx(profile.okxCode, feed, cursor.slice(4));
   let emptyOkx: Reading | undefined;
@@ -185,7 +193,10 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
         const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
         return binancePositions(payload, new Date().toISOString());
       }
-    } catch { /* Keep the independently published monitoring feed available. */ }
+      if (profile.source === "binance") return { state: "unsupported", snapshot: null };
+    } catch (error) {
+      if (profile.source === "binance") throw error;
+    }
   }
   if (feed === "current" || profile.archiveKey) {
     try {
@@ -358,7 +369,8 @@ async function collectChanges(profile: Profile, cursor?: string) {
     if (process.env.DATABASE_URL) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
     if (!hasHistory(profile)) return { state: "fresh" as const, snapshot: { changes: [] } };
-    const history = await (cursor ? readPositions(profile, "history", cursor.startsWith("okx:") ? cursor : "qwer:" + cursor) : positionFeed(profile, "history"));
+    const historyCursor = cursor && (profile.source === "binance" || cursor.startsWith("okx:") ? cursor : "qwer:" + cursor);
+    const history = await (historyCursor ? readPositions(profile, "history", historyCursor) : positionFeed(profile, "history"));
     if (!history.snapshot) throw new Error("No history snapshot");
     const changes: PositionChange[] = [];
     for (const row of history.snapshot.positions) {
