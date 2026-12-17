@@ -12,7 +12,7 @@ function keyFor(purpose: string) {
   return createHmac("sha256", key).update(`position-watch/notifications/${purpose}/v1`).digest();
 }
 
-export function signNotificationToken(purpose: "pair" | "proof" | "session", value: string) {
+export function signNotificationToken(purpose: "pair" | "proof" | "session" | "device", value: string) {
   return createHmac("sha256", keyFor(purpose)).update(value).digest("base64url");
 }
 

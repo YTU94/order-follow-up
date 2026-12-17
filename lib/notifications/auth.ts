@@ -4,6 +4,7 @@ import { notificationKey, signNotificationToken } from "./credentials.ts";
 
 export const loginLifetimeSeconds = 10 * 60;
 export const sessionLifetimeSeconds = 30 * 24 * 60 * 60;
+export const deviceLifetimeSeconds = 400 * 24 * 60 * 60;
 const seconds = () => Math.floor(Date.now() / 1000);
 
 function matches(received: string, expected: string) {
@@ -69,5 +70,18 @@ export function notificationSessionAccount(cookie: string | undefined) {
   const match = /^(([1-9]\d{0,15})\.([a-z0-9]{5,8}))\.([\w-]{43})$/.exec(cookie);
   if (!match || !activeUntil(match[3], sessionLifetimeSeconds) ||
       !matches(match[4], signNotificationToken("session", match[1]))) return null;
+  return match[2];
+}
+
+export function notificationDevice(id: string) {
+  const value = `${id}.${(seconds() + deviceLifetimeSeconds).toString(36)}`;
+  return `${value}.${signNotificationToken("device", value)}`;
+}
+
+export function notificationDeviceAccount(cookie: string | undefined) {
+  if (!cookie || !notificationKey()) return null;
+  const match = /^((-[1-9]\d{0,18})\.([a-z0-9]{5,8}))\.([\w-]{43})$/.exec(cookie);
+  if (!match || !activeUntil(match[3], deviceLifetimeSeconds) ||
+      !matches(match[4], signNotificationToken("device", match[1]))) return null;
   return match[2];
 }

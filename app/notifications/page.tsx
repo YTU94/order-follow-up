@@ -6,11 +6,15 @@ import "./notifications.css";
 
 export const metadata: Metadata = {
   title: `通知渠道 | ${siteName}`,
-  description: "配置 Discord、Bark 或飞书，接收公开仓位异动。",
+  description: "通过飞书、钉钉、微信、Discord 或 Bark 订阅多位交易员的公开仓位异动。",
   robots: { index: false },
   referrer: "no-referrer",
 };
 
-export default function NotificationsPage() {
-  return <NotificationSettings targets={subscriptionTargets} />;
+export default async function NotificationsPage({ searchParams }: {
+  searchParams: Promise<{ target?: string | string[] }>;
+}) {
+  const { target } = await searchParams;
+  const initial = subscriptionTargets.find(item => item.slug === target)?.slug;
+  return <NotificationSettings key={initial} targets={subscriptionTargets} initial={initial} />;
 }

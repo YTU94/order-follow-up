@@ -61,6 +61,11 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
   assert.ok(current[0].includes(`href="${path}"`));
   assert.ok(html.includes(`<h1 id="title">${title}</h1>`));
   assert.match(html, /<footer class="footer">/);
+  if (path === '/notifications') {
+    const page = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    for (const service of ['飞书', '钉钉', '微信']) assert.ok(page.includes(`>${service}<`));
+    assert.match(page, /type="checkbox"[^>]*name="target"/);
+  }
 }
 for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx']) {
   const response = await get(path);

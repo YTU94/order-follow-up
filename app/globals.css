@@ -350,8 +350,11 @@ button:disabled { cursor: wait; opacity: .66; }
 .follow-trigger { display: inline-flex; gap: 3px; align-items: center; padding: 4px 7px; border: 1px solid #dbe2f6; border-radius: 8px; background: #f1f5ff; color: #304994; font-size: .78rem; font-weight: 660; }
 .follow-trigger:hover { background: #e6edff; }
 
-.subscribe-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; margin-top: 15px; border-radius: 12px; background: #304b9c; color: white; font-size: .89rem; font-weight: 650; }
+.subscribe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.subscribe-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; border-radius: 12px; background: #304b9c; color: white; font-size: .89rem; font-weight: 650; }
 .subscribe-link:hover { background: #223b84; }
+.subscribe-telegram { background: #ffffffbd; color: var(--blue); }
+.subscribe-telegram:hover { background: white; }
 
 .side-chart { margin: 18px 0 0; padding: 14px 0; }
 .side-chart figcaption { font-weight: 650; }

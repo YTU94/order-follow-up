@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { POST as login } from "../app/api/notifications/login/route.ts";
 import { GET as channels, POST as changeChannel } from "../app/api/notifications/route.ts";
-import { notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
+import { notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials } from "../lib/notifications/credentials.ts";
 import { processUpdate } from "../lib/telegram/webhook.ts";
 
@@ -45,8 +45,10 @@ test("browser-paired Telegram registration is single-use and channel access is p
   let databaseCalls = 0;
   const response = (fields, rows) => Response.json({ fields: fields.map(([name, dataTypeID = 25]) => ({ name, dataTypeID })), rows });
   neonConfig.fetchFunction = async (_url, { body }) => {
-    databaseCalls++;
     const { query, params } = JSON.parse(body);
+    if (query.includes("to_regclass('notification_device_ids')")) return response([["ready", 16]], [["t"]]);
+    if (query.includes("nextval('notification_device_ids')")) return response([["id", 20]], [["-42"]]);
+    databaseCalls++;
     if (query.includes("INSERT INTO notification_logins")) {
       assert.match(query, /notification_logins.chat_id=EXCLUDED.chat_id/);
       const [code, id] = params;
@@ -62,11 +64,12 @@ test("browser-paired Telegram registration is single-use and channel access is p
       binding.used = true;
       return response([["chat_id"]], [[binding.id]]);
     }
-    if (query.includes("SELECT id,provider,target_id")) {
+    if (query.includes("array_agg(target_id")) {
       assert.match(query, /WHERE chat_id=\$1::bigint/);
-      assert.deepEqual(params, [String(chat)]);
-      return response([["id"], ["provider"], ["target_id"], ["min_change_pct"], ["last_status"], ["last_status_at"]],
-        [["31", "bark", "aoying", "5", null, null]]);
+      assert.ok([String(chat), "-42"].includes(params[0]));
+      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"]],
+        params[0] === "-42" ? [["45", "feishu", "{aoying,liuyuan}", "10", null, null]] :
+          [["31", "bark", "{aoying}", "5", null, null]]);
     }
     if (query.includes("WITH destination")) {
       assert.deepEqual(params, [String(chat), "32", String(chat)]);
@@ -92,6 +95,18 @@ test("browser-paired Telegram registration is single-use and channel access is p
   const tampered = start.slice(0, -1) + (start.endsWith("X") ? "Y" : "X");
   assert.match((await telegram(tampered)).reply.text, /已失效/);
   assert.equal(databaseCalls, 0);
+  const device = (await channels(get())).headers.getSetCookie()[0].split(";")[0];
+  const value = device.split("=")[1];
+  assert.equal(notificationDeviceAccount(value), "-42");
+  assert.equal(notificationDeviceAccount(value.replace("-42", "-41")), null);
+  assert.equal(notificationSessionAccount(value), null);
+  const guest = await (await channels(get(device))).json();
+  assert.equal(guest.signedIn, false);
+  assert.deepEqual(guest.channels[0].targetIds, ["aoying", "liuyuan"]);
+  for (const targetIds of [[], ["unknown"], ["aoying", "aoying"], ["aoying", "btc"], ["long"], [7]]) {
+    assert.equal((await changeChannel(post({ action: "save", device: true, targetIds }, { cookie: device }))).status, 400);
+  }
+  assert.equal((await changeChannel(post({ action: "save", targetIds: ["aoying"] }, { cookie: device }))).status, 401);
   assert.equal((await login(post({ action: "finish" }, { cookie: browser }))).status, 409);
   const authorized = await telegram(start);
   assert.match(authorized.reply.text, /已授权/);
@@ -107,9 +122,10 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.equal(notificationSessionAccount(session.slice(session.indexOf("=") + 1)), String(chat));
   assert.equal(notificationSessionAccount(session.split("=")[1].replace("3412", "3413")), null);
   assert.equal((await login(post({ action: "finish" }, { cookie: browser }))).status, 409);
-  const listed = await channels(get(session));
+  const listed = await channels(get(session + "; " + device));
   assert.deepEqual(await listed.json(), { signedIn: true, channels: [{ id: "31", provider: "bark", targetId: "aoying",
-    minChangePct: 5, lastStatus: null, lastStatusAt: null }] });
+    targetIds: ["aoying"], minChangePct: 5, lastStatus: null, lastStatusAt: null }] });
+  assert.equal((await changeChannel(post({ action: "save", device: true }, { cookie: session + "; " + device }))).status, 401);
   assert.equal((await changeChannel(post({ action: "test", id: "32" }, { cookie: session }))).status, 404);
   assert.equal((await changeChannel(post({ action: "remove", id: "31" }, { cookie: session, origin: "https://other.invalid" }))).status, 403);
   const logout = await changeChannel(post({ action: "logout" }, { cookie: session }));

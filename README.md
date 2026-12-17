@@ -82,7 +82,7 @@ Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检�
 
 在 Bot 私聊发送 `/open_notif` 可接收所有监控交易员的仓位异动，发送 `/close_notif` 会暂停该聊天的仓位推送和模拟跟单提醒。通过 `/list` 查看状态与专题订阅。 [Telegram 通知模块能力](TELEGRAM-NOTIFICATIONS.md)
 
-交易员和标的专题提供「订阅实时异动」。在 Telegram 点击 Start 后，Bot 会确认监控对象、5% 数量变动阈值和 15 分钟冷却。可用按钮调整到 10% 或 20%，用 /list 查看和取消订阅。推送按钮返回同一专题。首次观察、数据源切换和超过 30 分钟的采样间隔只更新基线。开仓按 +100%、平仓按 −100%、加减仓按相对上次持仓数量计算；相邻快照之间的净变动可能合并多次交易。
+交易员和标的专题提供「TG 订阅」。在 Telegram 点击 Start 后，Bot 会确认监控对象、5% 数量变动阈值和 15 分钟冷却。可用按钮调整到 10% 或 20%，用 /list 查看和取消订阅。推送按钮返回同一专题。首次观察、数据源切换和超过 30 分钟的采样间隔只更新基线。开仓按 +100%、平仓按 −100%、加减仓按相对上次持仓数量计算；相邻快照之间的净变动可能合并多次交易。
 
 | Vercel Production 环境变量 | 用途 |
 | --- | --- |
@@ -115,11 +115,15 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 
 数据库回归在独立的、已迁移的空测试库中运行，将其连接串设为 TELEGRAM_TEST_DATABASE_URL，再运行 `node --env-file=.env.local --experimental-strip-types scripts/check-telegram.mjs --db`。测试使用模拟发送器，覆盖订阅、并发、阈值、冷却、403 停推、结果不明和限流补投。本地网页用 `npm run dev` 查看 /trader/aoying 或 /watch/btc。其他可信采集任务可调用 lib/telegram/notifier.ts 的 notifyPositionChange(event)，为可重试事件传入稳定的 eventId 和原始 at。
 
-## Discord、Bark 和飞书通知
+## 飞书、钉钉、微信、Discord 和 Bark 通知
 
-在 `/notifications` 通过 Telegram 私聊授权即可免费注册。每个账号可为每种渠道配置一个官方 Webhook，选择交易员或标的并设置数量变动阈值。每个渠道冷却 15 分钟。配置页支持发送测试通知和移除渠道。飞书自定义机器人可填签名密钥。Bark 支持 `api.day.app` 官方服务。
+从仓位概览或专题点击「订阅异动」预选交易员或标的，也可直接打开 `/notifications`。选择渠道，填写凭据，勾选多位交易员或选一个标的，设置 1% 至 100% 的仓位数量变动阈值。默认 5%，每个监控对象独立冷却 15 分钟。每种渠道保存一个收件地址，编辑时凭据全部留空即可保留原配置。移除渠道会取消该渠道下的所有订阅。
 
-通知复用已有仓位异动和投递队列。明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。生产发布前先执行 `db/006-notification-channels.sql` 和 `db/007-notification-accounts.sql`，并设置独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。该密钥用于登录签名和加密 Webhook 凭据，替换密钥前需迁移旧凭据。
+- 免登录订阅通过当前浏览器的签名 Cookie 管理。Cookie 有效期为 400 天，查看订阅时续期。清除 Cookie 前请先移除渠道，清除 Cookie 不会停止服务端推送。Telegram 登录可选，登录后仅显示原账号的配置，退出后返回浏览器订阅。
+- 飞书、钉钉使用群机器人 Webhook。开启加签时填写签名密钥，启用关键词校验时添加「持仓观察」。[钉钉开发者百科](https://open-dingtalk.github.io/developerpedia/docs/learn/bot/webhook/overview/)提示自定义机器人逐步下线，请使用已有机器人的地址。Discord 使用频道 Webhook，Bark 使用 `api.day.app` 官方推送地址。
+- 个人微信通过 [PushPlus](https://www.pushplus.plus/doc/guide/api.html) 公众号转发。关注「pushplus 推送加」并完成实名认证后填写消息令牌。消息内容会提交给该服务，受其[额度与频率限制](https://www.pushplus.plus/doc/help/limit.html)。测试结果表示渠道已接受请求，实际送达以客户端为准。
+
+生产环境需要 `db/006-notification-channels.sql`、`db/007-notification-accounts.sql` 和独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。首次读取通知设置时自动运行 `db/015-notification-subscriptions.sql`，保留已有配置，按账号、渠道和监控对象唯一保存。轮换签名和加密密钥前需先迁移旧凭据。通知复用仓位异动和投递队列，明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。
 
 模拟跟单上线前依次执行 `db/009-simulated-follows.sql` 和 `db/010-follow-exits.sql`。模拟跟单 Cookie 和浏览器找回凭据使用 `NOTIFICATION_CREDENTIALS_KEY` 的独立签名用途。轮换此密钥后，可通过 Telegram 找回已绑定记录。可选的 `NEXT_PUBLIC_BINANCE_REFERRAL_CODE` 和 `NEXT_PUBLIC_OKX_REFERRAL_CODE` 用于显示对应交易所的邀请注册链接。
 

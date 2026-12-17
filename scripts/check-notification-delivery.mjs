@@ -26,6 +26,40 @@ test("notification destinations are limited to official provider credential path
   assert.equal(parseNotificationCredentials("feishu", "https://open.larksuite.com/open-apis/bot/v2/hook/f99fed8d-9b01-4dfe-ab56-21eafc850680"), null);
 });
 
+test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixed endpoint", async t => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
+  const ding = "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64);
+  const token = "ab12".repeat(8);
+  const secret = "SEC-fixture";
+  for (const invalid of [ding + "&sign=1", ding + "#x", ding.replace("oapi.", "user@oapi."),
+    ding.replace("dingtalk.com", "dingtalk.com.invalid"), ding.replace("https:", "http:")]) {
+    assert.equal(parseNotificationCredentials("dingtalk", invalid), null);
+  }
+  assert.equal(parseNotificationCredentials("pushplus", ding), null);
+  assert.equal(parseNotificationCredentials("pushplus", token, secret), null);
+  const requests = [];
+  const results = [{ errcode: 0 }, { errcode: 310000 }, { code: 200, data: "task" }, { code: 905 }];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push([new URL(url), JSON.parse(init.body)]);
+    return Response.json(results.shift());
+  });
+  assert.equal(await sendWebhookTest("dingtalk", { url: ding, secret }), "sent");
+  const [[url, payload]] = requests;
+  const timestamp = url.searchParams.get("timestamp");
+  assert.match(timestamp, /^\d{13}$/);
+  assert.equal(url.searchParams.get("sign"), createHmac("sha256", secret).update(timestamp + "\n" + secret).digest("base64"));
+  assert.equal(payload.msgtype, "text");
+  assert.match(payload.text.content, /持仓观察 · 测试通知/);
+  assert.equal(await sendWebhookTest("dingtalk", { url: ding }), "rejected");
+  assert.equal(requests[1][0].href, ding);
+  const wechat = parseNotificationCredentials("pushplus", token);
+  assert.equal(await sendWebhookTest("pushplus", wechat), "sent");
+  assert.equal(requests[2][0].href, "https://www.pushplus.plus/send");
+  assert.equal(requests[2][1].token, token);
+  assert.equal(requests[2][1].channel, "wechat");
+  assert.equal(await sendWebhookTest("pushplus", wechat), "rejected");
+});
+
 test("provider requests use confirmation, safe mentions, a fixed Bark endpoint and official Feishu signatures", async t => {
   process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const requests = [];

@@ -8,7 +8,7 @@ export function sameOrigin(request: Request) {
   return request.headers.get("origin") === `${protocol(request)}//${host}`;
 }
 
-type Cookie = "login" | "session";
+type Cookie = "login" | "session" | "device";
 
 function secureCookies(request: Request) {
   return Boolean(process.env.VERCEL_ENV) || protocol(request) === "https:";
