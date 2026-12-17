@@ -32,6 +32,42 @@ export function binancePositions(payload: unknown, at: string): Reading {
   return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions } };
 }
 
+export const binanceHistoryPageSize = 100;
+export const binanceHistoryCursor = /^binance:[1-9]\d{0,5}$/;
+
+export function binanceHistory(payload: unknown, at: string, page: number): Reading {
+  const data = publicData(payload) as { total?: number; list?: unknown } | null;
+  const total = data?.total;
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || !Array.isArray(data?.list) ||
+      data.list.length !== Math.min(binanceHistoryPageSize, Math.max(0, total - (page - 1) * binanceHistoryPageSize))) {
+    throw new Error("Invalid Binance position history page");
+  }
+  const positions = new Map<string, Position>();
+  for (const row of data.list) {
+    if (typeof row?.status !== "string") throw new Error("Invalid Binance position history row");
+    if (row.status !== "All Closed") continue;
+    const closedAt = timeMs(row.closed);
+    if (typeof row.positionId !== "string" || !/^\d{1,32}$/.test(row.positionId) ||
+        typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) ||
+        !["Long", "Short"].includes(row.side) || !closedAt || closedAt > Date.parse(at) + 60_000) {
+      throw new Error("Invalid Binance closed position");
+    }
+    const openedAt = timeMs(row.opened);
+    const quantity = decimal(row.closedVolume);
+    positions.set(row.positionId, {
+      id: row.positionId, instrument: row.symbol, side: row.side === "Long" ? "long" : "short", unit: assetOf(row.symbol),
+      currency: row.symbol.match(/USDT$|USDC$/)?.[0] ?? "", quantity: quantity !== null && quantity >= 0 ? quantity : null,
+      entry: decimal(row.avgCost), price: decimal(row.avgClosePrice), leverage: decimal(row.leverage),
+      pnl: decimal(row.closingPnl), roi: decimal(row.roi), margin: null,
+      openedAt: openedAt && openedAt <= closedAt ? openedAt : null, closedAt,
+    });
+  }
+  return { state: "fresh", snapshot: {
+    source: "币安仓位历史", updatedAt: at, positions: [...positions.values()],
+    nextCursor: page * binanceHistoryPageSize < total ? "binance:" + (page + 1) : undefined,
+  } };
+}
+
 export function binancePerformance(payload: unknown, at: string): Performance {
   const data = publicData(payload) as Record<string, unknown> | null;
   const roi = decimal(data?.roi);

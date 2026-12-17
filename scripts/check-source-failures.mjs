@@ -124,6 +124,7 @@ test("Trader health separates queue liveness from sample age, history failures a
   const accounts = new Map(profiles.map(profile => {
     const data = progress();
     if (!hasHistory(profile)) delete data.history;
+    if (profile.key === "shuangfantian") data.current = { state: "unsupported", snapshot: null };
     return [profile.key, data];
   }));
   let transactions = 0;
@@ -132,7 +133,7 @@ test("Trader health separates queue liveness from sample age, history failures a
     assert.equal(queries.length, 2);
     return { results: [
       result([["feed_key",25],["packet",3802]], [...accounts].map(([key,p])=>["job/trader-position-archive/"+key, JSON.stringify(p)])),
-      result([["account_key",25],["snapshots",23]], [...accounts.keys()].map(key=>[key,"1"])),
+      result([["account_key",25],["snapshots",23]], [...accounts.keys()].map(key=>[key,key === "shuangfantian" ? "0" : "1"])),
     ] };
   });
   async function check(ok, alive = true) {
@@ -147,6 +148,8 @@ test("Trader health separates queue liveness from sample age, history failures a
     assert.equal(report.accounts.liuyuan.ready, ok);
     assert.equal(report.accounts.chaodi_jiedao.history, "unsupported");
     assert.equal(report.accounts.chaodi_jiedao.ready, true);
+    assert.equal(report.accounts.shuangfantian.currentState, "unsupported");
+    assert.equal(report.accounts.shuangfantian.ready, true);
     return report.accounts.liuyuan;
   }
 

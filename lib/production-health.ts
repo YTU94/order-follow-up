@@ -6,7 +6,7 @@ const archiveJob = "job/daily-archive";
 type Reading = { state: string; snapshot: unknown } | undefined;
 
 export function archiveReport(day: string, readings: Reading[], archived: number) {
-  const feeds = readings.length;
+  const feeds = readings.filter(reading => reading?.state !== "unsupported").length;
   const fresh = readings.filter(reading => reading?.snapshot && reading.state === "fresh").length;
   const stale = readings.filter(reading => reading?.snapshot && reading.state === "stale").length;
   const unavailable = feeds - fresh - stale;
@@ -15,8 +15,9 @@ export function archiveReport(day: string, readings: Reading[], archived: number
 
 export async function recordArchive(day: string, keys: string[], readings: Reading[]) {
   const sql = db();
+  const supported = keys.filter((_, index) => readings[index]?.state !== "unsupported");
   const [row] = await sql`SELECT count(*)::int AS archived FROM watch_daily
-    WHERE day=${day}::date AND feed_key=ANY(${keys}::text[])`;
+    WHERE day=${day}::date AND feed_key=ANY(${supported}::text[])`;
   const report = archiveReport(day, readings, row.archived);
   await sql`INSERT INTO watch_daily (day, feed_key, packet) VALUES (${day}::date, ${archiveJob}, ${JSON.stringify(report)}::jsonb)
     ON CONFLICT (day, feed_key) DO UPDATE SET packet=excluded.packet, collected_at=now()

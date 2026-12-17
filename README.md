@@ -1,15 +1,16 @@
 # 熬鹰仓位观察
 
-Gemini 风格的只读仓位看板。可筛选 5 个关注账户，查看公开仓位、收益率、平仓历史以及八个动态频道。交易所账户和社媒原帖均有来源链接。
+Gemini 风格的只读仓位看板。可切换关注账户，查看公开仓位、收益率、平仓历史以及八个动态频道。交易所账户和社媒原帖均有来源链接。
 
 ## 数据来源与存储
 
 | 内容 | 生产读取顺序及口径 |
 | --- | --- |
 | OKX | 优先读取官方 `public-current-subpositions`、`public-subpositions-history`。带单数据与独立监测的范围不同。官方栏目为空时可补充已公开的监测记录，合约字段被隐去时不推断标的。[OKX 文档](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading) |
-| 币安 | 四个公开组合均优先读取跟单页最新交易记录和仓位历史。仅在 `positionShow` 开启时读取官网组合持仓。开仓时间优先取仓位历史，按成交量回溯确认的时间标为推算。快照后的成交单列，保留原快照数量。公开组合直接读取官网 30 天 ROI。[熬鹰公开组合](https://www.binance.com/en/copy-trading/lead-details/5075281354358777856) |
+| 币安 | 公开组合优先读取跟单页最新交易记录和仓位历史。仅在 `positionShow` 开启时读取官网组合持仓。开仓时间优先取仓位历史，按成交量回溯确认的时间标为推算。快照后的成交单列，保留原快照数量。公开组合直接读取官网 30 天 ROI。[熬鹰公开组合](https://www.binance.com/en/copy-trading/lead-details/5075281354358777856) |
 | 熬鹰币安平仓和异动 | 使用作者公开信号，缺少信号时标明连续快照的净变化。其他账户的监测平仓保留检测时间、标记价格和浮盈。监测数据与交易所结算数据分开标记。[补充来源](https://qwer22.com/ao-ying) |
 | 鎏渊（公域） | [币安公开组合](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 提供成交记录和仓位历史。持仓未公开时，使用 qwer22 公域账户的监测快照及监测平仓记录，按来源区分成交时间和监测时间。 |
+| 爽翻天 | [币安公开组合](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 提供成交与已平仓记录。当前持仓按币安的公开状态展示。 |
 | btc星辰 X 动态 | 按需读取 [@btc7875](https://x.com/btc7875) 公开主页的原创动态，校验作者、时间和配图来源。首次读取成功后保留最近一次有效快照。 |
 | X、群消息、交易员信号 | 现阶段以公开索引补充正文、上下文和原图链接。X 可改用作者时间线及媒体扩展，需要有读取权限的 X API 应用。群内容可接入管理员授权的原始渠道；例如 Telegram Bot 在授权频道收到新增消息。作者授权的结构化导出也可用于历史回填。[X 时间线](https://docs.x.com/x-api/users/get-posts) · [Telegram Bot 消息范围](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get) |
 

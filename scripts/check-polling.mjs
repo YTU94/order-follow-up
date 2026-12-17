@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { profiles } from "../lib/catalog.ts";
+import { hasHistory } from "../lib/site.ts";
 import { observationEvents, quantities } from "../lib/telegram/events.ts";
 import { positionFeed } from "../lib/upstream.ts";
 
@@ -301,10 +302,11 @@ test("Trader current sampling continues while completed history waits and unfini
   const star = "btc_xingchen";
   const archiveKey = account => "job/trader-position-archive/" + account;
   const traderAccounts = profiles.map(profile => profile.key);
+  const historyAccounts = new Set(profiles.filter(hasHistory).map(profile => profile.key));
   const sourceOf = account => account === okx ? "OKX 公开接口" : "公开监测快照";
   const progress = new Map(traderAccounts.map(account => [archiveKey(account), {
     checkedAt: stamp(), current: { state: "unavailable", snapshot: null },
-    history: [okx, binance, star, "liuyuan"].includes(account) ? {
+    history: historyAccounts.has(account) ? {
       source: sourceOf(account), updatedAt: sourceAt, state: "fresh", ready: true,
       ...(account !== okx && { checkedAt: stamp() }),
       ...(account === binance && { cursor: "signals:100" }),
@@ -393,12 +395,12 @@ test("Trader current sampling continues while completed history waits and unfini
   t.mock.timers.tick(60_000);
   okxFails = true;
   await tick();
-  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan"]);
+  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "shuangfantian"]);
   assert.equal(history(okx).state, "stale");
   t.mock.timers.tick(60_000);
   okxFails = false;
   await tick();
-  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", okx]);
+  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "shuangfantian", okx]);
   assert.equal(history(okx).checkedAt, stamp());
   assert.equal(history(okx).updatedAt, sourceAt);
 

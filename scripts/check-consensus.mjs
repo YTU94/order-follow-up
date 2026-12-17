@@ -30,7 +30,7 @@ test("one vote per trader per asset, including repeated subpositions and cross-p
     liuyuan: snapshot([btc, eth, eth, { ...position("ZECUSDT", "long"), quantity: 0 }]),
   }, now);
   assert.deepEqual([current.included, current.traders, current.unknown], [4, 3, 1]);
-  assert.equal(current.accounts.length, 5);
+  assert.equal(current.accounts.length, 6);
   assert.equal(current.accounts.find(account => account.key === "btc_xingchen").flat, true);
   assert.deepEqual(current.instruments, [
     { instrument: "BTC", long: 2, short: 0, both: 0, kind: "long", delta: null },
@@ -64,7 +64,7 @@ test("excludes delayed and expired observations while preserving source attribut
   assert.equal(current.oldest, null);
   assert.equal(current.newest, null);
   assert.equal(current.accounts[0].source, okx.source);
-  assert.deepEqual(current.accounts.map(a => a.state), ["stale", "stale", "unavailable", "stale", "unavailable"]);
+  assert.deepEqual(current.accounts.map(a => a.state), ["stale", "stale", "unavailable", "stale", "unavailable", "unavailable"]);
   assert.equal(yesterday.included, 0);
   assert.match(view(yesterday, true).empty, /缺少昨日/);
 });
@@ -172,7 +172,7 @@ test("today and yesterday reports share counts, coverage, changes, sources and B
     const file = await renderReport(report, "zh-CN");
     assert.equal(file.name, prior ? "position-consensus-yesterday-2026-12-13.png" : "position-consensus-today-2026-12-14.png");
     assert.equal(file.type, "image/png");
-    for (const expected of ["多空共识汇总", "BTC", "2 人做多", "2 名交易员 · 2/5 个账户",
+    for (const expected of ["多空共识汇总", "BTC", "2 人做多", "2 名交易员 · 2/6 个账户",
       "数据来源 · OKX 公开接口 · 公开监测快照", prior ? "昨日战报" : "今日战报", prior ? "做多 +1" : "人数不变"]) {
       assert.ok(text.includes(expected), expected);
       assert.ok(report.caption.includes(expected), expected);

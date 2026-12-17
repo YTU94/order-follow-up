@@ -305,6 +305,7 @@ export const english: Readonly<Record<string, string>> = {
   "原站信号": "Source signals",
   "原帖索引": "Original posts",
   "原始来源未提供结构化记录": "No structured records at the source",
+  "当前持仓未公开": "Current positions are not public",
   "暂时无法读取此账户": "Account temporarily unavailable",
   "正在读取仓位": "Loading positions",
   "当前页暂无平仓记录": "No closes on this page",

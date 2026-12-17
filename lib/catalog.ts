@@ -9,7 +9,7 @@ export type Profile = {
   platform: "OKX" | "币安";
   color: string;
   url: string;
-  source: "native" | "leader" | "watch";
+  source: "native" | "leader" | "watch" | "binance";
   sourceKey?: string;
   okxCode?: string;
   performanceKey?: string;
@@ -25,6 +25,7 @@ export const profiles: readonly Profile[] = [
   { key: "btc_xingchen", name: "btc星辰", mark: "星", platform: "币安", color: "blue", source: "leader", url: binance + "4751838302089254401", performanceKey: "btc_xingchen", archiveKey: "btc_xingchen" },
   { key: "liuyuan", name: "鎏渊（公域）", mark: "鎏", platform: "币安", color: "mint", source: "leader", url: binance + "5108371059752839168", performanceKey: "liuyuan", archiveKey: "liuyuan", feedVersion: "leader" },
   { key: "chaodi_jiedao", name: "Eth孙满仓", mark: "孙", platform: "币安", color: "rose", source: "leader", url: binance + "5221328836951983617", performanceKey: "chaodi_jiedao" },
+  { key: "shuangfantian", name: "爽翻天", mark: "爽", platform: "币安", color: "violet", source: "binance", url: binance + "5170016259600335617" },
 ];
 
 export const xChannel = { key: "x", kind: "post", name: "熬鹰 X 动态", trader: "熬鹰", handle: "thankUcrypto", source: xProfile } as const;

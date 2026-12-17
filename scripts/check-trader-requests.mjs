@@ -16,8 +16,8 @@ test("tracking requests count verified submissions by account and reject replaye
     delete process.env.CRON_SECRET;
   });
 
-  const trader = { nickname: "爽翻天", leadPortfolioId: "5170016259600335617", portfolioType: "PUBLIC" };
-  const similar = { nickname: "爽翻翻", leadPortfolioId: "5261429206216458753", portfolioType: "PUBLIC" };
+  const trader = { nickname: "爽翻翻", leadPortfolioId: "5261429206216458753", portfolioType: "PUBLIC" };
+  const similar = { nickname: "爽翻天", leadPortfolioId: "5170016259600335617", portfolioType: "PUBLIC" };
   const consumed = new Set();
   const requests = new Map();
   const exchangeCalls = [];
@@ -66,7 +66,8 @@ test("tracking requests count verified submissions by account and reject replaye
     assert.ok(url.pathname.endsWith("/lead-portfolio/detail"));
     const id = url.searchParams.get("portfolioId");
     exchangeCalls.push({ id, proofCount: consumed.size });
-    return id === trader.leadPortfolioId ? Response.json({ code: "000000", success: true, data: trader }) :
+    const portfolio = [trader, similar].find(row => row.leadPortfolioId === id);
+    return portfolio ? Response.json({ code: "000000", success: true, data: portfolio }) :
       Response.json({ code: "11012030", success: false });
   });
 
@@ -118,9 +119,12 @@ test("tracking requests count verified submissions by account and reject replaye
   await reply(await submit(unlisted), 404, { error: "trader_not_found" });
   await reply(await submit({ ...submission, captcha: unlisted.captcha }), 409, { error: "captcha_reused" });
   await reply(await submit({ ...submission, traderName: "同名交易员", captcha: base64(await prove()) }), 409, { error: "ambiguous_trader" });
+  await reply(await submit({ platform: "binance", traderId: similar.leadPortfolioId, captcha: base64(await prove()) }), 200,
+    { status: "already_tracked", traderName: similar.nickname });
   assert.deepEqual(exchangeCalls, [
     { nickname: trader.nickname, proofCount: 1 }, { id: trader.leadPortfolioId, proofCount: 1 },
     { id: trader.leadPortfolioId, proofCount: 2 }, { nickname: "爽翻", proofCount: 3 }, { nickname: "同名交易员", proofCount: 4 },
+    { id: similar.leadPortfolioId, proofCount: 5 },
   ]);
   assert.deepEqual(await listTraderRequests(), [{
     platform: "binance", traderId: trader.leadPortfolioId, name: trader.nickname,
