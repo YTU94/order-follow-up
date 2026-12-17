@@ -17,6 +17,7 @@
 body { margin: 0; min-width: 320px; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 a { color: inherit; text-decoration: none; }
+abbr[title] { cursor: help; text-decoration: none; }
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
 button, input, select, a { -webkit-tap-highlight-color: transparent; }

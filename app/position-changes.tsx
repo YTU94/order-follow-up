@@ -6,7 +6,7 @@ import type { ChangesPage } from "../lib/model";
 import type { Profile } from "../lib/catalog";
 import { ReportButton } from "./report-button";
 import { reportHref } from "../lib/site";
-import { timeText } from "./feed-ui";
+import { marketValue, timeText } from "./feed-ui";
 
 const labels = { open: "开仓", add: "加仓", reduce: "减仓", close: "平仓", leverage: "杠杆调整" };
 const changeKey = (row: ChangesPage["changes"][number]) => (row.source ?? "") + ":" + row.id;
@@ -48,7 +48,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
         <li key={trade.at + ":" + index}>
           <strong className={"change-tag " + (trade.increase ? "change-add" : "change-reduce")}>{t(trade.increase ? "开/加仓" : "减/平仓")}</strong>
           <div><strong>{trade.instrument}</strong><span className="change-side">{t(trade.side === "long" ? "多仓" : "空仓")}</span>
-            <p>{quantity.format(trade.quantity)} {t(trade.unit)}{trade.price != null && " · " + t("成交均价") + " " + quantity.format(trade.price)}</p></div>
+            <p>{marketValue(trade.quantity)} {t(trade.unit)}{trade.price != null && <> · {t("成交均价")} {marketValue(trade.price)}</>}</p></div>
           <time dateTime={new Date(trade.at).toISOString()}>{timeText(trade.at, language)}</time>
         </li>)}</ul> : <p className="changes-message">{t("没有符合筛选条件的变动")}</p>}
     </> : <>
@@ -66,7 +66,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
         <div><strong>{row.instrument}</strong><span className="change-side">{side}</span>
           {observed && <span className="change-side">{t("快照推算")}</span>}
           {row.observation && <span className="change-side">{t("信号与快照一致")}</span>}
-          <p>{value} {t(row.unit)}</p></div>
+          <p>{marketValue(row.before)} → {marketValue(row.after)} {t(row.unit)}</p></div>
         <div className="change-action"><time dateTime={new Date(row.at).toISOString()}>{timeText(row.at, language)}</time>
           <ReportButton report={{ account: t(profile.name) + " · " + t(profile.platform), title: row.instrument + " · " + t(labels[row.kind]),
             label: side + " · " + t(leverage ? "杠杆" : "数量"), value,

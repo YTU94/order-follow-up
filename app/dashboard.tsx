@@ -14,7 +14,7 @@ import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import type { Packet } from "../lib/feed-page";
-import { number, money, percent, valueText } from "../lib/numbers";
+import { money, percent, valueText } from "../lib/numbers";
 import { defaultProfile, hasChanges, myFollowsPath, pageHref, pageTitle, type View } from "../lib/site";
 import { LanguageSwitch, useLanguage } from "./language";
 import { useEffect, useState } from "react";
@@ -25,7 +25,7 @@ import {
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
 import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
-import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
 
@@ -46,7 +46,7 @@ function sumOf(rows: Position[], key: "pnl" | "margin") {
 }
 
 function Metric({ icon: Icon, label, value, unit, tone, detail, children }: {
-  icon: LucideIcon; label: string; value: string; unit?: string; tone: string; detail: string; children?: React.ReactNode;
+  icon: LucideIcon; label: string; value: React.ReactNode; unit?: string; tone: string; detail: string; children?: React.ReactNode;
 }) {
   return <section className="metric">
     <div className="metric-label"><span className={`icon-tile ${tone}`}><Icon size={17} /></span><h2>{label}</h2></div>
@@ -244,9 +244,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
           </section>
 
           {!history && <div className={`metrics${performance ? " with-performance" : ""}`}>
-            <Metric icon={Layers} label={t("当前公开仓位")} value={snapshot ? number.format(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t("合约仓位")} />
-            <Metric icon={Wallet} label={t("持仓保证金")} value={valueText(margin.value, money)} unit={margin.currency} tone="blue" detail={snapshot?.estimated ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
-            <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={valueText(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
+            <Metric icon={Layers} label={t("当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t("合约仓位")} />
+            <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue" detail={snapshot?.estimated ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
+            <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
               {snapshot && pnl.value !== null && <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
                 label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),
                 source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,

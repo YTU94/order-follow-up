@@ -7,7 +7,7 @@ import type { FollowMark, SimulatedFollow } from "../../lib/follows/types";
 import { money, percent, valueText } from "../../lib/numbers";
 import type { Report } from "../../lib/report-image";
 import { myFollowsPath } from "../../lib/site";
-import { timeText } from "../feed-ui";
+import { marketValue, timeText } from "../feed-ui";
 import { useLanguage } from "../language";
 import { ReportButton } from "../report-button";
 import { FollowBinding } from "./follow-editor";
@@ -88,15 +88,15 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
             {open && follow.notifyOnExit && <small>{workspace.data.telegramActive ? text("已开启逃顶提醒", "Exit alerts enabled") : text("绑定 Telegram 后接收提醒", "Connect Telegram to receive alerts")}</small>}
           </div>
           <dl className="my-follow-values">
-            <div><dt>{text("模拟本金", "Virtual margin")}</dt><dd>{valueText(follow.virtualMargin)} U</dd></div>
-            <div><dt>{text("参考开仓价", "Entry estimate")}</dt><dd>{valueText(follow.entryPrice)}</dd></div>
+            <div><dt>{text("模拟本金", "Virtual margin")}</dt><dd>{marketValue(follow.virtualMargin)} U</dd></div>
+            <div><dt>{text("参考开仓价", "Entry estimate")}</dt><dd>{marketValue(follow.entryPrice)}</dd></div>
             <div><dt>{open ? text("标记价", "Mark price") : text("平仓价", "Exit price")}</dt>
-              <dd>{valueText(price ?? null)}</dd>
+              <dd>{marketValue(price ?? null)}</dd>
               {mark && <small>{mark.stale ? `${text("上次报价", "Last quote")} · ` : ""}{timeText(mark.at, language)} UTC+8</small>}
               {!open && price === null && <small>{text("未记录结算价", "No exit price recorded")}</small>}
             </div>
             <div><dt>{open ? text("模拟浮盈亏", "Unrealized P&L") : text("模拟盈亏", "Realized P&L")}</dt>
-              <dd className={tone}>{pnl ? `${valueText(pnl.amount, money, true)} U` : "—"}</dd>
+              <dd className={tone}>{pnl ? <>{marketValue(pnl.amount, money, true)} U</> : "—"}</dd>
               {pnl && <small className={tone}>{percent.format(pnl.ratio)}</small>}
             </div>
           </dl>

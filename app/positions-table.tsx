@@ -10,7 +10,7 @@ import { money, percent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
 import { myFollowsHref, reportHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
-import { timeText } from "./feed-ui";
+import { marketValue, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 
@@ -57,13 +57,13 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
           </strong></th>
           <td><span className={`direction ${row.side ?? ""}`}>
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
-            {row.leverage !== null && ` ${valueText(row.leverage)}×`}
+            {row.leverage !== null && <> {marketValue(row.leverage)}×</>}
           </span></td>
-          <td className="numeric-cell" data-label={t("数量")}>{valueText(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
-          <td className="numeric-cell" data-label={t("开仓均价")}>{valueText(row.entry)}</td>
-          <td className="numeric-cell" data-label={t(record.price)}>{valueText(row.price)}</td>
+          <td className="numeric-cell" data-label={t("数量")}>{marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
+          <td className="numeric-cell" data-label={t("开仓均价")}>{marketValue(row.entry)}</td>
+          <td className="numeric-cell" data-label={t(record.price)}>{marketValue(row.price)}</td>
           <td className="numeric-cell" data-label={t(record.pnl)}>
-            <span className={`pnl-value ${profit}`}>{valueText(row.pnl, money, true)}</span>
+            <span className={`pnl-value ${profit}`}>{marketValue(row.pnl, money, true)}</span>
             {row.pnl !== null && row.currency && <small className="pnl-currency">{` ${row.currency}`}</small>}
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}
           </td>

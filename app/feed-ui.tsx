@@ -1,10 +1,18 @@
 import { type Language, useLanguage } from "./language";
 import { RefreshCw } from "lucide-react";
+import { fullMoney, fullNumber, money, number, valueText } from "../lib/numbers";
 
 const options: Intl.DateTimeFormatOptions = {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 };
 const clocks = { en: new Intl.DateTimeFormat("en-US", options), "zh-CN": new Intl.DateTimeFormat("zh-CN", options) };
+
+export function marketValue(value: number | string | null, format = number, signed = false) {
+  const amount = typeof value === "string" ? Number(value) : value;
+  const text = valueText(amount, format, signed);
+  if (!/[MB]$/.test(text)) return typeof value === "string" ? value : text;
+  return <abbr title={valueText(amount, format === money ? fullMoney : fullNumber, signed)}>{text}</abbr>;
+}
 
 export function timeText(value: number | string | null, language: Language) {
   if (value === null) return "—";

@@ -4,8 +4,7 @@ import { ArrowUpRight, CircleCheck, Send } from "lucide-react";
 import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
 import { signFollowRequests, type FollowTarget } from "../../lib/position-follow";
-import { compactAmount, valueText } from "../../lib/numbers";
-import { timeText } from "../feed-ui";
+import { marketValue, timeText } from "../feed-ui";
 import { useLanguage } from "../language";
 import { followError, followKey, type SimulatedFollowWorkspace } from "./follow-state";
 
@@ -89,8 +88,8 @@ function VerifiedFollowForm({ trader, target }: { trader: string; target: Follow
     {receipt ? <>
       <p className="follow-confirmed" ref={notice} tabIndex={-1} role="status"><CircleCheck size={18} aria-hidden="true" />{t("持仓已核实")}</p>
       <dl className="follow-receipt">
-        <div><dt>{t("实际持仓量")}</dt><dd>{compactAmount(Number(receipt.quantity)) ?? receipt.quantity} {t(receipt.unit)}</dd></div>
-        <div><dt>{t("开仓均价")}</dt><dd>{compactAmount(Number(receipt.entry)) ?? receipt.entry}</dd></div>
+        <div><dt>{t("实际持仓量")}</dt><dd>{marketValue(receipt.quantity)} {t(receipt.unit)}</dd></div>
+        <div><dt>{t("开仓均价")}</dt><dd>{marketValue(receipt.entry)}</dd></div>
         <div><dt>{t("核验时间")}</dt><dd><time dateTime={receipt.verifiedAt}>{timeText(receipt.verifiedAt, language)} UTC+8</time></dd></div>
       </dl>
     </> : <>
@@ -198,7 +197,7 @@ export function SimulatedFollowEditor({ trader, target, referencePrice, stale, w
   return <div className="follow-editor">
     <div className="follow-price">
       <span>{t("参考价")}{stale && referencePrice !== null ? ` · ${t("上次快照")}` : ""}</span>
-      <strong>{valueText(referencePrice)}</strong>
+      <strong>{marketValue(referencePrice)}</strong>
       {count > 0 && <small className="follow-count">{language === "en" ? `${count} following` : `已有 ${count} 人跟了`}</small>}
     </div>
     {watching ? <div className="follow-saved">

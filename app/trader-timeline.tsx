@@ -5,10 +5,9 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { profiles } from "../lib/catalog";
 import { topics, traderSlug } from "../lib/topics";
-import { number } from "../lib/numbers";
 import { record } from "../lib/analytics/client";
 import type { PositionRef, TimelinePage } from "../lib/trader-timeline";
-import { timeText } from "./feed-ui";
+import { marketValue, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import "./timeline.css";
 
@@ -70,12 +69,12 @@ function Results({query,related=false}:{query:string;related?:boolean}) {
           <a href={item.post.url} target="_blank" rel="noopener noreferrer">{item.post.channel==="statements"?t("查看原栏目"):t("在 X 查看原帖")} ↗</a>
           {!related && item.related.map(r=><PositionButton key={r.account+r.id} position={r}/>)}
         </>:<>
-          <p>{t(profile!.platform)} · {number.format(item.change.before)} → {number.format(item.change.after)} {t(item.change.unit)}
+          <p>{t(profile!.platform)} · {marketValue(item.change.before)} → {marketValue(item.change.after)} {t(item.change.unit)}
           {" · "}<a href={profile!.url} target="_blank" rel="noopener noreferrer">{t(item.change.source??"公开监测快照")} ↗</a></p>
           {item.evidence?.length && <details>
             <summary>{en?"Matching reports":"对应播报"} · {item.evidence.length}</summary>
             {item.evidence.map(c=><small key={c.source+":"+c.id} style={{display:"block"}}>
-              {t(c.source??"公开监测快照")} · {timeText(c.at,language)} · {number.format(c.before)} → {number.format(c.after)} {t(c.unit)}
+              {t(c.source??"公开监测快照")} · {timeText(c.at,language)} · {marketValue(c.before)} → {marketValue(c.after)} {t(c.unit)}
               {" · "}{en?"Archived":"本站入库"} {timeText(c.recordedAt??null,language)}
             </small>)}
           </details>}

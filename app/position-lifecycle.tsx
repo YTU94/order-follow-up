@@ -8,8 +8,8 @@ import { X } from "lucide-react";
 import type { Profile } from "../lib/catalog";
 import type { Position } from "../lib/model";
 import type { PositionLifecycle } from "../lib/position-lifecycle";
-import { number, valueText } from "../lib/numbers";
-import { Status, timeText } from "./feed-ui";
+import { fullNumber, number } from "../lib/numbers";
+import { marketValue, Status, timeText } from "./feed-ui";
 import { useLanguage, type Language } from "./language";
 import "./position-lifecycle.css";
 
@@ -42,14 +42,15 @@ function SizeChart({ data }: { data: PositionLifecycle }) {
   if (!separateEnd && end > last.at) path += "H" + x(end);
   return <figure className="lifecycle-chart">
     <figcaption>{t("持仓数量变化")} <small>{t(data.unit)}</small></figcaption>
-    <div className="size-axis"><div><span>{number.format(maximum)}</span><span>0</span></div>
+    <div className="size-axis"><div><span>{marketValue(maximum)}</span><span>0</span></div>
       <svg viewBox="0 0 500 122" role="img" aria-label={t("持仓数量变化")} preserveAspectRatio="none">
         {[7, 61, 115].map(line => <path key={line} d={`M5 ${line}H495`} stroke="var(--line)" strokeDasharray={line === 115 ? undefined : "4 4"} />)}
         <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         {changes.map(c => <path key={c.source + ":" + c.id} d={`M${x(c.at)} ${y(c.after)}h.01`}
           stroke="currentColor" strokeLinecap="round" strokeWidth="6" vectorEffect="non-scaling-stroke">
-          <title>{timeText(c.at, language)} · {number.format(c.after)}</title></path>)}
-        {separateEnd && <path d={`M${x(at)} ${y(final)}h.01`} stroke="currentColor" strokeLinecap="round" strokeWidth="7" vectorEffect="non-scaling-stroke" />}
+          <title>{timeText(c.at, language)} · {fullNumber.format(c.after)}</title></path>)}
+        {separateEnd && <path d={`M${x(at)} ${y(final)}h.01`} stroke="currentColor" strokeLinecap="round" strokeWidth="7" vectorEffect="non-scaling-stroke">
+          <title>{timeText(at, language)} · {fullNumber.format(final)}</title></path>}
       </svg>
       <div className="size-dates"><span>{timeText(first.at, language)}</span>{end !== first.at && <span>{timeText(end, language)}</span>}</div>
     </div>
@@ -62,10 +63,10 @@ function Details({ data }: { data: PositionLifecycle }) {
   const [tone, text] = coverage[data.coverage];
   const partial = data.coverage !== "complete";
   const metrics = [
-    ["初始仓位", valueText(data.initial)], [partial ? "已知最大仓位" : "最大仓位", valueText(data.maximum)],
-    [closed ? "最终仓位" : "当前数量", valueText(data.final)], ["持仓时长", duration(data.durationMs, language)],
+    ["初始仓位", marketValue(data.initial)], [partial ? "已知最大仓位" : "最大仓位", marketValue(data.maximum)],
+    [closed ? "最终仓位" : "当前数量", marketValue(data.final)], ["持仓时长", duration(data.durationMs, language)],
     ["加仓次数", changes.length ? String(data.adds) : "—"], ["减仓次数", changes.length ? String(data.reductions) : "—"],
-  ];
+  ] as const;
   const cutoff = !closed ? "快照时间" : data.source === "监测平仓记录" ? "平仓检测时间" :
     data.source === "OKX 公开接口" || data.source === "币安最新交易记录" ? "平仓时间" : "平仓信号时间";
   return <>
@@ -87,7 +88,7 @@ function Details({ data }: { data: PositionLifecycle }) {
       <strong>{t("快照后成交，未计入上述仓位")}</strong>
       {data.later.map((trade, i) => <div className="lifecycle-evidence" key={i}>
         <span>{timeText(trade.at, language)} · {t("币安最新交易记录")}</span>
-        <span>{valueText(trade.increase ? trade.quantity : -trade.quantity, number, true)} {t(unit)} · {t("成交均价")} {valueText(trade.price)}</span>
+        <span>{marketValue(trade.increase ? trade.quantity : -trade.quantity, number, true)} {t(unit)} · {t("成交均价")} {marketValue(trade.price)}</span>
       </div>)}
     </div>}
     {!changes.length && <p className="lifecycle-note">{t("暂无可确认的操作，已显示可用的仓位数据。")}</p>}
@@ -98,14 +99,14 @@ function Details({ data }: { data: PositionLifecycle }) {
       return <li key={c.source + ":" + c.id}>
         <div className="lifecycle-operation">
           <strong className={"change-tag change-" + c.kind}>{t(actions[c.kind])}</strong>
-          <strong className={c.after > c.before ? "positive" : "negative"}>{valueText(c.after - c.before, number, true)} {t(unit)}</strong>
-          <span>{number.format(c.before)} → {number.format(c.after)} {t(unit)}</span>
+          <strong className={c.after > c.before ? "positive" : "negative"}>{marketValue(c.after - c.before, number, true)} {t(unit)}</strong>
+          <span>{marketValue(c.before)} → {marketValue(c.after)} {t(unit)}</span>
         </div>
         <div className="lifecycle-evidence">
           <time dateTime={new Date(c.at).toISOString()}>{t(label)} {timeText(c.at, language)}</time>
           <span>{c.observed ? t("快照推算") + " · " : ""}{t(source)}</span>
         </div>
-        {c.executionPrice != null && <div className="lifecycle-evidence">{t("成交均价")} {valueText(c.executionPrice)}</div>}
+        {c.executionPrice != null && <div className="lifecycle-evidence">{t("成交均价")} {marketValue(c.executionPrice)}</div>}
         {c.observation && <div className="lifecycle-evidence">
           <time dateTime={new Date(c.observation.at).toISOString()}>{t("观测时间")} {timeText(c.observation.at, language)}</time>
           <span>{t(c.observation.source ?? "公开监测快照")} · {t("数量一致")}</span>
