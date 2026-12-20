@@ -1,0 +1,122 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import * as analytics from "../../app/api/analytics/route.ts";
+import * as login from "../../app/api/notifications/login/route.ts";
+import * as notifications from "../../app/api/notifications/route.ts";
+import * as account from "../../app/api/follow-account/route.ts";
+import * as follows from "../../app/api/simulated-follows/route.ts";
+import * as counts from "../../app/api/simulated-follows/counts/route.ts";
+import * as positions from "../../app/api/position-follows/route.ts";
+import * as requests from "../../app/api/trader-requests/route.ts";
+import * as webhook from "../../app/api/telegram/webhook/route.ts";
+import { db } from "../../lib/db.ts";
+import { notificationKey } from "../../lib/notifications/credentials.ts";
+import { deliverWebhooks, webhookBatchSize } from "../../lib/notifications/delivery.ts";
+import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
+import { pollSubscribers } from "../../lib/telegram/poller.ts";
+import { readArchiveReport } from "../../lib/production-health.ts";
+import { validRole } from "../collector/jobs.mjs";
+
+const routes = new Map([
+  ["/api/analytics", analytics], ["/api/notifications/login", login], ["/api/notifications", notifications],
+  ["/api/follow-account", account], ["/api/simulated-follows", follows], ["/api/simulated-follows/counts", counts],
+  ["/api/position-follows", positions], ["/api/trader-requests", requests], ["/api/telegram/webhook", webhook],
+]);
+
+function ready(env) {
+  return env.PRIVATE_MODE === "production" && !env.DATABASE_URL && notificationKey() &&
+    env.CRON_SECRET && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET &&
+    env.CF_PRIVATE_DATABASE_URL === process.env.DATABASE_URL && validRole(env.CF_PRIVATE_DATABASE_URL, "aoying_cf_private");
+}
+
+async function health(url) {
+  const check = url.searchParams.get("check");
+  if (check === "archive") {
+    const day = new Date().toISOString().slice(0, 10);
+    const report = await readArchiveReport(day);
+    return Response.json(report ?? { day, ok: false }, { status: report?.ok ? 200 : 503 });
+  }
+  if (check !== "polls") return Response.json({ ok:false }, { status:400 });
+  const rows = await db()`SELECT job,state,prior_state,finished_at>now()-interval '160 seconds'
+    AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
+    FROM cf_jobs WHERE owner='cloudflare' AND job IN ('x','telegram')`;
+  const ok = rows.length === 2 && rows.every(row => {
+    const valid = row.job === "x" ? ["fresh","stale"] : ["active","idle"];
+    return row.consecutive && valid.includes(row.state) && valid.includes(row.prior_state);
+  });
+  return Response.json({ ok, ...Object.fromEntries(rows.map(r=>[r.job,r.state])) }, { status: ok ? 200 : 503 });
+}
+
+// Each transport gets its own subrequest budget. Pending work remains in the transactional outbox.
+export class Sender extends WorkerEntrypoint {
+  async deliver(kind) {
+    if (!ready(this.env)) throw Error("Invalid sender configuration");
+    if (kind === "telegram") return deliverAlerts();
+    if (kind === "webhook") return deliverWebhooks();
+    if (kind === "exit") return deliverFollowExits();
+    throw Error("Unknown transport");
+  }
+}
+
+export default class PrivateApi extends WorkerEntrypoint {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.origin !== this.env.NEXT_PUBLIC_APP_URL || !ready(this.env)) return new Response(null, { status:503 });
+    const route = routes.get(url.pathname);
+    const method = request.method === "HEAD" ? "GET" : request.method;
+    if (method === "POST" && route !== webhook && request.headers.get("origin") !== url.origin)
+      return new Response(null, { status:403 });
+    try {
+      if (url.pathname === "/api/health" && method === "GET") return await health(url);
+      if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
+      const result = await route[method](request);
+      const response = new Response(request.method === "HEAD" ? null : result.body, result);
+      response.headers.set("X-Aoying-Source","cloudflare");
+      response.headers.set("Cache-Control","private, no-store");
+      response.headers.delete("Vercel-CDN-Cache-Control");
+      return response;
+    } catch { return new Response(null, { status:503 }); }
+  }
+
+  async poll(slot) {
+    if (!ready(this.env)) throw Error("Private service not ready");
+    const [lease] = await db()`SELECT job FROM cf_jobs WHERE job='telegram' AND owner='cloudflare'
+      AND slot=${slot} AND leased_until>now()`;
+    if (!lease) throw Error("Subscription lease expired");
+    const sender = this.ctx.exports.Sender;
+    const result = await pollSubscribers(String(slot), async (_, telegram, webhooks, exits) => {
+      let sent = 0;
+      const deadline = Date.now() + 45000;
+      for (let i = 0; i < 6; i++) {
+        const [alerts, hooks, follows] = await Promise.all([
+          telegram ? sender.deliver("telegram") : null, webhooks ? sender.deliver("webhook") : null,
+          exits ? sender.deliver("exit") : null,
+        ]);
+        sent += (alerts?.sent ?? 0) + (follows?.sent ?? 0) + (hooks?.sent ?? 0);
+        telegram = Boolean(alerts?.drain);
+        webhooks = hooks?.claimed === webhookBatchSize;
+        exits = follows?.claimed === 12;
+        if ((!telegram && !webhooks && !exits) || Date.now() >= deadline) break;
+        await scheduler.wait(2000);
+      }
+      return { sent };
+    });
+    return result.active ? "active" : "idle";
+  }
+
+  async cleanup() {
+    if (!ready(this.env)) throw Error("Private service not ready");
+    const sql = db();
+    const [lease] = await sql`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare' AND leased_until>now()`;
+    if (!lease) throw Error("Archive lease expired");
+    await sql.transaction([
+      sql`DELETE FROM product_events WHERE occurred_at < now()-interval '90 days'`,
+      sql`DELETE FROM product_visitors WHERE last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 90`,
+      sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
+      sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM notification_logins WHERE expires_at < now()`,
+      sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM tg_bind_tokens WHERE expires_at < now()`,
+    ]);
+  }
+}

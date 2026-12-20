@@ -9,7 +9,7 @@ import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
 const cookie = "pw_usage";
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const days90 = 90 * 86400;
-export const enabled = () => process.env.VERCEL_ENV === "production" && process.env.PRODUCT_ANALYTICS !== "off" &&
+export const enabled = () => (process.env.CF_PRIVATE_SERVICE === "1" || process.env.VERCEL_ENV === "production") && process.env.PRODUCT_ANALYTICS !== "off" &&
   !!process.env.DATABASE_URL && !!process.env.CRON_SECRET;
 
 function hash(value: string) {

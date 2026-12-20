@@ -33,7 +33,9 @@ async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
   return Number(updated?.exits) > 0;
 }
 
-export async function pollSubscribers(batchId: string) {
+export async function pollSubscribers(batchId: string, deliver: (
+  id: string, telegram: boolean, webhooks: boolean, exits: boolean,
+) => Promise<{ sent: number }> = flushAlerts) {
   let rows;
   try {
     await prepareTelegramNotifications();
@@ -69,7 +71,7 @@ export async function pollSubscribers(batchId: string) {
   const results = await Promise.allSettled(profiles.filter(p => all || ids.has(traderSlug(p)) || followIds.has(p.key))
     .map(p => observe(p, webhooks, followIds.has(p.key))));
   const exitsDue = rows.some(row => row.exit_due) || results.some(result => result.status === "fulfilled" && result.value);
-  const { sent } = await flushAlerts(batchId, telegram, webhooks, exitsDue);
+  const { sent } = await deliver(batchId, telegram, webhooks, exitsDue);
   if (results.some(r => r.status === "rejected")) throw new Error("A subscribed feed could not be processed");
   return { active: telegram || followIds.size > 0, sent };
 }

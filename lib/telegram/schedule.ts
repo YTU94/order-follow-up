@@ -11,6 +11,7 @@ const traderPoll = { pollTraders: true } as const;
 async function schedulePoll(
   message: { poll: true } | { pollX: true }, key: string, updateId?: number,
 ) {
+  if (process.env.CF_PRIVATE_SERVICE === "1") return; // Workers Cron polls the database independently.
   if ((await delegatedJobs()).has("pollX" in message ? "x" : "telegram")) return;
   const now = Date.now();
   const slot = Math.floor(now / pollIntervalMs) + 1;

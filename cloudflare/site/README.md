@@ -1,30 +1,64 @@
 # Cloudflare 正式站
 
-[新站](https://aoying-position-watch.yuanjiankang94.workers.dev/) 和 [Vercel 原站](https://aoying-position-watch.vercel.app/) 并行运行。Cloudflare 托管 JS、CSS 和请求路由。Worker 直接从 Neon 读取仓位、历史、变动、多空共识、持仓过程、交易员时间线及公开动态首屏。响应头 `X-Aoying-Source` 标识实际读取路径，取值为 `neon` 或 `vercel`。
+[线上站点](https://aoying-position-watch.yuanjiankang94.workers.dev/) 使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
 
-Vercel 继续渲染首屏 HTML 和 Next.js 导航，处理登录、通知、跟单、申请、统计和健康检查。采集和投递仍只在原站运行。动态翻页、旧频道以及过期首屏的按需刷新走原站，刷新失败时保留已标迟的存档。规范链接和分享链接继续使用原域名。Vercel 必须保持在线。
+## 当前交接范围
 
-## 访问范围
+- 网页、RSC、脚本、样式、站点地图和分享图片来自 Cloudflare。11 张分享图在构建时生成。在线生成专题图片曾触发错误 1102。公开页面不缓存浏览器隐私数据。
+- 仓位、历史、持仓过程、共识、交易员时间线由只读接口直查 Neon。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
+- OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
+- 币安五个账户仍归原端。四个能取到监测快照，官方成交簿完整性尚未确认。爽翻天公开组合详情在 Cloudflare 实测 HTTP 403。不可把源站拒绝解释成清仓。btc7875 没有取得新内容。日归档、订阅检查和投递仍归原端。
+- 登录、跟单、申请表单、站内匿名统计、跟单计数和归档及轮询健康检查仍经过原接口。Telegram 入口未切换。保留原域名和 Vercel 任务，直到这些依赖消除。浏览器凭据按域名隔离。
 
-Worker 只使用 `CF_READER_DATABASE_URL` 这个加密绑定。构建时复用站内查询逻辑，跳过归档租约、写入和 Vercel 缓存。缺少绑定或角色不匹配时，直查接口返回 503。勿向 Worker 提供原库管理员连接或机器人密钥。
+## 2026-12-20 交接记录（北京时间）
 
-`reader.sql` 只在首次建角色时执行。用管理员连接开启事务，参数化执行 `SELECT set_config('aoying.reader_password', $1, true)` 绑定随机密码，再执行 SQL 文件。提交前核对角色没有其他成员资格、写权限或私有表读取权限。仅授权五张已有 RLS 的表。快照键、账户、归档日期与公开频道均有限制。新增账户需同步检查策略。只把新角色的 TLS 连接串保存为 Worker Secret。首次部署可在下方正式发布命令中追加 `--secrets-file` 和仓库外的受保护文件路径，发布后清理文件。
+网页版本 15a9b82b、采集版本 08c7b159。原端 GitHub main 和 Vercel 生产提交同为 5a2bcd7。交接前先暂停两个任务。22:54:55 鎏渊已更新，OKX 仍停在 22:53:56，确认旧端跳过该账户。Cloudflare 初次接手时，OKX 和 X 分别间隔约 100 秒和 154 秒，后续记录如下。
 
-新站不注册定时任务、队列或 Telegram webhook。用户在新站提交的有效操作会通过原接口写入同一份生产数据。浏览器登录态按域名隔离。账号订阅需在新站重新登录 Telegram。仅原浏览器持有凭据的订阅和跟单仍在原域名管理，避免重复订阅。
+| 任务 | Cloudflare 完成时间 | 结果 |
+| --- | --- | --- |
+| 熬鹰 OKX | 22:55:37、22:56:36、22:57:36、22:58:36 | 连续 4 轮 fresh，间隔 59、60、60 秒 |
+| 熬鹰 X | 22:56:36、22:58:36 | 连续 2 轮 fresh，间隔 120 秒 |
 
-## 发布与检查
+22:58:42 原站提交对应的任务健康检查返回 HTTP 200，X 为 fresh，Telegram 为 active。站点回归两次通过，覆盖 6 个当前仓位、5 个历史入口、8 个动态频道和专题分享图。爽翻天当前仓位属未公开，btc7875 显示历史快照。鎏渊 ANTUSDT 空仓 7000，持仓中，5 条已知变化。共识参与 5 个账户。首屏一次 503 后复测正常。私有服务仅在本地用合成密钥验证，私有角色安装测试已回滚。没有迁移 Telegram webhook、清除业务记录、发送测试通知或升级套餐。
 
-在仓库根目录使用 Node.js 24 和已授权的正式 Cloudflare 账户。先核对 Vercel 生产版本和目标账户。静态文件从线上实际引用的不可变资源获取，避免本地构建与线上分块名不一致。脚本只保存 JS 和 CSS。Vercel 发布后尚未同步的新资源会回源获取。
+## 构建和核对
+
+在 Node.js 24 的干净检出中执行。只传公开配置进行构建。勿向构建目录放入生产密钥、数据库连接或 Wrangler 令牌。
 
 ```sh
+npm ci
 npm run build
-node --test cloudflare/site/check.mjs
-node cloudflare/site/assets.mjs
-npx wrangler@4.175.0 deploy -c cloudflare/site/wrangler.jsonc --dry-run --no-autoconfig
-npx wrangler@4.175.0 deploy -c cloudflare/site/wrangler.jsonc --no-autoconfig
+node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs
+node cloudflare/private/check.mjs
+NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=positionWatchUp_bot npm run build:cf
+npx wrangler deploy --dry-run --no-autoconfig
+npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
+npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
 node scripts/verify-live.mjs https://aoying-position-watch.yuanjiankang94.workers.dev
 ```
 
-上线后核对共识的参与账户、当前和已平仓记录的持仓过程，检查直查接口的来源响应头。新页面和 API 需同步检查 `worker.mjs` 的路径白名单。
+核实 Wrangler 账户、现有版本和绑定后，用对应配置去掉 --dry-run 发布。网页仅需 CF_READER_DATABASE_URL。采集端仅需 CF_COLLECTOR_DATABASE_URL。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
 
-若需回滚，先回退新站 Worker 到原先全部回源版本 `d4d00f01-6a1e-41ac-810f-01f43d7e6fb6` 并核对新旧站。若停用直查，再禁用独立角色登录并撤销其表权限。不要更改原有用户、RLS 开关或调度。
+## 数据库授权与部署顺序
+
+首次安装时在事务内执行 reader.sql 和 requests.sql，再执行 ../collector/install.sql。密码由安全随机数生成，在相应事务内参数化设置 aoying.reader_password 或 aoying.collector_password。不要重复执行建角色语句。cf_jobs.owner 仅由管理员修改，业务 Worker 不得自行取得任务所有权。数据库管理员连接不能写入 Worker。新增账户时同步检查目录、策略、分配行及读写测试。
+
+../private 是仅限服务绑定调用的私有处理端。原密钥齐备后，核对机器人身份和旧站 webhook，验证现有通知凭据可用，确认 CRON_SECRET 与原环境相同，再用 aoying.private_password 安装 ../private/install.sql。通过加密绑定提供 CF_PRIVATE_DATABASE_URL、NOTIFICATION_CREDENTIALS_KEY、CRON_SECRET、TELEGRAM_BOT_TOKEN、TELEGRAM_WEBHOOK_SECRET。不得替换旧密钥来跳过身份、订阅或解密检查。
+
+网页与采集端都需要名为 PRIVATE_API 的服务绑定，指向 aoying-position-watch-private。未配置时网页只对明确列出的业务 API 使用原站。不要在后台绑定验证前移交 daily 或 telegram。订阅使用原有事务发件箱和按目标去重，满批次分传输方式处理，未确认结果保留待核查。入站启用还需在网页配置 BOT_INBOUND=on，并验证签名拒绝、更新去重、旧入口停用和 Telegram getWebhookInfo。不要丢弃在途更新。
+
+## 交接与回退
+
+1. 核实原端包含 5a2bcd7 的归属检查，且生产配置可读取 cf_jobs。先将选定任务由 vercel 改为 hold，只影响这些任务。记录旧端最后提交，核实队列、租约、游标和待投递项，等待旧请求结束。
+2. 在没有活动租约的条件下将 hold 改为 cloudflare。使用下面的只读查询检查连续两轮及业务存档，不以部署成功作为采集完成的证明。hold 和 cloudflare 下旧端都跳过任务。
+3. 异常时先将对应行改为 hold，确认在途结束，保留游标、交易事件、去重和未知回执。再恢复 vercel。需要重新启动已停止的队列时，通过受保护的旧端 POST /api/cron/collect 提交 {"seed":true}。核实两轮后再处理其他任务。先恢复所有任务所有权再回滚旧端到不含检查的版本。
+4. 网页可单独退回 56a6cde0-d56c-4b36-8516-d903a0d7b8ef。该版本依赖原站 SSR，保留只读绑定。网页回退不会移交采集。
+
+```sql
+SELECT job, owner, slot, leased_until > now() AS busy, finished_at, state, prior_at, prior_state
+FROM cf_jobs ORDER BY job;
+SELECT feed_key, collected_at, packet->'current'->>'state', packet->'history'->>'state', packet->>'state'
+FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key='activity/x';
+```
+
+[免费版限制](https://developers.cloudflare.com/workers/platform/limits/) 按账户和单次调用计算。短窗口回归不能证明 CPU P99、全天余量或连续 72 小时稳定性。保留故障响应和源状态，不得据此声称已完全脱离 Vercel。
