@@ -1,4 +1,5 @@
 import { QueueClient } from "@vercel/queue";
+import { delegatedJobs } from "../job-owner.ts";
 import { db } from "../db.ts";
 
 const queue = new QueueClient({ region: "iad1" });
@@ -10,6 +11,7 @@ const traderPoll = { pollTraders: true } as const;
 async function schedulePoll(
   message: { poll: true } | { pollX: true }, key: string, updateId?: number,
 ) {
+  if ((await delegatedJobs()).has("pollX" in message ? "x" : "telegram")) return;
   const now = Date.now();
   const slot = Math.floor(now / pollIntervalMs) + 1;
   await queue.send(topic, message, {

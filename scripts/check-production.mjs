@@ -55,6 +55,7 @@ await test("X schedules its next tick first and reads only the X feed", async t 
     }
     assert.equal(url.hostname, "api.invalid");
     const { query } = JSON.parse(body);
+    if (query.includes("FROM cf_jobs")) return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: [] });
     if (query.startsWith("SELECT refresh_after")) return response("scheduled", 16, "t");
     if (query.trimStart().startsWith("WITH claim AS")) return response("owner", 16, "t");
     assert.ok(query.trimStart().startsWith("WITH saved AS"));
@@ -72,4 +73,24 @@ await test("X schedules its next tick first and reads only the X feed", async t 
   assert.match(scheduled.key, /^x-tick-\d+$/);
   assert.deepEqual(sources, ["x"]);
   assert.deepEqual(recorded.filter(value => value.batchId), [{ batchId: "first", state: "fresh" }]);
+});
+
+await test("Vercel stops delegated and held ticks before scheduling or contacting a producer", async t => {
+  const before = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "production";
+  t.after(() => { if (before === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = before; });
+  const { POST, GET } = await import("../app/api/cron/collect/route.ts");
+  const { profiles } = await import("../lib/catalog.ts");
+  const jobs = ["x", "telegram", "daily", ...profiles.map(p => p.key)];
+  t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    assert.match(JSON.parse(body).query, /FROM cf_jobs WHERE owner <> 'vercel'/);
+    return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: jobs.map(job => [job]) });
+  });
+  for (const data of [{pollTraders:true},{pollX:true},{},null]) {
+    const request = new Request("https://example.test/api/cron/collect", {
+      method:data?"POST":"GET", headers:{authorization:"Bearer poll-fixture"},
+      body:data?JSON.stringify({...data,batchId:"owned"}):undefined,
+    });
+    assert.deepEqual(await (await (data ? POST : GET)(request)).json(), {skipped:true});
+  }
 });

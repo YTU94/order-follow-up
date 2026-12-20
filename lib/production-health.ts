@@ -58,6 +58,16 @@ export function pollReadiness(ticks: (PollTick | null)[]) {
 }
 
 export async function readPoll(deployment: string, kind: PollKind) {
+  if (process.env.VERCEL_ENV === "production") {
+    const [row] = await db()`SELECT owner, state, prior_state,
+      finished_at>now()-interval '160 seconds' AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
+      FROM cf_jobs WHERE job=${kind}`;
+    if (row?.owner === "hold") return "pending";
+    if (row?.owner === "cloudflare") {
+      const ok = kind === "x" ? ["fresh", "stale"] : ["active", "idle"];
+      return row.consecutive && ok.includes(row.state) && ok.includes(row.prior_state) ? row.state : "pending";
+    }
+  }
   const slot = Math.floor(Date.now() / pollIntervalMs);
   const ticks = await Promise.all([slot, slot - 1, slot - 2].map(async time =>
     await getCache().get(pollKey(deployment, kind, time)) as PollTick | null));
