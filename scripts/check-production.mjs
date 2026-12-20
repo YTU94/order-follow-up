@@ -55,6 +55,7 @@ await test("X schedules its next tick first and reads only the X feed", async t 
     }
     assert.equal(url.hostname, "api.invalid");
     const { query } = JSON.parse(body);
+    if (query.includes("FROM cf_jobs")) return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: [] });
     if (query.startsWith("SELECT refresh_after")) return response("scheduled", 16, "t");
     if (query.trimStart().startsWith("WITH claim AS")) return response("owner", 16, "t");
     assert.ok(query.trimStart().startsWith("WITH saved AS"));
