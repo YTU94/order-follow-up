@@ -7,7 +7,7 @@ export const notificationProviders = ["discord", "bark", "feishu", "dingtalk", "
 export type NotificationProvider = typeof notificationProviders[number];
 export type NotificationCredentials = { url: string; secret?: string; token?: string };
 type DeliveryStatus = "sent" | "rejected" | "unknown";
-export type WebhookResult = { status: DeliveryStatus; retryAfter?: number };
+export type WebhookResult = { status: DeliveryStatus; retryAfter?: number; reason?: "keyword_mismatch" };
 
 const discordPath = /^\/api(?:\/v10)?\/webhooks\/(\d{17,20}\/[A-Za-z0-9_-]{30,128})$/;
 const barkPath = /^\/([A-Za-z0-9_-]{12,128})(?:\/[^/]*){0,3}$/;
@@ -62,7 +62,7 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
       const sign = createHmac("sha256", config.secret).update(`${timestamp}\n${config.secret}`).digest("base64");
       destination += `&timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`;
     }
-    payload = { msgtype: "text", text: { content } };
+    payload = { msgtype: "text", text: { content: `【DT】${content}` } };
   } else if (provider === "pushplus") {
     payload = { token: config.token, channel: "wechat", template: "txt", title: message.title, content: `${message.body}\n${message.link}` };
   } else {
@@ -84,6 +84,11 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
     const code = provider === "dingtalk" ? data?.errcode : data?.code ?? (provider === "feishu" ? data?.StatusCode : undefined);
     const accepted = provider === "bark" || provider === "pushplus" ? code === 200 : code === 0;
     if (provider === "feishu" && code === 11232) return { status: "rejected", retryAfter: 60 };
+    // DingTalk also uses 310000 for signature and IP restrictions.
+    if (provider === "dingtalk" && code === 310000 && typeof data.errmsg === "string" &&
+        /keywords? not in content|关键[词字]不在消息内容中/i.test(data.errmsg)) {
+      return { status: "rejected", reason: "keyword_mismatch" };
+    }
     return { status: accepted ? "sent" : Number.isInteger(code) ? "rejected" : "unknown" };
   } catch {
     // Transport errors can arrive after a provider has already accepted a notification.
@@ -91,10 +96,10 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
   }
 }
 
-export async function sendWebhookTest(provider: NotificationProvider, credentials: NotificationCredentials) {
-  return (await sendWebhook(provider, credentials, {
+export function sendWebhookTest(provider: NotificationProvider, credentials: NotificationCredentials) {
+  return sendWebhook(provider, credentials, {
     title: "持仓观察 · 测试通知", body: "通知渠道已连通。", link: appLink("/notifications"),
-  })).status;
+  });
 }
 
 export function sendPositionWebhook(provider: NotificationProvider, credentials: NotificationCredentials, event: Alert) {

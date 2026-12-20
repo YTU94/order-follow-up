@@ -106,8 +106,8 @@ async function testChannel(chatId: string, id: string) {
   ) SELECT provider,credentials,EXISTS(SELECT 1 FROM reserved) AS allowed FROM destination`;
   if (!row) return json({ error: "channel_not_found" }, 404);
   if (!row.allowed) return json({ error: "test_rate_limited" }, 429);
-  const status = await sendWebhookTest(row.provider, decryptCredentials(row.credentials, chatId, row.provider));
-  return json({ status });
+  const { status, reason } = await sendWebhookTest(row.provider, decryptCredentials(row.credentials, chatId, row.provider));
+  return json({ status, reason });
 }
 
 export async function POST(request: Request) {

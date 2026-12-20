@@ -1,6 +1,6 @@
 "use client";
 import { number } from "../../lib/numbers";
-import type { NotificationProvider as Provider } from "../../lib/notifications/providers";
+import type { NotificationProvider as Provider, WebhookResult } from "../../lib/notifications/providers";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
 import { Send, Check } from "lucide-react";
@@ -18,9 +18,8 @@ const providers = {
   bark: { name: ["Bark", "Bark"], example: "https://api.day.app/…" },
 } as const satisfies Record<Provider, { name: readonly [string, string]; example: string }>;
 const services = Object.keys(providers) as Provider[];
-type DeliveryStatus = "sent" | "rejected" | "unknown";
 type Channel = { id: string; provider: Provider; targetIds: string[]; minChangePct: number;
-  lastStatus: DeliveryStatus | null; lastStatusAt: string | null };
+  lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
 type Session = { signedIn: boolean; channels: Channel[]; loginPending?: boolean };
 type Feedback = { text: readonly [string, string]; success?: boolean };
 
@@ -44,6 +43,7 @@ const deliveryLabels = {
 const testLabels = {
   sent: ["渠道已接受测试通知。", "The channel accepted the test notification."],
   rejected: ["渠道拒收，请核对地址、令牌和签名设置。", "Test rejected. Check the URL, token and signing settings."],
+  keyword_mismatch: ["钉钉未匹配到关键词。请在机器人安全设置中添加「DT」或「持仓观察」后重试。", "No DingTalk keyword matched. Add “DT” or “持仓观察” in the bot’s security settings and try again."],
   unknown: ["暂未确认测试结果，请先查看渠道。", "The test result is unconfirmed. Check your channel first."],
 } as const;
 const path = "/api/notifications";
@@ -177,9 +177,10 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   }
 
   async function test(id: string) {
-    const result = await request<{ status: DeliveryStatus }>(path, { action: "test", id });
-    if (result?.status && Object.hasOwn(testLabels, result.status)) {
-      setFeedback({ text: testLabels[result.status], success: result.status === "sent" });
+    const result = await request<WebhookResult>(path, { action: "test", id });
+    const label = result?.reason ?? result?.status;
+    if (label && Object.hasOwn(testLabels, label)) {
+      setFeedback({ text: testLabels[label], success: label === "sent" });
     }
   }
 
@@ -234,7 +235,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
               {(provider === "feishu" || provider === "dingtalk") && <label className="notification-full">{say("签名密钥（选填）", "Signing secret (optional)")}
                 <input type="password" name="secret" ref={secretInput} maxLength={256} autoComplete="off"
                   autoCapitalize="none" spellCheck={false} aria-describedby="notification-secret-hint" />
-                <span id="notification-secret-hint" className="notification-hint">{say("加签机器人需同时填写地址和密钥。关键词校验请添加「持仓观察」。", "For signed webhooks, enter both URL and secret. For keyword checks, allow “持仓观察”.")}</span>
+                <span id="notification-secret-hint" className="notification-hint">{provider === "dingtalk"
+                  ? say("仅用关键词时，密钥留空，在钉钉中设置「DT」或「持仓观察」即可。开启加签时请同时填写地址和密钥。", "For keyword-only bots, leave the secret blank and set “DT” or “持仓观察” in DingTalk. For signed webhooks, enter both URL and secret.")
+                  : say("加签机器人需同时填写地址和密钥。关键词校验请添加「持仓观察」。", "For signed webhooks, enter both URL and secret. For keyword checks, allow “持仓观察”.")}</span>
               </label>}
               <div className="notification-full notification-panel-title">
                 <div className="segments" role="group" aria-label={say("监控对象", "Watch target")}>

@@ -6,6 +6,7 @@ import { parseNotificationCredentials, sendPositionWebhook, sendWebhookTest } fr
 const discord = "https://discord.com/api/webhooks/1234567890123456789/" + "a".repeat(68);
 const bark = "https://api.day.app/nysrshcqielvoxsa";
 const feishu = "https://open.feishu.cn/open-apis/bot/v2/hook/f99fed8d-9b01-4dfe-ab56-21eafc850680";
+const ding = "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64);
 
 test("notification destinations are limited to official provider credential paths", () => {
   assert.deepEqual(parseNotificationCredentials("discord", discord), { url: discord.replace("/api/", "/api/v10/") });
@@ -26,9 +27,35 @@ test("notification destinations are limited to official provider credential path
   assert.equal(parseNotificationCredentials("feishu", "https://open.larksuite.com/open-apis/bot/v2/hook/f99fed8d-9b01-4dfe-ab56-21eafc850680"), null);
 });
 
+test("DingTalk includes both supported keywords in tests and alerts even without a USDT symbol", async t => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    messages.push(JSON.parse(init.body).text.content);
+    return Response.json({ errcode: 0 });
+  });
+  await sendWebhookTest("dingtalk", { url: ding });
+  await sendPositionWebhook("dingtalk", { url: ding }, { targetName: "熬鹰", action: "开仓", symbol: "ETHUSDC",
+    changePct: 100, summary: "多仓", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" });
+  assert.match(messages[0], /^【DT】持仓观察 · 测试通知/);
+  assert.match(messages[1], /^【DT】持仓观察 · 开仓 · ETHUSDC/);
+});
+
+test("DingTalk distinguishes keyword failures from other 310000 errors without exposing provider messages", async t => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
+  const fetcher = t.mock.method(globalThis, "fetch");
+  const mismatch = { status: "rejected", reason: "keyword_mismatch" };
+  for (const [errmsg, expected] of [
+    ["keywords not in content, more: private details", mismatch], ["关键词不在消息内容中", mismatch],
+    ["sign not match", { status: "rejected" }], ["ip 192.0.2.1 not in whitelist", { status: "rejected" }],
+  ]) {
+    fetcher.mock.mockImplementation(async () => Response.json({ errcode: 310000, errmsg }));
+    assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding }), expected, errmsg);
+  }
+});
+
 test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixed endpoint", async t => {
   process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
-  const ding = "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64);
   const token = "ab12".repeat(8);
   const secret = "SEC-fixture";
   for (const invalid of [ding + "&sign=1", ding + "#x", ding.replace("oapi.", "user@oapi."),
@@ -43,21 +70,21 @@ test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixe
     requests.push([new URL(url), JSON.parse(init.body)]);
     return Response.json(results.shift());
   });
-  assert.equal(await sendWebhookTest("dingtalk", { url: ding, secret }), "sent");
+  assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding, secret }), { status: "sent" });
   const [[url, payload]] = requests;
   const timestamp = url.searchParams.get("timestamp");
   assert.match(timestamp, /^\d{13}$/);
   assert.equal(url.searchParams.get("sign"), createHmac("sha256", secret).update(timestamp + "\n" + secret).digest("base64"));
   assert.equal(payload.msgtype, "text");
-  assert.match(payload.text.content, /持仓观察 · 测试通知/);
-  assert.equal(await sendWebhookTest("dingtalk", { url: ding }), "rejected");
+  assert.match(payload.text.content, /^【DT】持仓观察 · 测试通知/);
+  assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding }), { status: "rejected" });
   assert.equal(requests[1][0].href, ding);
   const wechat = parseNotificationCredentials("pushplus", token);
-  assert.equal(await sendWebhookTest("pushplus", wechat), "sent");
+  assert.deepEqual(await sendWebhookTest("pushplus", wechat), { status: "sent" });
   assert.equal(requests[2][0].href, "https://www.pushplus.plus/send");
   assert.equal(requests[2][1].token, token);
   assert.equal(requests[2][1].channel, "wechat");
-  assert.equal(await sendWebhookTest("pushplus", wechat), "rejected");
+  assert.deepEqual(await sendWebhookTest("pushplus", wechat), { status: "rejected" });
 });
 
 test("provider requests use confirmation, safe mentions, a fixed Bark endpoint and official Feishu signatures", async t => {
@@ -80,16 +107,16 @@ test("provider requests use confirmation, safe mentions, a fixed Bark endpoint a
   assert.equal(requests[0].url.searchParams.get("wait"), "true");
   assert.deepEqual(requests[0].payload.allowed_mentions, { parse: [] });
   assert.match(requests[0].payload.content, /平仓.*BTCUSDT[\s\S]*-100%[\s\S]*08:00:00（北京时间）[\s\S]*\/trader\/aoying/);
-  assert.equal(await sendWebhookTest("bark", { url: bark }), "sent");
+  assert.deepEqual(await sendWebhookTest("bark", { url: bark }), { status: "sent" });
   assert.equal(requests[1].url.href, "https://api.day.app/push");
   assert.equal(requests[1].payload.device_key, "nysrshcqielvoxsa");
   assert.equal(requests[1].payload.url, "https://positions.example.com/notifications");
-  assert.equal(await sendWebhookTest("feishu", { url: feishu, secret: "fixture-secret" }), "sent");
+  assert.deepEqual(await sendWebhookTest("feishu", { url: feishu, secret: "fixture-secret" }), { status: "sent" });
   const { payload } = requests[2];
   assert.equal(payload.msg_type, "text");
   assert.equal(payload.sign, createHmac("sha256", `${payload.timestamp}\nfixture-secret`).digest("base64"));
-  assert.match(payload.content.text, /持仓观察 · 测试通知/);
-  assert.equal(await sendWebhookTest("discord", { url: "https://wrong.example.com/" }), "rejected");
+  assert.match(payload.content.text, /^持仓观察 · 测试通知/);
+  assert.deepEqual(await sendWebhookTest("discord", { url: "https://wrong.example.com/" }), { status: "rejected" });
   assert.equal(fetcher.mock.callCount(), 3);
 });
 
@@ -101,12 +128,12 @@ test("provider application errors, rate limits and uncertain sends are distingui
   t.mock.method(globalThis, "fetch", async () => responses.shift() ?? Promise.reject(new Error("fixture timeout")));
   const event = { targetName: "熬鹰", action: "加仓", symbol: "BTCUSDT", changePct: 20,
     summary: "持仓变化", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" };
-  assert.equal(await sendWebhookTest("feishu", { url: feishu }), "rejected");
-  assert.equal(await sendWebhookTest("feishu", { url: feishu }), "sent");
+  assert.deepEqual(await sendWebhookTest("feishu", { url: feishu }), { status: "rejected" });
+  assert.deepEqual(await sendWebhookTest("feishu", { url: feishu }), { status: "sent" });
   assert.deepEqual(await sendPositionWebhook("feishu", { url: feishu }, event), { status: "rejected", retryAfter: 60 });
-  assert.equal(await sendWebhookTest("bark", { url: bark }), "rejected");
+  assert.deepEqual(await sendWebhookTest("bark", { url: bark }), { status: "rejected" });
   assert.deepEqual(await sendPositionWebhook("discord", { url: discord }, event), { status: "rejected", retryAfter: 45 });
-  assert.equal(await sendWebhookTest("discord", { url: discord }), "unknown");
-  assert.equal(await sendWebhookTest("discord", { url: discord }), "unknown");
-  assert.equal(await sendWebhookTest("discord", { url: discord }), "unknown");
+  assert.deepEqual(await sendWebhookTest("discord", { url: discord }), { status: "unknown" });
+  assert.deepEqual(await sendWebhookTest("discord", { url: discord }), { status: "unknown" });
+  assert.deepEqual(await sendWebhookTest("discord", { url: discord }), { status: "unknown" });
 });
