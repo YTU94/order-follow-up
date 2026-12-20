@@ -166,12 +166,12 @@ async function collectTrader(profile: Profile, previous?: TraderArchiveProgress)
   return { ...wrote, current: current.state, history: history?.state, backfilled: history?.ready };
 }
 
-export async function collectTraderArchives() {
+export async function collectTraderArchives(accounts = archivedTraders) {
   await prepareTraderArchive();
   const progress = await readTraderArchiveProgress();
-  const results = await Promise.allSettled(archivedTraders.map(profile => collectTrader(profile, progress.get(profile.key))));
+  const results = await Promise.allSettled(accounts.map(profile => collectTrader(profile, progress.get(profile.key))));
   return Object.fromEntries(results.map((result, index) => {
-    const key = archivedTraders[index].key;
+    const key = accounts[index].key;
     if (result.status === "fulfilled") return [key, result.value];
     console.warn("Trader archive write failed", key, result.reason instanceof Error ? result.reason.message : "write failed");
     return [key, { failed: true }];

@@ -1,3 +1,4 @@
+import { delegatedJobs } from "../../../../lib/job-owner";
 import { QueueClient } from "@vercel/queue";
 import { flushAlerts } from "../../../../lib/telegram/notifier";
 import { appLink } from "../../../../lib/telegram/targets";
@@ -7,6 +8,7 @@ const consumer = new QueueClient({ region: "iad1" });
 
 export const POST = consumer.handleCallback<{ drain?: boolean; pollX?: boolean; pollTraders?: boolean }>(async (message, meta) => {
   if (message.drain) {
+    if ((await delegatedJobs()).has("telegram")) return;
     await flushAlerts(meta.messageId);
     return;
   }

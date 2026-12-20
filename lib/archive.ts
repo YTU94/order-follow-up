@@ -9,7 +9,7 @@ function stale<T extends Packet>(packet: T): T {
   return packet.snapshot ? { ...packet, state: "stale" } : packet;
 }
 
-async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
+export async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
   try {
     const [row] = await db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`;
     const packet = row?.packet as T | undefined;

@@ -1,4 +1,5 @@
 import { channels, profiles } from "../../../../lib/catalog.ts";
+import { delegatedJobs } from "../../../../lib/job-owner.ts";
 import { db } from "../../../../lib/db.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
 import { configureTelegramBot, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
@@ -53,18 +54,23 @@ export async function POST(request: Request) {
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
+  const delegated = await delegatedJobs();
   if (body.pollTraders === true) {
+    const accounts = profiles.filter(p => !delegated.has(p.key));
+    if (!accounts.length) return Response.json({ skipped: true });
     const nextInSeconds = await scheduleNextTraderPoll();
     if (nextInSeconds === null) return Response.json({ skipped: true });
-    const result = await collectTraderArchives();
+    const result = await collectTraderArchives(accounts);
     console.info("Trader archive polling completed", { nextInSeconds, accounts: result });
     return Response.json(result);
   }
   if (body.pollX === true) {
+    if (delegated.has("x")) return Response.json({ skipped: true });
     await Promise.all([wakeXPoll(), seedTraderPoll()]);
     const [state] = await Promise.all([pollXActivity(deployment, startedAt, body.batchId), verifyTelegramBot()]);
     return Response.json({ state });
   }
+  if (delegated.has("telegram")) return Response.json({ skipped: true });
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
   await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });
   console.info("Telegram polling completed", result);
@@ -73,6 +79,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
+  if ((await delegatedJobs()).has("daily")) return Response.json({ skipped: true });
   const day = new Date().toISOString().slice(0, 10);
   try {
     await Promise.all([

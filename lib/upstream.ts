@@ -4,7 +4,8 @@ import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
 import { storeStatements } from "./statement-archive.ts";
-import { storedFeed } from "./archive.ts";
+import { delegatedJobs } from "./job-owner.ts";
+import { readStored, storedFeed } from "./archive.ts";
 import { binanceHistory, binanceHistoryCursor, binanceHistoryPageSize, binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
@@ -288,7 +289,8 @@ async function cacheSavedXActivity(reading: ActivityReading) {
   }
 }
 
-export function refreshXActivity() {
+export async function refreshXActivity() {
+  if ((await delegatedJobs()).has("x")) return readStored<ActivityReading>(feedKeys.activity(xChannel));
   return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, { onSaved: async (current,last) => {
     await Promise.all([cacheSavedXActivity(current),storeStatements("x",current,last)]);
   } });
