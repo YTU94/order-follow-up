@@ -312,8 +312,13 @@ export function archiveActivity(channel: ActivitySource) {
 }
 
 export async function activityFeed(channel: ActivitySource, offset: number) {
-  if (process.env.CF_ARCHIVE_READER === "1") return readStored<ActivityReading>(feedKeys.activity(channel));
-  if (offset) return collectActivity(channel, offset);
+  if (offset || channel.key === "position") return collectActivity(channel, offset);
+  if (process.env.CF_ARCHIVE_READER === "1") {
+    const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
+    if (saved.state === "fresh" || channel.key === "btc7875") return saved;
+    const latest = channel.key === "x" ? await loadXActivity(saved) : await collectActivity(channel, 0);
+    return latest.snapshot ? latest : saved;
+  }
   if (channel.key === "x") {
     const cached = await cachedXActivity();
     if (cached) return cached;

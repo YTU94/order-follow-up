@@ -1,33 +1,31 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
-import { siteName, siteUrl } from "../../lib/site.ts";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import next from "next";
+import { topics } from "../../lib/topics.ts";
 
-// Next's HTML and client chunks must come from the same build. Never save HTML or API data.
-const pages = ["/", "/history", "/activity", "/sources", "/notifications", "/my-follows",
-  "/request-trader", "/watch/btc", "/trader/liuyuan", "/strategy/short"];
-const chunks = new Set();
-const assets = new URL("./assets/", import.meta.url);
-
-async function get(path, type) {
-  const response = await fetch(siteUrl + path, { redirect: "error", signal: AbortSignal.timeout(20000) });
-  assert.equal(response.status, 200, path);
-  assert.ok(response.headers.get("content-type")?.startsWith(type), path);
-  return response;
-}
-
-for (const page of pages) {
-  const html = await (await get(page, "text/html")).text();
-  assert.ok(html.includes(siteName), page);
-  for (const [, path] of html.matchAll(/(?:href|src)="(\/_next\/static\/immutable\/chunks\/[\w-]+\.(?:css|js))"/g)) {
-    chunks.add(path);
+// The covers contain no market data. Rendering a PNG per request exceeds Workers Free CPU.
+const app = next({ dev: false, hostname: "127.0.0.1" });
+await app.prepare();
+const server = createServer(app.getRequestHandler());
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  const dir = ".open-next/assets/share";
+  await mkdir(dir, { recursive: true });
+  await writeFile(dir + "/home.png", await readFile(".next/server/app/opengraph-image.body"));
+  for (const { kind, slug } of topics) {
+    const url = new URL(`/cards/${kind}/${slug}`, "http://127.0.0.1:" + server.address().port);
+    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(12000) });
+    assert.equal(response.status, 200, url.pathname);
+    const png = Buffer.from(await response.arrayBuffer());
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+    await writeFile(`${dir}/${kind}-${slug}.png`, png);
   }
+  console.log("Static share cards:", topics.length + 1);
+} finally {
+  server.close();
+  await app.close();
 }
-assert.ok([...chunks].some(p => p.endsWith(".js")) && [...chunks].some(p => p.endsWith(".css")));
-await mkdir(new URL("_next/static/immutable/chunks/", assets), { recursive: true });
-for (const path of chunks) {
-  const res = await get(path, path.endsWith(".js") ? "application/javascript" : "text/css");
-  assert.match(res.headers.get("cache-control") ?? "", /\bimmutable\b/);
-  await writeFile(new URL(path.slice(1), assets), new Uint8Array(await res.arrayBuffer()));
-}
-await writeFile(new URL("_headers", assets), "/_next/static/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n");
-console.log(`Collected ${chunks.size} immutable assets across ${pages.length} page types`);

@@ -1,6 +1,6 @@
 {
   "name": "aoying-position-watch",
-  "main": "worker.mjs",
+  "main": ".open-next/site.mjs",
   "compatibility_date": "2026-12-16",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "minify": true,
@@ -8,12 +8,15 @@
     "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\""
   },
-  "alias": { "@vercel/functions": "./cache.mjs" },
+  "alias": { "@vercel/functions": "./cloudflare/site/cache.mjs" },
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
-    "directory": "./assets",
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "none"
-  }
+  },
+  "find_additional_modules": true,
+  "rules": [{ "type": "Data", "globs": ["app/fonts/*.ttf"], "fallthrough": true }]
 }

@@ -113,7 +113,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
   return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>
     {children}
     {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}
-    {mode==="accept" && <><Suspense fallback={null}><Visits/></Suspense><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}
+    {mode==="accept" && <><Suspense fallback={null}><Visits/></Suspense>{process.env.NEXT_PUBLIC_CF_SITE !== "1" && <><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}</>}
     {!mode && !open && <aside className="usage-notice">
       <button onClick={()=>setOpen(true)}>{en?"Anonymous usage stats · Details":"匿名使用统计 · 了解详情"}</button>
       <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许"}</button>
@@ -121,7 +121,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     </aside>}
     {open && <aside className="usage-panel" data-open id="privacy-settings">
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
-        <p>{en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
+        <p>{process.env.NEXT_PUBLIC_CF_SITE === "1" ? (en ? "Allow anonymous usage statistics? You can withdraw and erase this browser’s records at any time. Data is kept for 90 days." : "是否允许使用匿名 Cookie 统计本站使用情况？记录保存 90 天，可随时撤回并删除本浏览器的记录。") : en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
         <div>
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}

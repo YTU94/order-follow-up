@@ -1,0 +1,13 @@
+{
+  "name": "aoying-position-watch-collector",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "minify": true,
+  "alias": { "@vercel/functions": "./runtime.mjs", "react": "./runtime.mjs", "@vercel/queue": "./runtime.mjs" },
+  "define": { "process.env.DATABASE_URL": "process.env.CF_COLLECTOR_DATABASE_URL" },
+  "vars": { "COLLECTOR_MODE": "production" },
+  "triggers": { "crons": ["* * * * *"] }
+}

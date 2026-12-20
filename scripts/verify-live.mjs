@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { profiles, channels } from '../lib/catalog.ts';
-import { hasHistory } from '../lib/site.ts';
+import { hasHistory, siteUrl } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
+const canonicalOrigin = base.hostname === "aoying-position-watch.yuanjiankang94.workers.dev" ? base.origin : siteUrl;
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
@@ -93,7 +94,7 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
     assert.doesNotMatch(html, /t\.me\/s\/|Telegram @/);
   }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-  assert.equal(canonical, 'https://aoying-position-watch.vercel.app' + path);
+  assert.equal(canonical, canonicalOrigin + path);
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
@@ -103,7 +104,7 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.ok(html.includes('href="https://aoying-position-watch.vercel.app' + path + '"'));
+  assert.ok(html.includes('href="' + canonicalOrigin + path + '"'));
   assert.match(html, /<h1>[^<]+<\/h1>/);
   assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }

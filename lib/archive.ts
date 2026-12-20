@@ -25,7 +25,7 @@ export async function storedFeed<T extends Packet>(
   key: string, seconds: number, load: (last?: T) => Promise<T>,
   { onSaved }: { onSaved?: (packet: T, previous?:T) => Promise<void> } = {},
 ): Promise<T | typeof unavailable> {
-  // Cloudflare reads the collector's archive directly. Only Vercel can lease or refresh a feed.
+  // The rendering Worker has no lease or write privileges.
   if (process.env.CF_ARCHIVE_READER === "1") return load();
   if (!process.env.DATABASE_URL) return load();
   const lease = crypto.randomUUID();

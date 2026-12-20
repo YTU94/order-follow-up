@@ -1,6 +1,6 @@
 import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
 
-export const siteUrl = "https://aoying-position-watch.vercel.app";
+export const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://aoying-position-watch.vercel.app";
 export const siteName = "熬鹰仓位观察";
 export const siteDescription = "持仓方向、浮动盈亏与平仓历史，一处查看";
 export const myFollowsPath = "/my-follows";

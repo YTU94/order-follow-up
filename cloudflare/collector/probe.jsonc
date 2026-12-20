@@ -1,0 +1,11 @@
+{
+  "name": "aoying-position-watch-collector",
+  "main": "probe.mjs",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "minify": true,
+  "alias": { "@vercel/functions": "./runtime.mjs", "react": "./runtime.mjs" },
+  "triggers": { "crons": [] }
+}

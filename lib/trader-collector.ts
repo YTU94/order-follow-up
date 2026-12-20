@@ -152,7 +152,7 @@ async function collectHistory(profile: Profile, batch: Batch, previous: TraderAr
   return history;
 }
 
-async function collectTrader(profile: Profile, previous?: TraderArchiveProgress) {
+export async function collectTrader(profile: Profile, previous?: TraderArchiveProgress) {
   const batch: Batch = { snapshots: [], events: new Map() };
   const baseline = previous ?? await seedFromArchive(profile, batch);
   const [incoming, history] = await Promise.all([

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
-import worker from "./worker.mjs";
+import { site } from "./worker.mjs";
 import { siteUrl } from "../../lib/site.ts";
 
+const worker = site({ fetch() { throw Error("unexpected render"); } });
 const host = "https://dashboard.example";
 const send = (path, init, env = {}) => worker.fetch(new Request(host + path, init), env);
 
@@ -20,26 +21,28 @@ test("the second hostname never dispatches jobs, webhooks, cross-site writes or 
   assert.equal(upstream.mock.callCount(), 0);
 });
 
-test("preserve Next navigation and origin status without leaking headers", async t => {
-  const body = '{"quantity":0,"_units":{"quantity":["32",4]}}';
-  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(body, {
-    headers: { "Set-Cookie": "private=discard", "Cache-Control": "public" },
-  }));
-  for (const path of ["/?account=liuyuan", "/api/activity?channel=x&cursor=30", "/api/simulated-follows/counts"]) {
-    const response = await send(path, { headers: { Cookie: "__Host-pw_follow_session=private", RSC: "1",
-      "X-Forwarded-Host": "other.example", Authorization: "none" } });
-    const [url, init] = upstream.mock.calls.at(-1).arguments;
-    assert.equal(url.href, siteUrl + path);
-    assert.equal(init.headers.get("rsc"), "1");
-    for (const key of ["cookie", "authorization", "x-forwarded-host"]) assert.equal(init.headers.has(key), false);
-    assert.equal(response.headers.has("set-cookie"), false);
-    assert.match(response.headers.get("cache-control"), /no-store/);
-    assert.equal(await response.text(), body);
+test("pages use the local Next renderer, even for RSC, and APIs use the configured service", async t => {
+  const origin = t.mock.method(globalThis, "fetch", () => { throw Error("external origin"); });
+  const url = "postgresql://aoying_cf_public_reader:fixture@test.neon.tech/db?sslmode=require";
+  const original = process.env;
+  process.env = { ...original, DATABASE_URL: url, CF_ARCHIVE_READER: "1" };
+  t.after(() => { process.env = original; });
+  const app = site({ async fetch(request, env) {
+    assert.equal(request.headers.get("RSC"), "1");
+    assert.equal(env.DATABASE_URL, url);
+    assert.equal(env.CF_ARCHIVE_READER, "1");
+    return new Response("rendered");
+  } });
+  const env = { CF_READER_DATABASE_URL: url, PRIVATE_API: { fetch: () => new Response("private") } };
+  for (const page of ["/?account=liuyuan", "/history", "/my-follows", "/sources", "/activity/x", "/request-trader"]) {
+    const result = await app.fetch(new Request(host + page, {headers:{RSC:"1"}}), env);
+    assert.equal(result.headers.get("X-Aoying-Source"), "cloudflare");
+    assert.match(result.headers.get("cache-control"), /no-store/);
+    assert.equal(await result.text(), "rendered");
   }
-  upstream.mock.mockImplementation(async () => new Response(null, { status: 308, headers: { location: "/activity" } }));
-  assert.equal((await send("/activity/x")).headers.get("location"), host + "/activity");
-  upstream.mock.mockImplementation(async () => new Response(null, { status: 503 }));
-  assert.equal((await send("/api/health")).status, 503);
+  assert.equal(await (await send("/api/simulated-follows/counts", {}, env)).text(), "private");
+  assert.equal((await send("/api/telegram/webhook", { method: "POST" }, env)).status, 404);
+  assert.equal(origin.mock.callCount(), 0);
 });
 
 test("public routes reject missing or privileged bindings without consulting the origin", async t => {
@@ -90,7 +93,7 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   const packet = await (await read("/api/activity?channel=x")).json();
   assert.equal(packet.state, "stale");
   assert.equal(packet.snapshot.items[0].id, "saved");
-  assert.equal(origin.mock.callCount(), 1);
+  assert.deepEqual(origin.mock.calls.map(c => new URL(c.arguments[0]).hostname), ["qwer22.com", "www.qwer22.com"]);
   assert.equal(queries.length, 3);
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
 });
