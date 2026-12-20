@@ -32,6 +32,23 @@ assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
 assert.match(homeHtml, /熬鹰仓位观察/);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
+const consensus = await get('/api/consensus');
+assert.equal(consensus.status, 200);
+const { state, snapshot } = await consensus.json();
+assert.equal(state, 'fresh', 'Consensus needs saved account snapshots');
+assert.ok(snapshot.current.included > 0 && Array.isArray(snapshot.current.instruments));
+assert.equal(snapshot.current.accounts.length, profiles.length);
+
+async function checkLifecycle(account, feed, snapshot) {
+  const row = snapshot.positions[0];
+  const query = new URLSearchParams({ account, feed, instrument: row.instrument, side: row.side ?? 'unknown',
+    id: row.id, source: row.source ?? snapshot.source });
+  const response = await get('/api/positions/lifecycle?' + query);
+  assert.equal(response.status, 200, `${account} ${feed} lifecycle`);
+  const data = await response.json();
+  assert.equal(data.closed, feed === 'history');
+  assert.ok(Number.isFinite(data.at) && Array.isArray(data.changes));
+}
 for (const feed of ["changes", "history"]) {
   assert.equal((await get("/api/positions?account=liuyuan&feed=" + feed + "&cursor=tg:1")).status, 400);
 }
@@ -110,9 +127,9 @@ for (let i=0;i<checks.length;i+=4) {
       const data = await response.json();
       const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
       assert.equal(response.status, 200);
-      if (group === 'current' && profiles.find(profile => profile.key === key)?.source === 'binance' && data.state === 'unsupported') {
+      if (group === 'positions' && profiles.find(profile => profile.key === key)?.source === 'binance' && data.state === 'unsupported') {
         assert.equal(data.snapshot, null);
-        summary.current[key] = { state: data.state };
+        summary.positions[key] = { state: data.state };
         return;
       }
       const states = ['fresh', 'stale'];
@@ -129,6 +146,7 @@ for (let i=0;i<checks.length;i+=4) {
         }
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
+        if (rows.length) await checkLifecycle(key, group === 'history' ? 'history' : 'current', data.snapshot);
         if (key === 'liuyuan') assert.ok((group === 'history' ? ['监测平仓记录'] : ['币安公开组合', '公开监测快照']).includes(data.snapshot.source));
       }
       summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };
