@@ -2,6 +2,13 @@
   "name": "aoying-position-watch",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "minify": true,
+  "define": {
+    "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
+    "process.env.CF_ARCHIVE_READER": "\"1\""
+  },
+  "alias": { "@vercel/functions": "./cache.mjs" },
   "workers_dev": true,
   "preview_urls": false,
   "assets": {

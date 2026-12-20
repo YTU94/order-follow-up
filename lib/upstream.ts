@@ -4,7 +4,7 @@ import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
 import { storeStatements } from "./statement-archive.ts";
-import { storedFeed } from "./archive.ts";
+import { readStored, storedFeed } from "./archive.ts";
 import { binanceHistory, binanceHistoryCursor, binanceHistoryPageSize, binancePerformance, binancePositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
@@ -312,6 +312,7 @@ export function archiveActivity(channel: ActivitySource) {
 }
 
 export async function activityFeed(channel: ActivitySource, offset: number) {
+  if (process.env.CF_ARCHIVE_READER === "1") return readStored<ActivityReading>(feedKeys.activity(channel));
   if (offset) return collectActivity(channel, offset);
   if (channel.key === "x") {
     const cached = await cachedXActivity();

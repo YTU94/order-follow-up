@@ -9,7 +9,7 @@ function stale<T extends Packet>(packet: T): T {
   return packet.snapshot ? { ...packet, state: "stale" } : packet;
 }
 
-async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
+export async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
   try {
     const [row] = await db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`;
     const packet = row?.packet as T | undefined;
@@ -25,6 +25,8 @@ export async function storedFeed<T extends Packet>(
   key: string, seconds: number, load: (last?: T) => Promise<T>,
   { onSaved }: { onSaved?: (packet: T, previous?:T) => Promise<void> } = {},
 ): Promise<T | typeof unavailable> {
+  // Cloudflare reads the collector's archive directly. Only Vercel can lease or refresh a feed.
+  if (process.env.CF_ARCHIVE_READER === "1") return load();
   if (!process.env.DATABASE_URL) return load();
   const lease = crypto.randomUUID();
   let row;

@@ -1,6 +1,6 @@
 import { storeMarketData } from "../../../lib/market-storage.ts";
-import { channels, legacyPositionChannel } from "../../../lib/catalog";
-import { activityFeed } from "../../../lib/upstream";
+import { channels, legacyPositionChannel } from "../../../lib/catalog.ts";
+import { activityFeed } from "../../../lib/upstream.ts";
 
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
