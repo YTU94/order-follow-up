@@ -20,6 +20,8 @@
 
 14:35 和 14:50 的网页版本缺少 PRIVATE_API 和 BOT_INBOUND，版本 1bdb852a 的动态接口和归档检查返回 503。发布网页时从包含本目录的分支构建，使用仓库根目录的 wrangler.jsonc 和 .open-next/site.mjs。只有 ASSETS、IMAGES、WORKER_SELF_REFERENCE 等默认绑定的 OpenNext 包缺少本项目的请求路由。发布后核对 /api/activity?channel=btc7875 的 X-Aoying-Source 为 neon，/api/health?check=archive 和 /api/health?check=polls 均返回 200。
 
+15:20 仅重新发布网页 Worker，版本 `c8a12610` 已接收全部流量。构建源为 `git merge-tree --write-tree 34d5a67 60ed5ca` 的结果，另从 `91d4361` 取入 `lib/x-posts.ts`、`scripts/check-copy-trades.mjs` 和 `scripts/repair-btc7875.mjs`。保留新版资金占比、推荐卡片和页脚导航，恢复只读数据库入口、PRIVATE_API 和 BOT_INBOUND。线上回归覆盖 6 个账户、5 个历史入口和 8 个动态频道，失败 0 项。星辰接口由 Neon 返回 8 条存档，状态为 stale。当日归档 24/24，轮询检查正常。采集和私有服务版本未变，临时 Wrangler 登录已撤销。
+
 ## 2026-12-21 后台交接记录（北京时间）
 
 网页版本 5654d84c，私有服务版本 696f57d8，采集版本 0131e37c，对应功能分支提交 a897ad6。采集和私有服务都已关闭公网入口。原端仍为 00df431。
