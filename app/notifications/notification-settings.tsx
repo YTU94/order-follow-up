@@ -1,5 +1,6 @@
 "use client";
 import { number } from "../../lib/numbers";
+import { defaultDingTalkKeyword, maxDingTalkKeywordLength } from "../../lib/notifications/dingtalk";
 import type { NotificationProvider as Provider, WebhookResult } from "../../lib/notifications/providers";
 import { record, usageHeaders } from "../../lib/analytics/client";
 
@@ -18,7 +19,7 @@ const providers = {
   bark: { name: ["Bark", "Bark"], example: "https://api.day.app/…" },
 } as const satisfies Record<Provider, { name: readonly [string, string]; example: string }>;
 const services = Object.keys(providers) as Provider[];
-type Channel = { id: string; provider: Provider; targetIds: string[]; minChangePct: number;
+type Channel = { id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
   lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
 type Session = { signedIn: boolean; channels: Channel[]; loginPending?: boolean };
 type Feedback = { text: readonly [string, string]; success?: boolean };
@@ -26,6 +27,7 @@ type Feedback = { text: readonly [string, string]; success?: boolean };
 const errors: Record<string, Feedback["text"]> = {
   invalid_input: ["请核对监控对象、变动阈值和密钥。", "Check the target, threshold and secret."],
   invalid_destination: ["请核对渠道地址、令牌或签名密钥。", "Check the webhook URL, token or signing secret."],
+  invalid_keyword: [`钉钉关键词请填写单行文本，最多 ${maxDingTalkKeywordLength} 个字符。`, `Use a single line of up to ${maxDingTalkKeywordLength} characters for the DingTalk keyword.`],
   invalid_origin: ["请从本站重新打开通知设置。", "Reopen notification settings from this site."],
   login_required: ["会话已变更，请允许本站使用 Cookie 并刷新。", "Session changed. Allow cookies for this site and refresh."],
   login_pending: ["请先在 Telegram 机器人里点「开始」，再回来继续。", "Tap Start in Telegram, then return here to continue."],
@@ -43,7 +45,7 @@ const deliveryLabels = {
 const testLabels = {
   sent: ["渠道已接受测试通知。", "The channel accepted the test notification."],
   rejected: ["渠道拒收，请核对地址、令牌和签名设置。", "Test rejected. Check the URL, token and signing settings."],
-  keyword_mismatch: ["钉钉未匹配到关键词。请在机器人安全设置中添加「DT」或「持仓观察」后重试。", "No DingTalk keyword matched. Add “DT” or “持仓观察” in the bot’s security settings and try again."],
+  keyword_mismatch: ["钉钉未匹配到关键词。请将订阅中的自定义关键词改为机器人安全设置中的任一关键词，保存后重试。", "No DingTalk keyword matched. Enter a keyword from the bot’s security settings, save the subscription and try again."],
   unknown: ["暂未确认测试结果，请先查看渠道。", "The test result is unconfirmed. Check your channel first."],
 } as const;
 const path = "/api/notifications";
@@ -61,6 +63,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [provider, setProvider] = useState<Provider>("feishu");
+  const [keyword, setKeyword] = useState(defaultDingTalkKeyword);
   const [targetIds, setTargetIds] = useState([initial ?? "aoying"]);
   const [threshold, setThreshold] = useState("5");
   const [confirmRemoval, setConfirmRemoval] = useState<string>();
@@ -99,6 +102,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     const channel = account?.channels.find(item => item.provider === channelProvider);
     clearCredentials();
     setProvider(channelProvider);
+    setKeyword(channel?.keyword ?? defaultDingTalkKeyword);
     const saved = channel?.targetIds;
     if (preselect && saved && initial && traders.some(item => item.slug === initial) && traders.some(item => item.slug === saved[0])) {
       setTargetIds([...new Set([...saved, initial])]);
@@ -160,9 +164,10 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     for (const target of targetIds) record("subscribe_start","notifications",{target,entry:"channel"});
     const result = await request<Session>(path, { action: "save", provider, id: existing?.id, targetIds,
       ...(provider === "pushplus" ? { token: url } : { url }),
+      ...(provider === "dingtalk" && { keyword }),
       minChangePct: Number(threshold), ...(secret && { secret }) });
     if (!result) return;
-    clearCredentials();
+    edit(provider, result);
     setSession(result);
     setFeedback({ text: ["通知设置已保存。", "Notification settings saved."], success: true });
   }
@@ -195,6 +200,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   }
 
   const existing = session?.channels.find(channel => channel.provider === provider);
+  const needsAddress = !existing || existing.keyword === null;
 
   const byAsset = assets.some(asset => targetIds.includes(asset.slug));
   const wechat = provider === "pushplus";
@@ -219,9 +225,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
               </div>
               <label className="notification-full">{wechat ? say("PushPlus 消息令牌", "PushPlus message token") :
                 provider === "bark" ? say("Bark 推送地址", "Bark push URL") : say("Webhook 地址", "Webhook URL")}
-                <input type="password" name="url" ref={urlInput} required={!existing} maxLength={wechat ? 128 : 1024}
+                <input type="password" name="url" ref={urlInput} required={needsAddress} maxLength={wechat ? 128 : 1024}
                   inputMode={wechat ? "text" : "url"} autoComplete="off" autoCapitalize="none" spellCheck={false}
-                  placeholder={existing ? say("留空保留原配置", "Leave blank to keep settings") : wechat ? "Token" : providers[provider].example}
+                  placeholder={!needsAddress ? say("留空保留原配置", "Leave blank to keep settings") : wechat ? "Token" : providers[provider].example}
                   aria-describedby="notification-url-hint" />
               </label>
               <p id="notification-url-hint" className="notification-full notification-hint">{wechat ? <>
@@ -230,13 +236,20 @@ export default function NotificationSettings({ targets, initial }: { targets: re
                 {say(" 获取消息令牌。通知内容将通过该服务转发。", ". Messages are relayed by PushPlus.")}
               </> : provider === "bark" ? say("使用 api.day.app 官方推送地址。", "Use the official api.day.app push URL.") :
                 provider === "discord" ? say("在频道的「整合」中复制 Webhook 地址。", "Copy the webhook URL from the channel’s Integrations settings.") :
+                existing?.keyword === null ? say("无法读取原配置，请重新填写钉钉机器人设置。", "Could not read the saved settings. Re-enter the DingTalk bot details.") :
                 provider === "dingtalk" ? say("请使用已有群自定义机器人的 Webhook。钉钉可能限制新建此类机器人。", "Use an existing group bot webhook. DingTalk may restrict new custom bots.") :
                 say("在群设置中添加自定义机器人，复制 Webhook 地址。", "Add a custom bot in the group settings and copy its webhook URL.")}</p>
-              {(provider === "feishu" || provider === "dingtalk") && <label className="notification-full">{say("签名密钥（选填）", "Signing secret (optional)")}
+              {provider === "dingtalk" && <label>{say("自定义关键词", "Custom keyword")}
+                <input type="text" name="keyword" value={keyword} onChange={event => setKeyword(event.currentTarget.value)}
+                  maxLength={maxDingTalkKeywordLength} placeholder={defaultDingTalkKeyword} autoComplete="off"
+                  autoCapitalize="none" spellCheck={false} aria-describedby="notification-keyword-hint" />
+                <span id="notification-keyword-hint" className="notification-hint">{say("填写机器人安全设置中的一个关键词，留空默认使用 DT。", "Enter one keyword from the bot’s security settings. Leave blank to use DT.")}</span>
+              </label>}
+              {(provider === "feishu" || provider === "dingtalk") && <label className={provider === "feishu" ? "notification-full" : undefined}>{say("签名密钥（选填）", "Signing secret (optional)")}
                 <input type="password" name="secret" ref={secretInput} maxLength={256} autoComplete="off"
                   autoCapitalize="none" spellCheck={false} aria-describedby="notification-secret-hint" />
                 <span id="notification-secret-hint" className="notification-hint">{provider === "dingtalk"
-                  ? say("仅用关键词时，密钥留空，在钉钉中设置「DT」或「持仓观察」即可。开启加签时请同时填写地址和密钥。", "For keyword-only bots, leave the secret blank and set “DT” or “持仓观察” in DingTalk. For signed webhooks, enter both URL and secret.")
+                  ? say("仅用关键词时留空。开启加签时请同时填写地址和密钥。", "Leave blank for keyword-only bots. For signed webhooks, enter both URL and secret.")
                   : say("加签机器人需同时填写地址和密钥。关键词校验请添加「持仓观察」。", "For signed webhooks, enter both URL and secret. For keyword checks, allow “持仓观察”.")}</span>
               </label>}
               <div className="notification-full notification-panel-title">

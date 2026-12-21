@@ -27,18 +27,25 @@ test("notification destinations are limited to official provider credential path
   assert.equal(parseNotificationCredentials("feishu", "https://open.larksuite.com/open-apis/bot/v2/hook/f99fed8d-9b01-4dfe-ab56-21eafc850680"), null);
 });
 
-test("DingTalk includes both supported keywords in tests and alerts even without a USDT symbol", async t => {
+test("DingTalk uses the saved keyword for tests and alerts, defaulting to DT for old subscriptions", async t => {
   process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const messages = [];
   t.mock.method(globalThis, "fetch", async (_, init) => {
     messages.push(JSON.parse(init.body).text.content);
     return Response.json({ errcode: 0 });
   });
-  await sendWebhookTest("dingtalk", { url: ding });
-  await sendPositionWebhook("dingtalk", { url: ding }, { targetName: "熬鹰", action: "开仓", symbol: "ETHUSDC",
-    changePct: 100, summary: "多仓", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" });
-  assert.match(messages[0], /^【DT】持仓观察 · 测试通知/);
-  assert.match(messages[1], /^【DT】持仓观察 · 开仓 · ETHUSDC/);
+  const event = { targetName: "熬鹰", action: "开仓", symbol: "ETHUSDC",
+    changePct: 100, summary: "多仓", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" };
+  for (const [keyword, expected] of [[undefined, "DT"], ["  ", "DT"], ["  提醒Ab  ", "提醒Ab"], ["dt", "dt"]]) {
+    await sendWebhookTest("dingtalk", { url: ding, keyword });
+    await sendPositionWebhook("dingtalk", { url: ding, keyword }, event);
+    assert.equal(messages.shift().split("\n")[0], `【${expected}】持仓观察 · 测试通知`);
+    assert.equal(messages.shift().split("\n")[0], `【${expected}】持仓观察 · 开仓 · ETHUSDC`);
+  }
+  for (const keyword of ["a\nb", "a\u2028b", "A".repeat(65), 42]) {
+    assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding, keyword }), { status: "rejected" });
+  }
+  assert.equal(messages.length, 0);
 });
 
 test("DingTalk distinguishes keyword failures from other 310000 errors without exposing provider messages", async t => {

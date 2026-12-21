@@ -4,6 +4,7 @@ import { conversion } from "../../../lib/analytics/server.ts";
 import { db } from "../../../lib/db.ts";
 import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
+import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
 import { notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
 import { notificationProviders, parseNotificationCredentials, sendWebhookTest, type NotificationProvider } from "../../../lib/notifications/providers.ts";
 import { wakePoll } from "../../../lib/telegram/schedule.ts";
@@ -19,16 +20,27 @@ function prepareChannels() {
   })().catch(error => { schema = undefined; throw error; });
 }
 
+function savedDingTalkKeyword(credentials: string, chatId: string) {
+  try {
+    return dingTalkKeyword(decryptCredentials(credentials, chatId, "dingtalk").keyword);
+  } catch {
+    // Keep other channels and the option to replace or remove an unreadable webhook available.
+    return null;
+  }
+}
+
 async function overview(request: Request, chatId: string, fresh = false) {
   const device = chatId.startsWith("-");
   const rows = fresh ? [] : await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
       min(min_change_pct) AS min_change_pct, (array_agg(last_status ORDER BY last_status_at DESC NULLS LAST))[1] AS last_status,
-      max(last_status_at) AS last_status_at
+      max(last_status_at) AS last_status_at,
+      (array_agg(credentials ORDER BY id) FILTER (WHERE provider='dingtalk'))[1] AS ding_credentials
     FROM notification_channels WHERE chat_id=${chatId}::bigint GROUP BY provider ORDER BY provider`;
   return json({ signedIn: !device,
     ...(device && { loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) }),
     channels: rows.map(row => ({
       id: String(row.id), provider: row.provider, targetId: row.target_ids[0], targetIds: row.target_ids, minChangePct: Number(row.min_change_pct),
+      ...(row.provider === "dingtalk" && { keyword: savedDingTalkKeyword(row.ding_credentials, chatId) }),
       lastStatus: row.last_status, lastStatusAt: row.last_status_at,
     })) }, 200, device ? [notificationCookie(request, "device", notificationDevice(chatId), deviceLifetimeSeconds)] : []);
 }
@@ -56,18 +68,26 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
       !Number.isInteger(minChangePct) || minChangePct < 1 || minChangePct > 100) return json({ error: "invalid_input" }, 400);
   const provider = input.provider as NotificationProvider;
   if (!notificationProviders.includes(provider)) return json({ error: "invalid_destination" }, 400);
+  const keyword = dingTalkKeyword(input.keyword);
+  if (!keyword || (input.keyword !== undefined && provider !== "dingtalk")) return json({ error: "invalid_keyword" }, 400);
   const address = provider === "pushplus" ? input.token : input.url;
   const sql = db();
-  let credentials: string, credentialHash: string;
+  let existing;
   if (address === "" && !input.secret && typeof input.id === "string") {
-    const [existing] = await sql`SELECT credentials,credential_hash FROM notification_channels
+    [existing] = await sql`SELECT credentials,credential_hash FROM notification_channels
       WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`;
     if (!existing) return json({ error: "channel_not_found" }, 404);
+  }
+  let credentials: string, credentialHash: string;
+  if (existing && input.keyword === undefined) {
     credentials = existing.credentials;
     credentialHash = existing.credential_hash;
   } else {
-    const settings = parseNotificationCredentials(provider, address, input.secret);
+    const stored = existing && decryptCredentials(existing.credentials, chatId, provider);
+    const settings = parseNotificationCredentials(provider, stored?.url ?? address, stored?.secret ?? input.secret);
     if (!settings) return json({ error: "invalid_destination" }, 400);
+    // Omit the default so existing subscriptions keep their credential hash and cooldown.
+    if (keyword !== defaultDingTalkKeyword) settings.keyword = keyword;
     credentials = encryptCredentials(settings, chatId, provider);
     credentialHash = hashCredentials(settings, chatId, provider);
   }
