@@ -120,3 +120,46 @@ test("pass only app cookies and same-origin form bodies without replaying a writ
   assert.deepEqual(response.headers.getSetCookie(), cookies);
   assert.match(response.headers.get("cache-control"), /no-store/);
 });
+
+test("only the read-only count retries on the original service, exchange forms and poll health stay paired", async t => {
+  const legacy = t.mock.method(globalThis, "fetch", async () => new Response("legacy"));
+  const service = t.mock.fn(async () => { throw Error("service interrupted"); });
+  const env = { PRIVATE_API: { fetch: service } };
+  assert.equal(await (await send("/api/simulated-follows/counts", {}, env)).text(), "legacy");
+  for (const path of ["/api/follow-account", "/api/simulated-follows", "/api/notifications",
+    "/api/notifications/login", "/api/analytics"]) {
+    const init = { method: "POST", body: "{}", headers: { origin: host } };
+    assert.equal((await send(path, init, env)).status, 503);
+  }
+  assert.equal(legacy.mock.callCount(), 1);
+  for (const path of ["/api/position-follows", "/api/trader-requests", "/api/health?check=polls"]) {
+    assert.equal(await (await send(path, {}, env)).text(), "legacy");
+  }
+  assert.equal(service.mock.callCount(), 6);
+  assert.equal(legacy.mock.callCount(), 4);
+});
+
+test("pre-rotation sessions use the original verifier before any action and never change webhook routing", async t => {
+  const { needsLegacySession } = await import("../private/sessions.mjs");
+  const { notificationDevice, notificationSession } = await import("../../lib/notifications/auth.ts");
+  const { followSessionCookie } = await import("../../lib/follows/identity.ts");
+  const before = process.env;
+  process.env = { NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32) };
+  t.after(() => { process.env = before; });
+  const cookies = () => [
+    ["/api/notifications", "__Host-pw_notification_device=" + notificationDevice("-42")],
+    ["/api/notifications", "__Host-pw_notification_session=" + notificationSession("42")],
+    ...["/api/follow-account", "/api/simulated-follows"].map(path =>
+      [path, followSessionCookie(new Request(host), "054d6ec8-562a-4d16-b985-8aa0ef83ef24").split(";")[0]]),
+  ];
+  const old = cookies();
+  process.env.NOTIFICATION_CREDENTIALS_KEY = "34".repeat(32);
+  const check = (path, cookie) => needsLegacySession(new Request(host + path, { method: "POST", headers: { cookie } }), path);
+  for (const [path, value] of old) {
+    assert.equal(check(path, value), true);
+    assert.equal(check(path, ""), false);
+    assert.equal(check("/api/telegram/webhook", value), false);
+  }
+  for (const [path, value] of cookies()) assert.equal(check(path, value), false);
+  assert.equal(check("/api/analytics", "__Host-pw_usage=old"), true);
+});

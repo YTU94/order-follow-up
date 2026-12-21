@@ -15,6 +15,8 @@ import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.t
 import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
+import { legacyApi } from "../site/legacy.mjs";
+import { needsLegacySession } from "./sessions.mjs";
 
 const routes = new Map([
   ["/api/analytics", analytics], ["/api/notifications/login", login], ["/api/notifications", notifications],
@@ -68,6 +70,7 @@ export default class PrivateApi extends WorkerEntrypoint {
     try {
       if (url.pathname === "/api/health" && method === "GET") return await health(url);
       if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
+      if (needsLegacySession(request, url.pathname)) return await legacyApi(request, true);
       const result = await route[method](request);
       const response = new Response(request.method === "HEAD" ? null : result.body, result);
       response.headers.set("X-Aoying-Source","cloudflare");
