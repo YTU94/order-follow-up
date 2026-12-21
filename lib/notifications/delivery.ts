@@ -56,7 +56,7 @@ export async function deliverWebhooks(send = sendPositionWebhook) {
       WHERE c.lease=${lease} FOR UPDATE OF c
     ), deliveries AS (
       UPDATE notification_deliveries d
-      SET finished=o."retryAfter" IS NULL,
+      SET finished=o."retryAfter" IS NULL AND o.status<>'unknown',
         due_at=CASE WHEN o."retryAfter" IS NULL THEN d.due_at ELSE now()+make_interval(secs=>o."retryAfter") END
       FROM eligible o WHERE d.id=o.delivery AND d.revision=o.revision
       RETURNING o.channel,o.status

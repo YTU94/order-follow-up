@@ -63,7 +63,7 @@ export function site(renderer) {
         if (result.ok) return result;
       } catch { /* Only the public count can be retried on the original host. */ }
     }
-    if (env.PRIVATE_API && (webhook || privateForms.has(path))) {
+    if (path === "/api/health" || webhook || (env.PRIVATE_API && privateForms.has(path))) {
       try { return await env.PRIVATE_API.fetch(request); }
       catch { return reject(503); }
     }

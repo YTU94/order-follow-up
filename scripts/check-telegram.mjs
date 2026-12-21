@@ -7,6 +7,8 @@ import { profiles } from "../lib/catalog.ts";
 import { db } from "../lib/db.ts";
 import { marketJson, parseMarketJson } from "../lib/market-storage.ts";
 import { deliverAlerts, deliverFollowExits } from "../lib/telegram/notifier.ts";
+import { deliverWebhooks } from "../lib/notifications/delivery.ts";
+import { encryptCredentials } from "../lib/notifications/credentials.ts";
 
 process.env.NEXT_PUBLIC_APP_URL ||= "https://example.com";
 const target = targetById("aoying");
@@ -88,6 +90,9 @@ if (process.argv.includes("--db")) {
   const sql=db();
   const [{n}]=await sql`SELECT count(*)::int AS n FROM telegram_subscribers`;
   assert.equal(n,0,"Use an empty test database, never a live subscriber database");
+  assert.equal((await sql`SELECT count(*)::int AS n FROM notification_channels`)[0].n, 0);
+  process.env.NOTIFICATION_CREDENTIALS_KEY = "a".repeat(64);
+  delete process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT;
   const chat=7000021, from={id:chat,username:"test"}, privateChat={id:chat,type:"private"};
   let updateId=100;
   let followUserId;
@@ -158,6 +163,8 @@ if (process.argv.includes("--db")) {
     const openUpdateId = updateId;
     assert.equal(open.wake, true);
     assert.match(open.reply.text, /全量通知/);
+    assert.deepEqual(await processUpdate({ update_id: openUpdateId,
+      message: { chat: privateChat, from, text: "/open_notif" } }), { wake: true });
     const [firstMode] = await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`;
     await command("/open_notif");
     assert.deepEqual((await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`)[0], firstMode);
@@ -203,8 +210,19 @@ if (process.argv.includes("--db")) {
     await command("/close_notif");
     assert.match((await command("/start sub_aoying")).reply.text, /已订阅/);
     assert.match((await command("/list")).reply.text, /专题订阅/);
+    const credentials = encryptCredentials({url:"https://example.invalid"}, String(chat), "discord");
+    await sql`WITH channel AS (
+      INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id)
+      VALUES(${chat},'discord',${credentials},repeat('a',64),'aoying') RETURNING id, revision
+    ) INSERT INTO notification_deliveries(channel_id,revision,event_key,event,occurred_at)
+      SELECT id,revision,'unknown','{}',now() FROM channel`;
+    const unknown = async () => ({status:"unknown"});
+    assert.equal((await deliverWebhooks(unknown)).claimed, 1);
+    assert.equal((await deliverWebhooks(unknown)).claimed, 0);
+    assert.equal((await sql`SELECT NOT finished AND due_at='infinity' AS parked FROM notification_deliveries`)[0].parked, true);
     console.log("Database verified subscriptions, delivery retries, all-trader deduplication, mute and resume.");
   } finally {
+    await sql`DELETE FROM notification_channels WHERE chat_id=${chat}`;
     if (followUserId) {
       await sql`DELETE FROM follow_exit_deliveries WHERE follow_id IN (SELECT id FROM user_follows WHERE user_id=${followUserId})`;
       await sql`DELETE FROM user_follows WHERE user_id=${followUserId}`;

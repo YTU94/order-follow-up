@@ -9,6 +9,8 @@ import * as positions from "../../app/api/position-follows/route.ts";
 import * as requests from "../../app/api/trader-requests/route.ts";
 import * as webhook from "../../app/api/telegram/webhook/route.ts";
 import { db } from "../../lib/db.ts";
+import { readTraderArchiveProgress } from "../../lib/trader-archive.ts";
+import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
 import { notificationKey } from "../../lib/notifications/credentials.ts";
 import { deliverWebhooks, webhookBatchSize } from "../../lib/notifications/delivery.ts";
 import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
@@ -19,6 +21,7 @@ import { legacyApi } from "../site/legacy.mjs";
 import { needsLegacySession } from "./sessions.mjs";
 
 const routes = new Map([
+  ["/api/health", { GET: request => health(new URL(request.url)) }],
   ["/api/analytics", analytics], ["/api/notifications/login", login], ["/api/notifications", notifications],
   ["/api/follow-account", account], ["/api/simulated-follows", follows], ["/api/simulated-follows/counts", counts],
   ["/api/position-follows", positions], ["/api/trader-requests", requests], ["/api/telegram/webhook", webhook],
@@ -68,7 +71,6 @@ export default class PrivateApi extends WorkerEntrypoint {
     if (method === "POST" && route !== webhook && request.headers.get("origin") !== url.origin)
       return new Response(null, { status:403 });
     try {
-      if (url.pathname === "/api/health" && method === "GET") return await health(url);
       if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
       if (needsLegacySession(request, url.pathname)) return await legacyApi(request, true);
       const result = await route[method](request);
@@ -78,6 +80,17 @@ export default class PrivateApi extends WorkerEntrypoint {
       response.headers.delete("Vercel-CDN-Cache-Control");
       return response;
     } catch { return new Response(null, { status:503 }); }
+  }
+
+  async checkTelegram() {
+    if (!ready(this.env)) throw Error("Private service not ready");
+    const [bot, progress, [jobs]] = await Promise.all([
+      telegramSetupApi(this.env.TELEGRAM_BOT_TOKEN, "getMe"),
+      readTraderArchiveProgress(),
+      db()`SELECT count(*)::int AS n FROM cf_jobs WHERE job IN ('telegram','daily')`,
+    ]);
+    return bot.username === this.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME && bot.supports_inline_queries === true &&
+      jobs.n === 2 && [...progress.values()].every(item => item?.current);
   }
 
   async poll(slot) {
@@ -106,19 +119,20 @@ export default class PrivateApi extends WorkerEntrypoint {
     return result.active ? "active" : "idle";
   }
 
-  async cleanup() {
+  async cleanup(slot) {
     if (!ready(this.env)) throw Error("Private service not ready");
     const sql = db();
-    const [lease] = await sql`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare' AND leased_until>now()`;
+    const [lease] = await sql`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare'
+      AND slot=${slot} AND leased_until>now()`;
     if (!lease) throw Error("Archive lease expired");
     await sql.transaction([
       sql`DELETE FROM product_events WHERE occurred_at < now()-interval '90 days'`,
       sql`DELETE FROM product_visitors WHERE last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 90`,
       sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
-      sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days'`,
-      sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
+      sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
       sql`DELETE FROM notification_logins WHERE expires_at < now()`,
-      sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days'`,
+      sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days' AND status<>'unknown'`,
       sql`DELETE FROM tg_bind_tokens WHERE expires_at < now()`,
     ]);
   }

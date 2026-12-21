@@ -24,7 +24,16 @@ try {
     assert.equal(result.status, status, path);
     await result.body?.cancel();
   }
-  console.log("Private service route and origin checks passed");
+  for (const [body, status] of [["{}", 400], ["x".repeat(65537), 413],
+    [JSON.stringify({ update_id: 1, inline_query: { id: "fixture", query: "???" } }), 200]]) {
+    const result = await fetch("http://127.0.0.1:18796/api/telegram/webhook", {
+      method: "POST", headers: { "x-telegram-bot-api-secret-token": "fixture-only" }, body,
+    });
+    assert.equal(result.status, status);
+    if (status === 200) assert.equal((await result.json()).method, "answerInlineQuery");
+    else await result.body?.cancel();
+  }
+  console.log("Private service route, origin and signed webhook checks passed");
 } finally {
   await worker.stop();
 }

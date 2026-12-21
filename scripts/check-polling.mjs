@@ -137,6 +137,7 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   let active = true;
   let webhookOnly = false;
   let followOnly = false;
+  let archiveUnavailable = false;
   const observed = [];
   let webhookEnqueue = false;
   let followExitEvents = [];
@@ -162,6 +163,7 @@ test("Telegram renews its tick beyond message retention and resumes collection w
       return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
     }
     if (query.startsWith("SELECT packet FROM watch_feed")) {
+      if (archiveUnavailable) throw Error("archive unavailable");
       assert.equal(queued.length, 1, "Schedule the next tick before reading archived positions");
       const time = new Date().toISOString();
       const progress = { checkedAt: time, current: { state: "fresh", snapshot: {
@@ -222,6 +224,16 @@ test("Telegram renews its tick beyond message retention and resumes collection w
 
   active = false;
   assert.deepEqual(await pollSubscribers(batchId), { active: false, sent: 0 });
+  assert.deepEqual(queued, []);
+
+  const before = process.env.CF_PRIVATE_SERVICE;
+  t.after(() => {
+    if (before === undefined) delete process.env.CF_PRIVATE_SERVICE;
+    else process.env.CF_PRIVATE_SERVICE = before;
+  });
+  process.env.CF_PRIVATE_SERVICE = "1";
+  active = archiveUnavailable = true;
+  await assert.rejects(pollSubscribers(batchId, async () => ({ sent: 0 })), /feed could not be processed/);
   assert.deepEqual(queued, []);
 });
 

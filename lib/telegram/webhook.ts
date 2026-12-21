@@ -97,7 +97,8 @@ export async function processUpdate(update: Update) {
   const checkSubscriptions = cmd === "start" || cmd === "list";
   const wake = activeMode === "all" ? cmd === "open_notif" || checkSubscriptions :
     activeMode !== "off" && (cmd === "sub" ? rows.some(row => row.target_id === targetId) : checkSubscriptions && rows.length > 0);
-  if (!results.at(-2)!.length && !wake) return {};
+  // A retry may still need to wake the old queue, but must not send a second reply.
+  if (!results.at(-2)!.length) return wake ? { wake } : {};
   const row = rows.find(r => r.target_id === targetId);
   if (cb) return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, text: cmd === "unsub" ? "已取消订阅" :
     cmd === "threshold" ? (row ? `阈值已调整为 ${threshold}%` : "此订阅已取消") : "此按钮已失效" } };

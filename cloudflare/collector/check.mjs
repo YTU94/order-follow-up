@@ -6,7 +6,8 @@ import { profiles } from "../../lib/catalog.ts";
 test("UTC minutes cover every profile, stagger X and notifications, and archive once", () => {
   const counts = {};
   for (let slot = 0; slot < 1440; slot++) {
-    const { due } = jobs(slot * 60000);
+    const { due, initial } = jobs(slot * 60000);
+    assert.deepEqual(initial, slot > 91 && slot < 1439 ? ["preflight","daily"] : ["preflight"]);
     assert.notEqual(due.includes("x"), due.includes("telegram"));
     if (due.includes("daily")) assert.equal(slot, 91);
     for (const key of due) counts[key] = (counts[key] ?? 0) + 1;

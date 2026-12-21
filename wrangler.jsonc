@@ -11,6 +11,7 @@
   "alias": { "@vercel/functions": "./cloudflare/site/cache.mjs" },
   "workers_dev": true,
   "preview_urls": false,
+  "vars": { "BOT_INBOUND": "on" },
   "services": [{ "binding": "PRIVATE_API", "service": "aoying-position-watch-private" }],
   "assets": {
     "directory": ".open-next/assets",

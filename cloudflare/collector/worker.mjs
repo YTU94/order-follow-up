@@ -1,11 +1,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { channels, profiles } from "../../lib/catalog.ts";
 import { db } from "../../lib/db.ts";
-import { hasHistory } from "../../lib/site.ts";
+import { hasChanges, hasHistory } from "../../lib/site.ts";
 import { traderProgress } from "../../lib/trader-archive.ts";
 import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshXActivity } from "../../lib/upstream.ts";
-import { recordArchive } from "../../lib/production-health.ts";
+import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
 import { jobs, runJob, validRole } from "./jobs.mjs";
 import { scope } from "./runtime.mjs";
@@ -22,21 +22,28 @@ export class Collector extends WorkerEntrypoint {
     return scope.run(new Map(), () => runJob(db(), job, slot, async () => {
       if (job === "preflight") {
         const okx = profiles.find(p => p.key === "aoying-okx");
-        const [current, history, previous] = await Promise.all([
+        const [current, history, previous, telegram] = await Promise.all([
           collectPositions(okx, "current"), collectPositions(okx, "history"), traderProgress(okx),
+          this.env.PRIVATE_API.checkTelegram(),
         ]);
+        if (!telegram) return "telegram_failed";
         return previous && current.state === "fresh" && history.state === "fresh" ? "fresh" : "failed";
       }
       if (job === "x") return (await refreshXActivity()).state;
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);
       if (job === "daily") {
+        const day = new Date(slot * 60000).toISOString().slice(0, 10);
+        const scheduled = jobs(slot * 60000).due.includes("daily");
+        // The first handover may repair today's incomplete report, never repeat the retention sweep.
+        if (!scheduled && (await readArchiveReport(day))?.ok !== false) return "skipped";
         const rows = (await Promise.all([...profiles, ...channels].map(item =>
           this.ctx.exports.Collector.archive(item.key)))).flat();
-        const day = new Date(slot * 60000).toISOString().slice(0, 10);
-        await trimArchive();
-        await db()`DELETE FROM public_statements WHERE posted_at<now()-interval '90 days'`;
-        await this.env.PRIVATE_API.cleanup();
         const report = await recordArchive(day, rows.map(r => r.key), rows);
+        if (scheduled) {
+          await trimArchive();
+          await db()`DELETE FROM public_statements WHERE posted_at<now()-interval '90 days'`;
+          await this.env.PRIVATE_API.cleanup(slot);
+        }
         return report.ok ? "fresh" : "incomplete";
       }
       const profile = profiles.find(p => p.key === job);
@@ -62,7 +69,7 @@ export class Collector extends WorkerEntrypoint {
     else {
       await add(feedKeys.position(profile, "current"), positionFeed(profile, "current"));
       if (hasHistory(profile)) await add(feedKeys.position(profile, "history"), positionFeed(profile, "history"));
-      await add(feedKeys.change(profile), changeFeed(profile));
+      if (hasChanges(profile)) await add(feedKeys.change(profile), changeFeed(profile));
     }
     return rows;
   }
@@ -71,8 +78,9 @@ export class Collector extends WorkerEntrypoint {
 export default {
   async scheduled({ scheduledTime, cron }, env, ctx) {
     if (cron !== "* * * * *" || !enabled(env)) throw Error("Invalid schedule or binding");
-    const { slot, due } = jobs(scheduledTime);
-    const tasks = await db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (job='preflight' AND slot=-1))`;
+    const { slot, due, initial } = jobs(scheduledTime);
+    const tasks = await db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND
+      (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
     const results = await Promise.allSettled(tasks.map(({ job }) => ctx.exports.Collector.execute(job, slot)));
     if (results.some(r => r.status === "rejected")) throw Error("Collection incomplete");
   },

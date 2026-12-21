@@ -2,6 +2,7 @@ import { marketJson } from "../market-storage.ts";
 import { db } from "../db.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { traderSlug } from "../topics.ts";
+import { readTraderPositions } from "../trader-archive.ts";
 import { positionFeed } from "../upstream.ts";
 import { followExitEvents, observationEvents, quantities, telegramEvents, type Observation } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
@@ -10,7 +11,9 @@ import { wakePoll } from "./schedule.ts";
 import { allTradersTarget, subscriptionTargetIds, targetById, telegramTargetIds } from "./targets.ts";
 
 async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
-  const reading = await positionFeed(profile, "current");
+  // A failed Neon query must fail the Worker tick instead of looking like an idle feed.
+  const read = process.env.CF_PRIVATE_SERVICE === "1" ? readTraderPositions : positionFeed;
+  const reading = await read(profile, "current");
   if (!reading.snapshot || reading.state === "stale") return;
   const { updatedAt, source } = reading.snapshot;
   const maxAge = 10 * 60_000;

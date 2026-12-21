@@ -121,7 +121,28 @@ test("pass only app cookies and same-origin form bodies without replaying a writ
   assert.match(response.headers.get("cache-control"), /no-store/);
 });
 
-test("only the read-only count retries on the original service, exchange forms and poll health stay paired", async t => {
+test("webhook and job health use only the private service, even on failure", async t => {
+  t.mock.method(globalThis, "fetch", () => { throw Error("unexpected legacy request"); });
+  const path = "/api/telegram/webhook";
+  const env = { BOT_INBOUND: "on", PRIVATE_API: { fetch: async request => {
+    if (request.method === "POST") {
+      assert.equal(request.headers.get("x-telegram-bot-api-secret-token"), "fixture");
+      assert.equal(await request.text(), "{}");
+    }
+    return new Response("private");
+  } } };
+  const post = { method: "POST", headers: { "x-telegram-bot-api-secret-token": "fixture" }, body: "{}" };
+  assert.equal((await send(path, {}, env)).status, 405);
+  assert.equal(await (await send(path, post, env)).text(), "private");
+  for (const check of ["archive", "polls"]) {
+    assert.equal(await (await send("/api/health?check=" + check, {}, env)).text(), "private");
+  }
+  env.PRIVATE_API.fetch = () => { throw Error("interrupted"); };
+  assert.equal((await send(path, post, env)).status, 503);
+  assert.equal((await send("/api/health?check=polls", {}, env)).status, 503);
+});
+
+test("only the read-only count retries on the original service, exchange forms stay paired", async t => {
   const legacy = t.mock.method(globalThis, "fetch", async () => new Response("legacy"));
   const service = t.mock.fn(async () => { throw Error("service interrupted"); });
   const env = { PRIVATE_API: { fetch: service } };
@@ -132,11 +153,11 @@ test("only the read-only count retries on the original service, exchange forms a
     assert.equal((await send(path, init, env)).status, 503);
   }
   assert.equal(legacy.mock.callCount(), 1);
-  for (const path of ["/api/position-follows", "/api/trader-requests", "/api/health?check=polls"]) {
+  for (const path of ["/api/position-follows", "/api/trader-requests"]) {
     assert.equal(await (await send(path, {}, env)).text(), "legacy");
   }
   assert.equal(service.mock.callCount(), 6);
-  assert.equal(legacy.mock.callCount(), 4);
+  assert.equal(legacy.mock.callCount(), 3);
 });
 
 test("pre-rotation sessions use the original verifier before any action and never change webhook routing", async t => {
