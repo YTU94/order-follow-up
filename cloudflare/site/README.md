@@ -1,32 +1,50 @@
 # Cloudflare 正式站
 
-[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
+[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，使用不同的 Neon 数据库角色。
 
-## aywatch.pages.dev
-
-Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接收正式域名的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram webhook 保持原地址，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
-
-更新网页 Worker 后，Pages 自动访问新版本。调整域名入口、专题或分享图时，在仓库根目录运行以下命令。第二条命令仅发布 Pages，不会推送 Git 分支。
-
-```sh
-npm run build:pages
-(cd cloudflare/pages && ../../node_modules/.bin/wrangler pages deploy public --project-name aywatch --branch main)
-node scripts/verify-live.mjs https://aywatch.pages.dev
-```
-
-也可在 Pages 控制台直接上传 `cloudflare/pages/public/` 内的 `_worker.js` 和 `share/`，压缩包根目录直接放这两项。发布后核对首页规范网址、战报二维码、分享图、登录 Cookie 和归档检查。发生故障时可使用原网页地址，并在 Pages 部署记录中回退至上一个已验证版本，无需改动数据库、Telegram 或采集任务。
-
-2026-12-21 上线版本 `cb5512c3`，对应网页 Worker `c8a12610`。6 个账户、5 个历史入口和 8 个动态频道回归通过，11 张分享图与构建结果一致。登录初始化返回 200，异域 POST 返回 403。归档为 24/24。
+[维护手册](../../MAINTENANCE.md) · [构建和核对](#构建和核对) · [数据库授权](#数据库授权与部署顺序) · [发布](#发布与采集交接) · [回退](#交接与回退) · [Pages](#aywatchpagesdev) · [历史记录](#历史交接记录)
 
 ## 当前交接范围
 
 - 网页、RSC、脚本、样式、站点地图和分享图片来自 Cloudflare。11 张分享图在构建时生成。在线生成专题图片曾触发错误 1102。公开页面不缓存浏览器隐私数据。
 - 仓位、历史、持仓过程、共识、交易员时间线由只读接口直查 Neon。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
 - OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
-- 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。btc7875 只能按原帖 ID [补录](../../README.md#数据来源与存储)。
+- 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。btc7875 只能按原帖 ID [补录](../../MAINTENANCE.md#补录公开动态)。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
-- Telegram 回调固定为 https://linyi798.xyz/api/telegram/webhook 。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
-- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入已有 Neon 表，查询见 scripts/product-metrics.sql。原域名仅保留撤回接口，历史平台报表留在原平台。
+- Telegram 回调固定为 `https://linyi798.xyz/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
+- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入已有 Neon 表，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
+
+## 构建和核对
+
+在 Node.js 24 的干净检出中执行。只传公开配置进行构建。勿向构建目录放入生产密钥、数据库连接或 Wrangler 令牌。
+
+```sh
+npm ci
+npm run build
+node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs
+node cloudflare/private/check.mjs
+npm run build:cf
+npx wrangler deploy --dry-run --no-autoconfig
+npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
+npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
+node scripts/verify-live.mjs https://linyi798.xyz
+```
+
+核实 Wrangler 账户、现有版本和绑定后，用对应配置去掉 --dry-run 发布。网页仅需 CF_READER_DATABASE_URL。采集端仅需 CF_COLLECTOR_DATABASE_URL。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
+
+## 数据库授权与部署顺序
+
+在[业务表迁移](../../MAINTENANCE.md#新建业务表)完成后，首次安装时在事务内执行 [reader.sql](reader.sql) 和 [requests.sql](requests.sql)，再执行[采集器授权脚本](../collector/install.sql)。密码由安全随机数生成，在相应事务内参数化设置 `aoying.reader_password` 或 `aoying.collector_password`。不要重复执行建角色语句。`cf_jobs.owner` 仅由管理员修改，业务 Worker 不得自行取得任务所有权。数据库管理员连接不能写入 Worker。新增账户时同步检查目录、策略、分配行及读写测试。
+
+[私有服务](../private/)仅限服务绑定调用。核对机器人身份、旧站 Webhook 和通知凭据后，用 `aoying.private_password` 执行[私有服务授权脚本](../private/install.sql)。通过加密绑定提供 `CF_PRIVATE_DATABASE_URL`、`NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET`。私有角色不能访问 `notification_rotation`。
+
+2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，旧站可在用户回访时续签设备及跟单 Cookie。不同域名的 Cookie 和浏览器本地存储相互隔离。
+
+旧站保留 NOTIFICATION_CREDENTIALS_KEY 和 NOTIFICATION_CREDENTIALS_KEY_NEXT。新站仅用后者的值作为 NOTIFICATION_CREDENTIALS_KEY。回退时保留 2391cd5 或后续兼容版本，先停新入口，等投递租约结束，仅可交换版本仍一致且已核验的记录。不得覆盖后续修改的通知配置。保留恢复摘要、跟单、游标和投递去重记录。
+
+新站的 CRON_SECRET 和 TELEGRAM_WEBHOOK_SECRET 各自独立生成。旧站继续使用原值。切换前重新检查 position_follow_verifications、匿名统计偏好和未过期挑战，保留旧站的隐私管理入口。切换 Telegram 时须同步注册新 webhook 和 secret_token，保留待处理更新。不得将旧签名的匿名设备直接视为新设备，先确认已完成续签或保留原站管理入口。
+
+网页与采集端都需要名为 PRIVATE_API 的服务绑定，指向 aoying-position-watch-private。缺少绑定时，依赖私有服务的表单 API 返回 503，Telegram 入站路由不可用。[网页入口](worker.mjs)不会向旧站重放请求。不要在后台绑定验证前移交 daily 或 telegram。订阅使用原有事务发件箱和按目标去重，满批次分传输方式处理，未确认结果保留待核查。入站启用还需在网页配置 BOT_INBOUND=on，并验证签名拒绝、更新去重、旧入口停用和 Telegram getWebhookInfo。不要丢弃在途更新。
 
 ## 发布与采集交接
 
@@ -38,7 +56,45 @@ node scripts/verify-live.mjs https://aywatch.pages.dev
 2. 在原采集完成后，把该账户从 vercel 改为 hold。等旧请求结束，核对上轮快照未变、原端已跳过、成交簿和补充数据可读。确认没有活跃租约后把主任务改为 cloudflare。连续核对两轮、历史刷新、持仓过程与消息积压。
 3. 回退先将主任务改为 hold。等租约释放，再把主任务交还 vercel，补充任务会自动跳过。保留游标、事件和投递记录，复核两轮。网站故障回退到保留私有绑定的版本，切勿回退到自动生成的默认 OpenNext 包。
 
-## 2026-12-21 星辰动态与归档修复（北京时间）
+## 交接与回退
+
+1. 核实原端包含 5a2bcd7 的归属检查，且生产配置可读取 cf_jobs。先将选定任务由 vercel 改为 hold，只影响这些任务。记录旧端最后提交，核实队列、租约、游标和待投递项，等待旧请求结束。
+2. 在没有活动租约的条件下将 hold 改为 cloudflare。使用下面的只读查询检查连续两轮及业务存档，不以部署成功作为采集完成的证明。hold 和 cloudflare 下旧端都跳过任务。
+3. 异常时先将对应行改为 hold，确认在途结束，保留游标、交易事件、去重和未知回执。再恢复 vercel。需要重新启动已停止的队列时，通过受保护的旧端 POST /api/cron/collect 提交 {"seed":true}。核实两轮后再处理其他任务。先恢复所有任务所有权再回滚旧端到不含检查的版本。
+4. 私有接口异常时先检查 `PRIVATE_API` 与 `BOT_INBOUND`。网页回退选择已验证且保留私有服务绑定的版本。网页回退不会移交采集，也不会切换 Telegram Webhook。
+
+```sql
+SELECT job, owner, slot, leased_until > now() AS busy, finished_at, state, prior_at, prior_state
+FROM cf_jobs ORDER BY job;
+SELECT feed_key, collected_at, packet->'current'->>'state', packet->'history'->>'state', packet->>'state'
+FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key='activity/x';
+```
+
+[免费版限制](https://developers.cloudflare.com/workers/platform/limits/) 按账户和单次调用计算。短窗口回归不能证明 CPU P99、全天余量或连续 72 小时稳定性。保留故障响应和源状态，不得据此声称已完全脱离 Vercel。
+
+## aywatch.pages.dev
+
+Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接受发往 `aywatch.pages.dev` 的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram Webhook 仍指向 `linyi798.xyz`，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
+
+更新网页 Worker 后，Pages 自动访问新版本。调整域名入口、专题或分享图时，在仓库根目录运行以下命令。第二条命令仅发布 Pages，不会推送 Git 分支。
+
+```sh
+npm run build:pages
+(cd cloudflare/pages && ../../node_modules/.bin/wrangler pages deploy public --project-name aywatch --branch main)
+node scripts/verify-live.mjs https://aywatch.pages.dev
+```
+
+也可在 Pages 控制台直接上传 `cloudflare/pages/public/` 内的 `_worker.js` 和 `share/`，压缩包根目录直接放这两项。发布后核对首页规范网址、战报二维码、分享图、登录 Cookie 和归档检查。发生故障时可使用原网页地址，并在 Pages 部署记录中回退至上一个已验证版本，无需改动数据库、Telegram 或采集任务。
+
+## 历史交接记录
+
+以下版本号、检查结果和回退方案对应当时的部署。当前操作请参考上方的[发布与采集交接](#发布与采集交接)和[交接与回退](#交接与回退)。
+
+### 2026-12-21 Pages 入口
+
+上线版本 `cb5512c3`，对应网页 Worker `c8a12610`。6 个账户、5 个历史入口和 8 个动态频道回归通过，11 张分享图与构建结果一致。登录初始化返回 200，异域 POST 返回 403。归档为 24/24。
+
+### 2026-12-21 星辰动态与归档修复（北京时间）
 
 公开主页请求返回 200，但没有原创时间线。上次成功采集为 12 月 18 日 21:41，最新原帖发表于 16 日。对照主页至原有首条，核实 19 日两条、20 日一条，逐条经 X oEmbed 确认作者、链接和正文。两张原图来自公开帖详情。按原帖 ID 合并后为 8 条，发言表新增 3 条，保留实际发帖时间，不推测首次观测时间。此方法不能自动发现新 ID。
 
@@ -48,7 +104,7 @@ node scripts/verify-live.mjs https://aywatch.pages.dev
 
 15:20 仅重新发布网页 Worker，版本 `c8a12610` 已接收全部流量。构建源为 `git merge-tree --write-tree 34d5a67 60ed5ca` 的结果，另从 `91d4361` 取入 `lib/x-posts.ts`、`scripts/check-copy-trades.mjs` 和 `scripts/repair-btc7875.mjs`。保留新版资金占比、推荐卡片和页脚导航，恢复只读数据库入口、PRIVATE_API 和 BOT_INBOUND。线上回归覆盖 6 个账户、5 个历史入口和 8 个动态频道，失败 0 项。星辰接口由 Neon 返回 8 条存档，状态为 stale。当日归档 24/24，轮询检查正常。采集和私有服务版本未变，临时 Wrangler 登录已撤销。
 
-## 2026-12-21 后台交接记录（北京时间）
+### 2026-12-21 后台交接记录（北京时间）
 
 网页版本 5654d84c，私有服务版本 696f57d8，采集版本 0131e37c，对应功能分支提交 a897ad6。采集和私有服务都已关闭公网入口。原端仍为 00df431。
 
@@ -60,31 +116,33 @@ node scripts/verify-live.mjs https://aywatch.pages.dev
 
 站点回归覆盖 6 个仓位、5 个历史和 8 个动态入口，未发现新失败。功能分支通过 npm run build、12 项 Worker 回归、私有服务签名测试和三份构建预检。本次临时 Wrangler 登录已撤销。交接前回退版本为网页 2b783008、私有服务 7b14213e 和采集端 08c7b159，回滚这些版本前必须先移交新任务和切回 webhook。
 
-## 2026-12-21 Telegram 和日归档交接准备（北京时间）
+### 2026-12-21 Telegram 和日归档交接准备（北京时间）
 
 11:49 至 11:56 只读核对时，Telegram 仍注册在 Vercel，待处理更新为 0。轮询和日归档的所有者均为 vercel。以下是新版本的操作顺序，线上归属以 cf_jobs 和 Telegram getWebhookInfo 为准。
 
 1. 依次发布 private、collector，保留现有加密绑定和分钟 Cron。只有网页和采集器通过 PRIVATE_API 访问私有服务。仅在 preflight 没有租约时将其 slot 设为 -1，等待下一轮确认 getMe、Inline 模式、6 户快照和任务读取权限。业务任务的 slot 不重置。
-2. 逐项按下方交接步骤转移 daily 和 telegram。日归档使用 Neon 中按账户提交的仓位、历史和变动，动态仍按原渠道刷新。首次接管且当天已有失败报告时，UTC 01:31 后补跑一次，不重复清理。常规清理仅在 UTC 01:31 执行。核对 watch_daily 的实际键和缺项，不能把旧动态算成新归档。
+2. 逐项按[交接步骤](#交接与回退)转移 daily 和 telegram。日归档使用 Neon 中按账户提交的仓位、历史和变动，动态仍按原渠道刷新。首次接管且当天已有失败报告时，UTC 01:31 后补跑一次，不重复清理。常规清理仅在 UTC 01:31 执行。核对 watch_daily 的实际键和缺项，不能把旧动态算成新归档。
 3. 订阅在 UTC 奇数分钟检查，全量订阅、独立渠道和跟单退出提醒复用原发件箱。旧端最长执行 60 秒，交接时确认没有在途租约。连续两轮核对 cf_jobs、telegram_observations 和发件箱，未知回执保持隔离，禁止自动重发。
 4. 发布网页后验证 /api/health?check=polls 和 /api/health?check=archive 来自 Cloudflare。检查 webhook 错误签名返回 401，签名正确的空对象返回 400。确认旧注册无自定义证书、并发为 1、更新类型为 message、inline_query、callback_query。用新站地址和新密钥调用 [setWebhook](https://core.telegram.org/bots/api#setwebhook)，保留待处理更新。核对 getWebhookInfo、积压和最近错误。不要向真实会话发送探测消息。
-5. 回退入站时先验证原入口可用，使用与该入口匹配的 secret_token 重新注册原地址，保留更新。旧密钥不能导出，若无法在旧端执行注册，先在旧端安全轮换对应的密钥并重新部署验证。确认 Telegram 注册已切回后再关闭新入口。回退定时任务按下方步骤单独移交。
+5. 回退入站时先验证原入口可用，使用与该入口匹配的 secret_token 重新注册原地址，保留更新。旧密钥不能导出，若无法在旧端执行注册，先在旧端安全轮换对应的密钥并重新部署验证。确认 Telegram 注册已切回后再关闭新入口。回退定时任务按[交接步骤](#交接与回退)单独移交。
 
 隔离 PostgreSQL 回放验证了重复订阅指令、模拟发送、超时未知回执、过期快照、失效租约和清理。模拟 UTC 01:31 同一时间槽执行两次，只清理一次。6 户和 8 个动态来源共有 25 个候选项，剔除不公开的当期仓位后应归档 24 项。模拟缺一项时报告 23/24，恢复后为 24/24。线上 12 月 19 日至 21 日的报告均为 23/24，今天缺少的 activity/btc7875 最后成功采集于 12 月 18 日。
 
-### 币安采集限制
+#### 币安采集限制
 
 在提交 a7ba26d 的 72 小时记录中，爽翻天的 Cloudflare 仓位检查成功 0/4320、历史 0/1080，详情接口返回 403。原端仍能保存其历史，当前仓位未公开。其余四户的公开监测快照可用，五户的成交簿仍依赖币安网页接口。11:56 查询 Neon，五份成交簿均为 fresh，距检查约 76 至 77 秒。只迁这四户的主任务会漏掉成交簿更新，影响持仓过程。
 
 [币安跟单 API](https://developers.binance.com/docs/copy_trading/future-copy-trading)列出用户状态和带单交易对白名单。[合约仓位 V3](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Position-Information-V3)需要账户授权。未找到可替换任意第三方组合仓位、成交和历史的官方公开接口。保留原采集，待获取有权使用的等价数据源后，逐户比对公开性、数量精度、成交明细和历史分页，再交接。禁止把拒绝访问或不公开解释成空仓。
 
-## 2026-12-21 私有服务部署记录（北京时间）
+### 2026-12-21 私有服务部署记录（北京时间）
 
 11:43，网页版本 2b783008，私有服务版本 7b14213e，采集版本仍为 08c7b159。功能分支 93840f1 包含原站 00df431 的钉钉自定义关键词功能。网页只保留只读数据库密钥。私有服务关闭公网入口和预览地址，独立保存五项加密配置，使用 aoying_cf_private 访问 Neon。采集调度和机器人入口未变更。
 
 先发布跟单计数，确认两站结果一致后再接入其他私有请求。实测 3 条通知凭据、2 个跟单账户和 3 笔跟单通过只读核验。新站登录链接的机器人和签名匹配。未登录写入和跨站请求被拒绝，失效会话交回原站校验。未发送测试通知。公开站回归覆盖 6 个仓位、5 个历史入口和 8 个动态频道。轮询健康检查成功。接入前后当天日归档均为 23/24，btc7875 当日无新归档，爽翻天未公开的当前仓位不计入分母。
 
-## 2026-12-20 交接记录（北京时间）
+当时的网页回退版本 `15a9b82b-58c3-4b3a-b1cc-09faf260aaa6` 将私有接口全部转至原站，`ba272b6c-79c7-4693-b1ad-03c3acb7ffda` 仅保留新站跟单计数。这两个版本均早于私有服务交接。
+
+### 2026-12-20 交接记录（北京时间）
 
 网页版本 15a9b82b、采集版本 08c7b159。原端 GitHub main 和 Vercel 生产提交同为 5a2bcd7。交接前先暂停两个任务。22:54:55 鎏渊已更新，OKX 仍停在 22:53:56，确认旧端跳过该账户。Cloudflare 初次接手时，OKX 和 X 分别间隔约 100 秒和 154 秒，后续记录如下。
 
@@ -94,51 +152,3 @@ node scripts/verify-live.mjs https://aywatch.pages.dev
 | 熬鹰 X | 22:56:36、22:58:36 | 连续 2 轮 fresh，间隔 120 秒 |
 
 22:58:42 原站提交对应的任务健康检查返回 HTTP 200，X 为 fresh，Telegram 为 active。站点回归两次通过，覆盖 6 个当前仓位、5 个历史入口、8 个动态频道和专题分享图。爽翻天当前仓位属未公开，btc7875 显示历史快照。鎏渊 ANTUSDT 空仓 7000，持仓中，5 条已知变化。共识参与 5 个账户。首屏一次 503 后复测正常。私有服务仅在本地用合成密钥验证，私有角色安装测试已回滚。没有迁移 Telegram webhook、清除业务记录、发送测试通知或升级套餐。
-
-## 构建和核对
-
-在 Node.js 24 的干净检出中执行。只传公开配置进行构建。勿向构建目录放入生产密钥、数据库连接或 Wrangler 令牌。
-
-```sh
-npm ci
-npm run build
-node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs
-node cloudflare/private/check.mjs
-NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=positionWatchUp_bot npm run build:cf
-npx wrangler deploy --dry-run --no-autoconfig
-npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
-npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
-node scripts/verify-live.mjs https://linyi798.xyz
-```
-
-核实 Wrangler 账户、现有版本和绑定后，用对应配置去掉 --dry-run 发布。网页仅需 CF_READER_DATABASE_URL。采集端仅需 CF_COLLECTOR_DATABASE_URL。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
-
-## 数据库授权与部署顺序
-
-首次安装时在事务内执行 reader.sql 和 requests.sql，再执行 ../collector/install.sql。密码由安全随机数生成，在相应事务内参数化设置 aoying.reader_password 或 aoying.collector_password。不要重复执行建角色语句。cf_jobs.owner 仅由管理员修改，业务 Worker 不得自行取得任务所有权。数据库管理员连接不能写入 Worker。新增账户时同步检查目录、策略、分配行及读写测试。
-
-../private 是仅限服务绑定调用的私有处理端。核对机器人身份、旧站 webhook 和通知凭据后，用 aoying.private_password 安装 ../private/install.sql。通过加密绑定提供 CF_PRIVATE_DATABASE_URL、NOTIFICATION_CREDENTIALS_KEY、CRON_SECRET、TELEGRAM_BOT_TOKEN、TELEGRAM_WEBHOOK_SECRET。私有角色不能访问 notification_rotation。
-
-2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，旧站可在用户回访时续签设备及跟单 Cookie。不同域名的 Cookie 和浏览器本地存储相互隔离。
-
-旧站保留 NOTIFICATION_CREDENTIALS_KEY 和 NOTIFICATION_CREDENTIALS_KEY_NEXT。新站仅用后者的值作为 NOTIFICATION_CREDENTIALS_KEY。回退时保留 2391cd5 或后续兼容版本，先停新入口，等投递租约结束，仅可交换版本仍一致且已核验的记录。不得覆盖后续修改的通知配置。保留恢复摘要、跟单、游标和投递去重记录。
-
-新站的 CRON_SECRET 和 TELEGRAM_WEBHOOK_SECRET 各自独立生成。旧站继续使用原值。切换前重新检查 position_follow_verifications、匿名统计偏好和未过期挑战，保留旧站的隐私管理入口。切换 Telegram 时须同步注册新 webhook 和 secret_token，保留待处理更新。不得将旧签名的匿名设备直接视为新设备，先确认已完成续签或保留原站管理入口。
-
-网页与采集端都需要名为 PRIVATE_API 的服务绑定，指向 aoying-position-watch-private。未配置时网页只对明确列出的业务 API 使用原站。不要在后台绑定验证前移交 daily 或 telegram。订阅使用原有事务发件箱和按目标去重，满批次分传输方式处理，未确认结果保留待核查。入站启用还需在网页配置 BOT_INBOUND=on，并验证签名拒绝、更新去重、旧入口停用和 Telegram getWebhookInfo。不要丢弃在途更新。
-
-## 交接与回退
-
-1. 核实原端包含 5a2bcd7 的归属检查，且生产配置可读取 cf_jobs。先将选定任务由 vercel 改为 hold，只影响这些任务。记录旧端最后提交，核实队列、租约、游标和待投递项，等待旧请求结束。
-2. 在没有活动租约的条件下将 hold 改为 cloudflare。使用下面的只读查询检查连续两轮及业务存档，不以部署成功作为采集完成的证明。hold 和 cloudflare 下旧端都跳过任务。
-3. 异常时先将对应行改为 hold，确认在途结束，保留游标、交易事件、去重和未知回执。再恢复 vercel。需要重新启动已停止的队列时，通过受保护的旧端 POST /api/cron/collect 提交 {"seed":true}。核实两轮后再处理其他任务。先恢复所有任务所有权再回滚旧端到不含检查的版本。
-4. 私有接口异常时先将网页退回 15a9b82b-58c3-4b3a-b1cc-09faf260aaa6，保留公开 SSR 和只读绑定。此版本的私有接口全部走原站。若只保留新站跟单计数，可使用 ba272b6c-79c7-4693-b1ad-03c3acb7ffda。保留原站双密钥版本和数据库记录，网页回退不会移交采集。
-
-```sql
-SELECT job, owner, slot, leased_until > now() AS busy, finished_at, state, prior_at, prior_state
-FROM cf_jobs ORDER BY job;
-SELECT feed_key, collected_at, packet->'current'->>'state', packet->'history'->>'state', packet->>'state'
-FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key='activity/x';
-```
-
-[免费版限制](https://developers.cloudflare.com/workers/platform/limits/) 按账户和单次调用计算。短窗口回归不能证明 CPU P99、全天余量或连续 72 小时稳定性。保留故障响应和源状态，不得据此声称已完全脱离 Vercel。

@@ -1,0 +1,130 @@
+# 熬鹰仓位观察维护手册
+
+[返回项目首页](README.md) · [数据库](#环境变量与数据库) · [验证](#分环境验证) · [健康检查](#生产健康检查) · [补录动态](#补录公开动态) · [Telegram](#telegram-配置与检查) · [部署与回退](cloudflare/site/README.md)
+
+以下命令在仓库根目录用 Node.js 24 执行。直接运行 Node 脚本时，环境变量需由当前终端提供，或像下文一样用 `--env-file=.env.local` 显式加载。不要将生产密钥写入仓库、公开变量或构建产物。
+
+## 环境变量与数据库
+
+本地开发可以从无配置的 `npm run dev` 开始。接入数据库后，仓位接口改为读取采集存档，空库需要先有采集数据才能显示仓位与共识。
+
+| 使用场景 | 配置 |
+| --- | --- |
+| 本地持久化与脚本 | `DATABASE_URL` 指向 Neon Postgres。测试库与生产库分开。 |
+| 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。旧站定时任务也用它鉴权。 |
+| 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
+| Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
+| 公开链接 | `NEXT_PUBLIC_APP_URL` 指向对应部署的入口。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
+| 可选邀请入口 | `NEXT_PUBLIC_BINANCE_REFERRAL_CODE`、`NEXT_PUBLIC_OKX_REFERRAL_CODE` 分别控制两个平台的邀请链接。 |
+
+### 新建业务表
+
+给新建的空库设置好终端环境变量 `DATABASE_URL` 后，使用 `psql` 按文件编号顺序执行[业务表迁移](db/)。每个文件独立提交，遇到错误立即停止，已完成的迁移会保留。
+
+```sh
+(
+  set -e
+  for file in db/[0-9][0-9][0-9]-*.sql
+  do
+    psql -X --dbname="${DATABASE_URL:?请先设置目标空库地址}" --single-transaction --set=ON_ERROR_STOP=1 --file="$file"
+  done
+)
+```
+
+| 迁移 | 影响范围 |
+| --- | --- |
+| 001 至 005 | 快照、Telegram 订阅、仓位事件、交易员归档与提名。 |
+| 006 至 010 | 通知渠道与账户、实盘核验、模拟跟单与减仓提醒。 |
+| 011 至 013 | 匿名统计、公开发言与行情精度。013 依赖 008 至 010。 |
+| 014 至 016 | Telegram 通知模式、多目标订阅与凭据轮换。016 依赖通知与跟单表。 |
+
+已有库按当前版本核对缺失迁移。Cloudflare 的数据库角色、授权和 `cf_jobs` 另按[数据库授权与部署顺序](cloudflare/site/README.md#数据库授权与部署顺序)安装。网页、采集器和私有服务分别使用 `CF_READER_DATABASE_URL`、`CF_COLLECTOR_DATABASE_URL`、`CF_PRIVATE_DATABASE_URL`，禁止使用管理员连接。
+
+### 账户与凭据
+
+- 免登录通知和模拟跟单分别使用有效期 400 天的签名 Cookie，访问相应服务时续期。Telegram 绑定时核对网页与私聊中的确认码。找回已绑定账号时可合并当前匿名记录，重复的进行中仓位只保留一条，其余转为历史。
+- 轮换通知密钥前，先按[轮换步骤](cloudflare/site/README.md#数据库授权与部署顺序)核对旧密文与找回摘要。过渡期旧站保留 `NOTIFICATION_CREDENTIALS_KEY` 和 `NOTIFICATION_CREDENTIALS_KEY_NEXT`，新站只把新值配置为 `NOTIFICATION_CREDENTIALS_KEY`。回退时保留双读能力，避免覆盖轮换后用户修改的配置。
+- 申请交易员时，服务端先将通过的挑战标记为已使用，再核对公开组合。币安完整名称需要唯一匹配，OKX 使用带单员代码。
+- 高级持仓核验使用 UID 和只读 HMAC API Key。浏览器用 Secret 生成短时签名，服务端核对未平仓量和开仓均价，将脱敏结果写入[核验表](db/008-position-follows.sql)。
+
+## 分环境验证
+
+| 检查对象 | 运行命令与条件 |
+| --- | --- |
+| 应用回归和构建 | `npm run build` 已包含 `npm run check`。 |
+| 网页、定时器与 Pages | `node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs cloudflare/pages/check.mjs` |
+| 私有 API | `node cloudflare/private/check.mjs` 使用本地 Worker 和测试配置。 |
+| 本地站点 | `npm start` 后另开终端执行 `node scripts/verify-live.mjs http://localhost:3000`。需要可用的账户快照、历史和动态。 |
+| 正式站 | `node scripts/verify-live.mjs https://linyi798.xyz` 同时核对规范网址、接口来源和健康检查。 |
+| Cloudflare 构建与发布预检 | 参见[构建和核对](cloudflare/site/README.md#构建和核对)。网页使用根目录的 [wrangler.jsonc](wrangler.jsonc)，采集与私有服务各自发布。 |
+
+**数据库集成测试会写入和清理记录。** 将 `ARCHIVE_TEST_DATABASE_URL`、`TELEGRAM_TEST_DATABASE_URL` 设为独立且已迁移的空测试库。归档脚本在缺少专用变量时会回退到 `DATABASE_URL`，执行前务必确认目标。
+
+```sh
+node --env-file=.env.local scripts/check-archive.mjs
+node --env-file=.env.local scripts/check-telegram.mjs --db
+```
+
+归档测试覆盖延迟快照替换、并发读取及 X 首屏回退。Telegram 测试使用模拟发送器覆盖订阅、阈值、冷却、并发、停推和补投。
+
+## 生产健康检查
+
+[Production health](.github/workflows/production-health.yml) 在 `main` 推送后检查正式站轮询，每天北京时间 10:17 检查当天归档。也可手动选择 `polls` 或 `archive`。任务检查与部署 SHA 核对分别进行。
+
+| 检查 | 如何判断 |
+| --- | --- |
+| [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
+| [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对 X 与 Telegram 最近连续两轮的状态和间隔。X 的 `stale` 表示仍有可读旧快照，Telegram 的 `idle` 表示当前无活跃投递任务。 |
+| [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
+
+HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。
+
+Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接时，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
+
+## 采集与数据精度
+
+| 任务 | 时间与口径 |
+| --- | --- |
+| 交易员仓位 | Cloudflare 每分钟检查已分配账户，Vercel 队列按 57 至 63 秒安排下一轮。原端首次采集导入已有样本和可读取的历史，移交给 Cloudflare 前需要已保存的基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
+| 币安官方补充数据 | 由原端按 `binance/<账户键>` 采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的当前仓位按官方公开状态展示。 |
+| X 和订阅 | 熬鹰 X 与通知任务各约每 2 分钟运行一次，交错执行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
+| 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
+| 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |
+
+- Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 Neon 存档，跳过原端区域缓存。
+- 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
+- 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
+- 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。
+
+## 补录公开动态
+
+1. 在 [@btc7875](https://x.com/btc7875) 逐条核对从最新存档至今的原创帖，排除引用、回复和转发。每帖一个参数，按逗号附上原图 URL，例如 `帖子ID,原图URL,原图URL`。每批最多 30 帖。
+2. 用 `node scripts/repair-btc7875.mjs 帖子ID,原图URL 帖子ID` 预览。X oEmbed 只能验证已知帖的作者、链接和正文，需人工核对原图与帖子是否对应。
+3. 确认后提供可写的 `DATABASE_URL`，在脚本名后、首个帖子参数前加 `--apply`。脚本按 ID 合并，更新首屏、当天快照和发言记录，保留历史日期，不触发清理或通知。
+
+首次从已有快照回填公开发言前，确认已执行 [012](db/012-public-statements.sql)。以下命令写入近 90 天的发言，按频道和原帖 ID 去重，缺失的首次监测时间留空。
+
+```sh
+node --input-type=module -e 'import { backfillStatements } from "./lib/statement-archive.ts"; await backfillStatements()'
+```
+
+## Telegram 配置与检查
+
+正式站的 Webhook 为 `https://linyi798.xyz/api/telegram/webhook`。测试请使用独立 Bot。`scripts/register-telegram.mjs` 根据 `NEXT_PUBLIC_APP_URL` 生成地址，先核对环境变量，再运行只读检查。
+
+```sh
+node --env-file=.env.local scripts/register-telegram.mjs --check
+```
+
+检查项包括 Bot 身份、Webhook 地址、积压、内联模式和私聊命令。去掉 `--check` 会重新注册 Webhook 并同步设置，一个 Bot 同时只能注册一个地址。仅在计划切换时执行，保留待处理更新并核对[入站交接步骤](cloudflare/site/README.md#当前交接范围)。
+
+其他可信采集任务可调用 [notifyPositionChange(event)](lib/telegram/notifier.ts)。重试同一事件时沿用原始 `eventId` 和 `at`。
+
+投递前先持久化尝试。明确限流时按退避策略重试，超时或无法写回结果时暂停自动补投并留存记录，避免重复发送。这类异常可能漏发，排查时先核对渠道回执。详见[订阅与投递](TELEGRAM-NOTIFICATIONS.md#采集与投递)。
+
+## 统计范围与保留期限
+
+- Cloudflare Web Analytics 采用手动加载，不开启自动注入。自定义事件只记录已同意统计的浏览器，排除已识别的机器人、预取和已登记测试设备。匿名 Cookie 有效期 90 天，使用 `PRODUCT_ANALYTICS_SECRET` 或 `CRON_SECRET` 派生标识，轮换后旧标识失效。
+- 每天清理 90 天前的事件、公开发言及 90 天不活跃的访客。撤回同意会清空浏览器待发队列并删除对应标识在 Neon 的行为明细。
+- 通过只读连接执行 [product-metrics.sql](scripts/product-metrics.sql)。自然日按北京时间计算，D1、D7 只统计完整观察日，30 分钟不活跃后重新分会话。访客按浏览器去重。订阅只统计新增记录，Telegram 只对 10 分钟内匹配到的同意统计的网页来源归因。
+- 将 `PRODUCT_ANALYTICS`、`NEXT_PUBLIC_COMPACT_MOBILE`、`NEXT_PUBLIC_TRADER_TIMELINE`、`NEXT_PUBLIC_RETURN_VISITS` 分别设为 `off` 并重新部署，可关闭统计、紧凑移动布局、公开时间轴或回访提示。

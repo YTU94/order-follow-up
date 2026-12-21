@@ -62,8 +62,8 @@
 
 ## 采集与投递
 
-- Webhook 接收私聊命令和按钮回调。活跃订阅或符合条件的通知渠道会维持约两分钟一次的队列轮询，首次订阅可唤醒轮询。实际通知时延取决于上游快照和队列调度。 [订阅入口](lib/telegram/webhook.ts) · [队列调度](lib/telegram/schedule.ts)
+- Webhook 接收私聊命令、内联查询和按钮回调。正式站由 [Cloudflare 定时器](cloudflare/collector/jobs.mjs)每两分钟调度一次[私有服务](cloudflare/private/worker.mjs)检查订阅。原站的[队列调度](lib/telegram/schedule.ts)会跳过已移交的任务。实际通知时延取决于上游快照和投递情况。
 - 轮询比较同一数据源的相邻完整快照。首次观察、来源切换或采样间隔超过 30 分钟时重建基线。延迟或不完整的快照跳过，快照之间的多笔交易可以合并为一次数量净变动。 [采集与基线](lib/telegram/poller.ts) · [事件和模板](lib/telegram/events.ts)
 - 基线推进与入队在同一条数据库语句中完成。持仓订阅按「订阅 + 事件」去重，投递窗口为 30 分钟。专题模式分别按各订阅的阈值和冷却领取事件，全量模式逐条领取且按私聊节奏续投。 [通知模式与事件入队](db/014-telegram-notification-modes.sql) · [投递](lib/telegram/notifier.ts)
 - 发送前记录投递尝试。收到限流响应时按退避补投，收到 403 时暂停对应的推送。网络超时或结果写回失败时保留待排查记录，自动补投暂停，这类异常可能漏发。 [投递与重试](lib/telegram/notifier.ts)
-- 消息字段保存在现有 JSONB 记录里。通知模式迁移可由首次运行自动执行，生产轮询核验 Bot 身份后同步私聊命令菜单。`npm run build` 会运行消息与仓位回归。 [Telegram 部署与检查](README.md#telegram-持仓订阅)
+- 消息字段保存在现有 JSONB 记录里。`npm run build` 会运行消息与仓位回归。[Telegram 持仓订阅](README.md#telegram-持仓订阅) · [Bot 配置与检查](MAINTENANCE.md#telegram-配置与检查)
