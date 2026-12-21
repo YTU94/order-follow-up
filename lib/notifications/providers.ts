@@ -2,10 +2,11 @@ import { percentagePoints } from "../numbers.ts";
 import { createHmac } from "node:crypto";
 import type { Alert } from "../telegram/events.ts";
 import { appLink } from "../telegram/targets.ts";
+import { dingTalkKeyword } from "./dingtalk.ts";
 
 export const notificationProviders = ["discord", "bark", "feishu", "dingtalk", "pushplus"] as const;
 export type NotificationProvider = typeof notificationProviders[number];
-export type NotificationCredentials = { url: string; secret?: string; token?: string };
+export type NotificationCredentials = { url: string; secret?: string; token?: string; keyword?: string };
 type DeliveryStatus = "sent" | "rejected" | "unknown";
 export type WebhookResult = { status: DeliveryStatus; retryAfter?: number; reason?: "keyword_mismatch" };
 
@@ -57,12 +58,14 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
     payload = { device_key: new URL(config.url).pathname.slice(1), title: message.title, body: message.body,
       url: message.link, group: "持仓观察" };
   } else if (provider === "dingtalk") {
+    const keyword = dingTalkKeyword(credentials.keyword);
+    if (!keyword) return { status: "rejected" };
     if (config.secret) {
       const timestamp = Date.now();
       const sign = createHmac("sha256", config.secret).update(`${timestamp}\n${config.secret}`).digest("base64");
       destination += `&timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`;
     }
-    payload = { msgtype: "text", text: { content: `【DT】${content}` } };
+    payload = { msgtype: "text", text: { content: `【${keyword}】${content}` } };
   } else if (provider === "pushplus") {
     payload = { token: config.token, channel: "wechat", template: "txt", title: message.title, content: `${message.body}\n${message.link}` };
   } else {

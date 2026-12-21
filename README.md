@@ -122,7 +122,7 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 从仓位概览或专题点击「订阅异动」预选交易员或标的，也可直接打开 `/notifications`。选择渠道，填写凭据，勾选多位交易员或选一个标的，设置 1% 至 100% 的仓位数量变动阈值。默认 5%，每个监控对象独立冷却 15 分钟。每种渠道保存一个收件地址，编辑时凭据全部留空即可保留原配置。移除渠道会取消该渠道下的所有订阅。
 
 - 免登录订阅通过当前浏览器的签名 Cookie 管理。Cookie 有效期为 400 天，查看订阅时续期。清除 Cookie 前请先移除渠道，清除 Cookie 不会停止服务端推送。Telegram 登录可选，登录后仅显示原账号的配置，退出后返回浏览器订阅。
-- 飞书、钉钉使用群机器人 Webhook。开启加签时填写签名密钥。仅用关键词校验时密钥留空，飞书添加「持仓观察」，钉钉添加「DT」或「持仓观察」即可。钉钉测试和仓位提醒均以「【DT】持仓观察」开头。[钉钉开发者百科](https://open-dingtalk.github.io/developerpedia/docs/learn/bot/webhook/overview/)提示自定义机器人逐步下线，请使用已有机器人的地址。Discord 使用频道 Webhook，Bark 使用 `api.day.app` 官方推送地址。
+- 飞书、钉钉使用群机器人 Webhook。开启加签时填写签名密钥。仅用关键词校验时密钥留空，飞书添加「持仓观察」。钉钉订阅的「自定义关键词」填写机器人安全设置中的一个关键词，留空或旧订阅默认使用 `DT`。保存后，测试和仓位提醒均以「【自定义关键词】持仓观察」开头。仅修改关键词时无需重填地址和密钥。[钉钉开发者百科](https://open-dingtalk.github.io/developerpedia/docs/learn/bot/webhook/overview/)提示自定义机器人逐步下线，请使用已有机器人的地址。Discord 使用频道 Webhook，Bark 使用 `api.day.app` 官方推送地址。
 - 个人微信通过 [PushPlus](https://www.pushplus.plus/doc/guide/api.html) 公众号转发。关注「pushplus 推送加」并完成实名认证后填写消息令牌。消息内容会提交给该服务，受其[额度与频率限制](https://www.pushplus.plus/doc/help/limit.html)。测试结果表示渠道已接受请求，实际送达以客户端为准。
 
 生产环境需要 `db/006-notification-channels.sql`、`db/007-notification-accounts.sql` 和独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。首次读取通知设置时自动运行 `db/015-notification-subscriptions.sql`，保留已有配置，按账号、渠道和监控对象唯一保存。轮换签名和加密密钥前需先迁移旧凭据。通知复用仓位异动和投递队列，明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。

@@ -42,6 +42,7 @@ test("browser-paired Telegram registration is single-use and channel access is p
   });
 
   const bindings = new Map();
+  let ding = encryptCredentials({ url: "private-url", secret: "private-secret", keyword: "提醒" }, "-42", "dingtalk");
   let databaseCalls = 0;
   const response = (fields, rows) => Response.json({ fields: fields.map(([name, dataTypeID = 25]) => ({ name, dataTypeID })), rows });
   neonConfig.fetchFunction = async (_url, { body }) => {
@@ -67,9 +68,9 @@ test("browser-paired Telegram registration is single-use and channel access is p
     if (query.includes("array_agg(target_id")) {
       assert.match(query, /WHERE chat_id=\$1::bigint/);
       assert.ok([String(chat), "-42"].includes(params[0]));
-      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"]],
-        params[0] === "-42" ? [["45", "feishu", "{aoying,liuyuan}", "10", null, null]] :
-          [["31", "bark", "{aoying}", "5", null, null]]);
+      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"], ["ding_credentials"]],
+        params[0] === "-42" ? [["45", "feishu", "{aoying,liuyuan}", "10", null, null, null],
+          ["46", "dingtalk", "{aoying}", "5", null, null, ding]] : [["31", "bark", "{aoying}", "5", null, null, null]]);
     }
     if (query.includes("WITH destination")) {
       assert.deepEqual(params, [String(chat), "32", String(chat)]);
@@ -103,6 +104,17 @@ test("browser-paired Telegram registration is single-use and channel access is p
   const guest = await (await channels(get(device))).json();
   assert.equal(guest.signedIn, false);
   assert.deepEqual(guest.channels[0].targetIds, ["aoying", "liuyuan"]);
+  assert.deepEqual(guest.channels[1], { id: "46", provider: "dingtalk", keyword: "提醒", targetId: "aoying",
+    targetIds: ["aoying"], minChangePct: 5, lastStatus: null, lastStatusAt: null });
+  ding = "unreadable";
+  const partial = await (await channels(get(device))).json();
+  assert.deepEqual(partial.channels, [guest.channels[0], { ...guest.channels[1], keyword: null }]);
+  const edit = { action: "save", device: true, provider: "dingtalk", id: "46", url: "", targetIds: ["aoying"] };
+  for (const keyword of [null, ["test"], "a\nb", "A".repeat(65)]) {
+    const result = await changeChannel(post({ ...edit, keyword }, { cookie: device }));
+    assert.equal(result.status, 400);
+    assert.deepEqual(await result.json(), { error: "invalid_keyword" });
+  }
   for (const targetIds of [[], ["unknown"], ["aoying", "aoying"], ["aoying", "btc"], ["long"], [7]]) {
     assert.equal((await changeChannel(post({ action: "save", device: true, targetIds }, { cookie: device }))).status, 400);
   }
