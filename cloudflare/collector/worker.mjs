@@ -24,10 +24,12 @@ export class Collector extends WorkerEntrypoint {
         const okx = profiles.find(p => p.key === "aoying-okx");
         const [current, history, previous, telegram] = await Promise.all([
           collectPositions(okx, "current"), collectPositions(okx, "history"), traderProgress(okx),
-          this.env.PRIVATE_API.checkTelegram(),
+          this.env.PRIVATE_API.checkTelegram().catch(() => "private_rpc_failed"),
         ]);
-        if (!telegram) return "telegram_failed";
-        return previous && current.state === "fresh" && history.state === "fresh" ? "fresh" : "failed";
+        if (telegram !== true) return telegram || "telegram_failed";
+        if (!previous) return "missing_baseline";
+        if (current.state !== "fresh") return "okx_current_failed";
+        return history.state === "fresh" ? "fresh" : "okx_history_failed";
       }
       if (job === "x") return (await refreshXActivity()).state;
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);

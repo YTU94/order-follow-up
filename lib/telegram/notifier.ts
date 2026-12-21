@@ -12,7 +12,7 @@ async function sendMessage(chat: string, event: Alert, followExit: boolean): Pro
   if (!token) throw new Error("Telegram token not configured");
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, ...messageFor(event, followExit) }),
-    signal: AbortSignal.timeout(8000), cache: "no-store" });
+    signal: AbortSignal.timeout(8000), cache: "no-store", redirect: "error" });
   return response.json();
 }
 const sendAlert: Sender = (chat, event) => sendMessage(chat, event, false);

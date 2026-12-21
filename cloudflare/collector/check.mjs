@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { jobs, runJob, validRole } from "./jobs.mjs";
 import { profiles } from "../../lib/catalog.ts";
+
+test("Workers can reject redirects before sending bot credentials or following upstream redirects", () => {
+  for (const config of ["wrangler.jsonc", "probe.jsonc", "../private/wrangler.jsonc", "../../wrangler.jsonc"]) {
+    const settings = JSON.parse(readFileSync(new URL(config, import.meta.url), "utf8"));
+    assert.ok(settings.compatibility_flags.includes("fetch_redirect_error"), config);
+  }
+});
 
 test("UTC minutes cover every profile, stagger X and notifications, and archive once", () => {
   const counts = {};

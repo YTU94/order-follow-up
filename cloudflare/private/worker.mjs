@@ -83,14 +83,19 @@ export default class PrivateApi extends WorkerEntrypoint {
   }
 
   async checkTelegram() {
-    if (!ready(this.env)) throw Error("Private service not ready");
-    const [bot, progress, [jobs]] = await Promise.all([
-      telegramSetupApi(this.env.TELEGRAM_BOT_TOKEN, "getMe"),
+    if (!ready(this.env)) return "private_config_failed";
+    const [bot, progress, jobs] = await Promise.all([
+      telegramSetupApi(this.env.TELEGRAM_BOT_TOKEN, "getMe").catch(error => {
+        const status = /\(HTTP (\d{3})\)$/.exec(error.message)?.[1];
+        return status ? "telegram_http_" + status : "telegram_network_failed";
+      }),
       readTraderArchiveProgress(),
       db()`SELECT count(*)::int AS n FROM cf_jobs WHERE job IN ('telegram','daily')`,
-    ]);
-    return bot.username === this.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME && bot.supports_inline_queries === true &&
-      jobs.n === 2 && [...progress.values()].every(item => item?.current);
+    ]).catch(() => []);
+    if (!progress || jobs?.[0]?.n !== 2) return "private_read_failed";
+    if (![...progress.values()].every(item => item?.current)) return "missing_snapshot";
+    if (typeof bot === "string") return bot;
+    return bot.username === this.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME && bot.supports_inline_queries === true;
   }
 
   async poll(slot) {
