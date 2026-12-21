@@ -27,6 +27,7 @@ import { useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
+import { ExchangeReferrals } from "./exchange-referrals";
 
 function sumOf(rows: Position[], key: "pnl" | "margin") {
   const currency = rows[0]?.currency;
@@ -131,9 +132,10 @@ export default function Dashboard({ view, selected, channel, position, activity,
       }
       const [section, subject] = window.location.hash.slice(1).split("/");
       const item = dashboardNav.find(entry => entry.key === section);
-      if (!item || "href" in item) return;
+      const legacyView = section === "sources" ? section : item && !("href" in item) ? item.key : null;
+      if (!legacyView) return;
       const destination = section === "activity" && subject === "position" ? pageHref("overview", defaultProfile.key) :
-        pageHref(item.key, selected.key, channels.find(item => item.key === subject)?.key);
+        pageHref(legacyView, selected.key, channels.find(item => item.key === subject)?.key);
       window.location.replace(destination);
     }
     openLegacyLink();
@@ -273,6 +275,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <span><strong>@{post.handle}</strong><small>{t(post.name)}</small></span><span className="x-mark" aria-hidden="true">X</span>
             </Link>)}
           </section>
+          <ExchangeReferrals />
         </aside>
       </div>
     </>}

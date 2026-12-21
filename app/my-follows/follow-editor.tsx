@@ -4,6 +4,7 @@ import { ArrowUpRight, CircleCheck, Send } from "lucide-react";
 import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
 import { signFollowRequests, type FollowTarget } from "../../lib/position-follow";
+import { exchangeRegistrationHref } from "../../lib/site";
 import { marketValue, timeText } from "../feed-ui";
 import { useLanguage } from "../language";
 import { followError, followKey, type SimulatedFollowWorkspace } from "./follow-state";
@@ -158,9 +159,7 @@ function exchangeLinks(target: FollowTarget) {
   const code = okx ? process.env.NEXT_PUBLIC_OKX_REFERRAL_CODE : process.env.NEXT_PUBLIC_BINANCE_REFERRAL_CODE;
   const trade = okx ? `https://www.okx.com/trade-swap/${target.instrument.toLowerCase()}` :
     `https://www.binance.com/en/futures/${target.instrument}`;
-  if (!code || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return { trade };
-  const registration = okx ? `https://www.okx.com/join/${code}` : `https://accounts.binance.com/en/register?ref=${code}`;
-  return { trade, registration };
+  return { trade, registration: exchangeRegistrationHref(target.platform, code) };
 }
 
 type FollowProps = {
