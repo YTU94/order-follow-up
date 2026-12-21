@@ -159,6 +159,16 @@ button:disabled { cursor: wait; opacity: .66; }
 .companion dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-height: 33px; padding: 5px 0; border-bottom: 1px solid #edf0f7; font-size: .813rem; line-height: 1.5; }
 .companion dt { color: var(--muted); }
 .companion dd { text-align: right; font-weight: 630; }
+.exchange-referrals { grid-column: 1 / -1; }
+.referral-heading { justify-content: space-between; }
+.referral-heading small, .referral-note, .referral-code { color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.referral-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 16px; margin: 10px 0 4px; padding: 0; list-style: none; }
+.referral-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.referral-offer strong { font-size: .875rem; }
+.referral-offer .button { justify-self: end; min-height: 32px; gap: 4px; padding: 4px 8px; font-size: .78rem; }
+.referral-code code { color: var(--ink); font-size: .813rem; font-weight: 650; user-select: all; }
+.referral-offer .referral-copy { display: inline-flex; justify-self: end; align-items: center; gap: 4px; min-height: 32px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; font-size: .75rem; }
+.referral-status:not(:empty) { margin-top: 4px; color: var(--blue); font-size: .75rem; }
 .text-link, .source-links a, .footer a, .footer .privacy-link { color: var(--blue); font-size: .875rem; font-weight: 660; }
 .text-link:hover, .source-links a:hover, .footer a:hover, .privacy-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .post-link { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-top: 13px; padding: 10px; border-radius: 11px; background: #f3f6ff; }
@@ -242,6 +252,7 @@ button:disabled { cursor: wait; opacity: .66; }
   .panel-heading { padding: 14px 13px 11px; }
   .filters { padding: 0 13px 10px; }
   .companion { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .referral-offer :is(.button, .referral-copy) { min-height: 44px; }
   .source-matrix { padding: 0 13px; }
   .source-matrix article { grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 15px 0; }
   .source-matrix article > .status { grid-column: 2; justify-self: start; }

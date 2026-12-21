@@ -27,6 +27,7 @@ import { useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
+import { ExchangeReferrals } from "./exchange-referrals";
 
 function sumOf(rows: Position[], key: "pnl" | "margin") {
   const currency = rows[0]?.currency;
@@ -269,6 +270,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <span><strong>@{post.handle}</strong><small>{t(post.name)}</small></span><span className="x-mark" aria-hidden="true">X</span>
             </Link>)}
           </section>
+          <ExchangeReferrals />
         </aside>
       </div>
     </>}

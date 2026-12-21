@@ -208,7 +208,7 @@ assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -338,6 +338,10 @@ assert.equal(resolveSection(["activity", "unknown"]), null);
 assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
 assert.equal(hasHistory({ ...primary, key: "unarchived" }), false);
+assert.equal(exchangeRegistrationHref("okx", "XZZ7533Z"), "https://www.okx.com/join/XZZ7533Z");
+assert.equal(exchangeRegistrationHref("binance", "48781663"), "https://accounts.binance.com/en/register?ref=48781663");
+assert.equal(exchangeRegistrationHref("okx", "../register"), undefined);
+assert.equal(exchangeRegistrationHref("binance"), undefined);
 console.log("Canonical account URLs, activity links and invalid routes checked.");
 
 const { findTopic, topicPath, topicProfiles, topics, matchesTopic } = await import("../lib/topics.ts");
