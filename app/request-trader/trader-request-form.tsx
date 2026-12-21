@@ -2,6 +2,7 @@
 import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 import type { TraderRequestSummary } from "../../lib/trader-request-store";
+import { SiteFooter } from "../dashboard-layout";
 
 import { ArrowLeft, CircleCheck } from "lucide-react";
 import Link from "next/link";
@@ -191,5 +192,6 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
         </tbody>
       </table>
     </section>
+    <SiteFooter />
   </main>;
 }

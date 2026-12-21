@@ -131,9 +131,10 @@ export default function Dashboard({ view, selected, channel, position, activity,
       }
       const [section, subject] = window.location.hash.slice(1).split("/");
       const item = dashboardNav.find(entry => entry.key === section);
-      if (!item || "href" in item) return;
+      const legacyView = section === "sources" ? section : item && !("href" in item) ? item.key : null;
+      if (!legacyView) return;
       const destination = section === "activity" && subject === "position" ? pageHref("overview", defaultProfile.key) :
-        pageHref(item.key, selected.key, channels.find(item => item.key === subject)?.key);
+        pageHref(legacyView, selected.key, channels.find(item => item.key === subject)?.key);
       window.location.replace(destination);
     }
     openLegacyLink();

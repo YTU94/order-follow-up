@@ -1,5 +1,5 @@
 "use client";
-import { PrivacyButton } from "./analytics-preferences";
+import { SiteFooter } from "./dashboard-layout";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -81,6 +81,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
             <span>{t(statusOf(reading?.state ?? "unsupported").text)}{reading?.snapshot && " · " + timeText(reading.snapshot.updatedAt, language) + " UTC+8"}</span></li>)}</ul>
         </details></section>;
     })}
-    <TopicLinks /><footer className="footer"><span>{t("时间为北京时间")}</span><div className="footer-links"><Link href="/sources">{t("数据来源")}</Link><PrivacyButton /></div></footer>
+    <TopicLinks />
+    <SiteFooter />
   </main>;
 }

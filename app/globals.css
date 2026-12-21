@@ -41,8 +41,6 @@ button:disabled { cursor: wait; opacity: .66; }
 .owner-links a:hover { background: #e4eaf5; }
 .owner-links small { display: block; color: var(--muted); font-size: .7rem; font-weight: 450; }
 .owner-icon { display: grid; flex: 0 0 25px; height: 25px; place-items: center; color: #405174; }
-.side-footer { display: flex; align-items: center; gap: 9px; margin: 0 8px; padding: 15px 3px 0; border-top: 1px solid #dfe5f0; color: var(--muted); font-size: .813rem; }
-.side-footer:hover { color: var(--blue); }
 .main:focus { outline: none; }
 .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 72px; padding: 12px clamp(21px, 3vw, 44px); border-bottom: 1px solid var(--line); background: #fbfcff; }
 .breadcrumb, .top-actions { display: flex; align-items: center; gap: 13px; }
@@ -212,7 +210,7 @@ button:disabled { cursor: wait; opacity: .66; }
   .sidebar { display: grid; grid-template-areas: "brand contact" "nav nav"; gap: 8px 2px; align-items: center; position: static; min-height: 0; padding: 14px 15px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { grid-area: brand; margin: 0; gap: 7px; }
   .brand-mark { flex-basis: 36px; height: 36px; border-radius: 12px; }
-  .brand small, .side-footer { display: none; }
+  .brand small { display: none; }
   .navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .navigation a { justify-content: center; min-height: 42px; padding: 7px 4px; gap: 5px; border-radius: 10px; font-size: .813rem; white-space: nowrap; }
   .navigation svg { width: 15px; height: 15px; }
