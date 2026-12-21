@@ -1,0 +1,6 @@
+{
+  "name": "aywatch",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-12-21",
+  "services": [{ "binding": "SITE", "service": "aoying-position-watch" }]
+}

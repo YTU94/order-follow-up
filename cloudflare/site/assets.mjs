@@ -12,7 +12,7 @@ const server = createServer(app.getRequestHandler());
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 try {
-  const dir = ".open-next/assets/share";
+  const dir = process.argv[2] ?? ".open-next/assets/share";
   await mkdir(dir, { recursive: true });
   await writeFile(dir + "/home.png", await readFile(".next/server/app/opengraph-image.body"));
   for (const { kind, slug } of topics) {

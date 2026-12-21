@@ -1,6 +1,22 @@
 # Cloudflare 正式站
 
-[线上站点](https://aoying-position-watch.yuanjiankang94.workers.dev/) 使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
+[线上站点](https://aywatch.pages.dev/) 通过 Pages 的 [SITE 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) 访问[网页 Worker](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
+
+## aywatch.pages.dev
+
+Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接收正式域名的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram webhook 保持原地址，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
+
+更新网页 Worker 后，Pages 自动访问新版本。调整域名入口、专题或分享图时，在仓库根目录运行以下命令。第二条命令仅发布 Pages，不会推送 Git 分支。
+
+```sh
+npm run build:pages
+(cd cloudflare/pages && ../../node_modules/.bin/wrangler pages deploy public --project-name aywatch --branch main)
+node scripts/verify-live.mjs https://aywatch.pages.dev
+```
+
+也可在 Pages 控制台直接上传 `cloudflare/pages/public/` 内的 `_worker.js` 和 `share/`，压缩包根目录直接放这两项。发布后核对首页规范网址、战报二维码、分享图、登录 Cookie 和归档检查。发生故障时可使用原网页地址，并在 Pages 部署记录中回退至上一个已验证版本，无需改动数据库、Telegram 或采集任务。
+
+2026-12-21 上线版本 `cb5512c3`，对应网页 Worker `c8a12610`。6 个账户、5 个历史入口和 8 个动态频道回归通过，11 张分享图与构建结果一致。登录初始化返回 200，异域 POST 返回 403。归档为 24/24。
 
 ## 当前交接范围
 

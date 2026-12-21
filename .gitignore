@@ -6,5 +6,6 @@
 *.tsbuildinfo
 .DS_Store
 /.open-next/
+/cloudflare/pages/public/share/
 /.wrangler/
 /.dev.vars*

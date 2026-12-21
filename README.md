@@ -1,6 +1,6 @@
 # 熬鹰仓位观察
 
-[Cloudflare 正式站](https://aoying-position-watch.yuanjiankang94.workers.dev/) 已独立渲染页面。熬鹰 OKX 和熬鹰 X 由 Workers Cron 采集。下文的 Vercel 队列说明仅适用于仍由原站负责的任务。部署范围、采集归属和回退步骤见 [Cloudflare 运行说明](cloudflare/site/README.md)。
+[Cloudflare 正式站](https://aywatch.pages.dev/) 通过 Pages 访问现有网页 Worker。熬鹰 OKX 和熬鹰 X 由 Workers Cron 采集。下文的 Vercel 队列说明仅适用于仍由原站负责的任务。部署范围、采集归属和回退步骤见 [Cloudflare 运行说明](cloudflare/site/README.md)。
 
 Gemini 风格的只读仓位看板。可切换关注账户，查看公开仓位、收益率、平仓历史以及八个动态频道。交易所账户和社媒原帖均有来源链接。
 

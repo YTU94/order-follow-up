@@ -3,7 +3,7 @@ import { profiles, channels } from '../lib/catalog.ts';
 import { hasHistory, siteUrl } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
-const canonicalOrigin = base.hostname === "aoying-position-watch.yuanjiankang94.workers.dev" ? base.origin : siteUrl;
+const canonicalOrigin = ["aoying-position-watch.yuanjiankang94.workers.dev", "aywatch.pages.dev"].includes(base.hostname) ? base.origin : siteUrl;
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
@@ -31,6 +31,10 @@ async function checkShareImages(html, path) {
 const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
+if (base.hostname === "aywatch.pages.dev") {
+  assert.equal(new URL(homeHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).origin, base.origin);
+  assert.ok(!homeHtml.includes("aoying-position-watch.yuanjiankang94.workers.dev"));
+}
 assert.match(homeHtml, /熬鹰仓位观察/);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
 const consensus = await get('/api/consensus');
