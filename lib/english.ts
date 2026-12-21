@@ -1,4 +1,7 @@
 export const english: Readonly<Record<string, string>> = {
+  "网站域名已变更": "Our domain has changed",
+  "点击「确定」前往新站。": "Confirm to visit the new site.",
+  "确定": "Confirm",
   "币安与 OKX 交易员持仓查询": "Binance and OKX trader positions",
   "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。": "Explore public positions, size changes and closes on Binance and OKX.",
   "历史持仓与平仓记录": "Position history and closes",

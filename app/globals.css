@@ -364,6 +364,13 @@ button:disabled { cursor: wait; opacity: .66; }
 .report-preview { display: block; width: 100%; border-radius: 10px; margin: 15px 0; }
 .report-actions { justify-content: flex-start; }
 .report-dialog p { margin-top: 12px; }
+body:has(.domain-notice[open]) { overflow: hidden; }
+.domain-notice { max-width: 400px; padding: 28px 24px 24px; text-align: center; }
+.domain-notice h2 { font-size: 1.25rem; }
+.domain-notice p { color: var(--muted); font-size: .938rem; line-height: 1.6; }
+.domain-notice strong { display: block; margin-bottom: 8px; color: var(--blue); font-size: 1.125rem; overflow-wrap: anywhere; }
+.domain-notice button { width: 100%; min-height: 44px; margin-top: 22px; border: 0; border-radius: 11px; background: var(--blue); color: white; font-weight: 660; }
+.domain-notice button:hover { background: #263e91; }
 .position-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .position-actions :is(.report-trigger, .follow-trigger) { min-height: 32px; padding-inline: 8px; justify-content: center; white-space: nowrap; }
 .position-actions .report-trigger { border-radius: 8px; }

@@ -8,6 +8,10 @@ export const myFollowsPath = "/my-follows";
 export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
 export type View = "overview" | "history" | "activity" | "sources";
 
+export function migrationTarget(hostname: string) {
+  return /\.vercel\.app\.?$/i.test(hostname) ? "https://linyi798.xyz" : null;
+}
+
 export function pageHref(view: View, account = defaultProfile.key, channel: Channel["key"] = "x") {
   const path = view === "overview" ? "/" : view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
   return account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;

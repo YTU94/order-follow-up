@@ -222,7 +222,7 @@ assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { exchangeRegistrationHref, migrationTarget, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -348,6 +348,11 @@ for (const channel of siteChannels) {
   assert.equal(resolveSection(url.split("/").filter(Boolean)).channel.key, channel.key);
 }
 assert.equal(pageHref("activity", undefined, "x"), "/activity");
+assert.equal(migrationTarget("aoying-position-watch.vercel.app"), "https://linyi798.xyz");
+assert.equal(migrationTarget("preview.vercel.app."), "https://linyi798.xyz");
+for (const host of ["linyi798.xyz", "localhost", "notvercel.app", "preview.vercel.app.example.org"]) {
+  assert.equal(migrationTarget(host), null);
+}
 assert.equal(resolveSection(["activity", "unknown"]), null);
 assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
