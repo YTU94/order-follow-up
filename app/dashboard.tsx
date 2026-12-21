@@ -13,7 +13,7 @@ import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import type { Packet } from "../lib/feed-page";
-import { money, percent, valueText } from "../lib/numbers";
+import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { defaultProfile, hasChanges, myFollowsPath, pageHref, pageTitle, type View } from "../lib/site";
 import { useLanguage } from "./language";
 import { useEffect, useState } from "react";
@@ -22,7 +22,7 @@ import {
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import type { ActivityReading, ChangesPage, Feed, Position, Reading, Snapshot } from "../lib/model";
+import { marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
@@ -150,6 +150,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
     (direction === "all" || row.side === direction) && (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term)))
     .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? 0));
   const margin = sumOf(rows, "margin");
+  const share = rows.every(row => row.margin !== null && row.margin > 0)
+    ? marginShare(margin.value, margin.currency, snapshot?.account) : null;
+  const estimatedMargin = rows.some(row => row.marginEstimated) || snapshot?.estimated;
   const pnl = sumOf(rows, "pnl");
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const empty = hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
@@ -199,7 +202,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
 
       {!history && <div className={`metrics${performance ? " with-performance" : ""}`}>
         <Metric icon={Layers} label={t("当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t("合约仓位")} />
-        <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue" detail={snapshot?.estimated ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
+        <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
+          detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
+            : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
         <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
           {snapshot && pnl.value !== null && <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
             label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),

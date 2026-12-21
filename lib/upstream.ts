@@ -94,8 +94,8 @@ async function fromQwer(profile: Profile, feed: Feed, cursor?: string): Promise<
 
 const binance = "https://www.binance.com/bapi/futures/v1/";
 const portfolioId = (profile: Profile) => profile.url.split("/").at(-1)!;
-const visibility = cache(async (id: string) => binanceVisibility(
-  await json(binance + "friendly/future/copy-trade/lead-portfolio/detail?portfolioId=" + id, 55, 3000), id));
+const visibility = cache(async (id: string, seconds = 55) => binanceVisibility(
+  await json(binance + "friendly/future/copy-trade/lead-portfolio/detail?portfolioId=" + id, seconds, 3000), id));
 
 type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
@@ -182,6 +182,11 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   if (profile.okxCode) {
     try {
       const official = await fromOkx(profile.okxCode, feed);
+      if (feed === "current" && official.snapshot?.positions.length && profile.archiveKey) {
+        // OKX reports per-position margin, but not the leader's equity in the subposition feed.
+        const monitored = await fromQwer(profile, feed).catch(() => null);
+        if (monitored?.state === "fresh") official.snapshot.account = monitored.snapshot.account;
+      }
       if (official.snapshot?.positions.length || !profile.archiveKey) return official;
       // An empty lead-trading feed may coexist with separately published monitored positions.
       emptyOkx = official;
@@ -190,9 +195,11 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
   if (feed === "current" && profile.platform === "币安") {
     const id = portfolioId(profile);
     try {
-      if ((await visibility(id)).positions) {
+      // A stale metadata cache must not supply the denominator for a new position snapshot.
+      const portfolio = await visibility(id, 0);
+      if (portfolio.positions) {
         const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
-        return binancePositions(payload, new Date().toISOString());
+        return binancePositions(payload, new Date().toISOString(), portfolio.account);
       }
       if (profile.source === "binance") return { state: "unsupported", snapshot: null };
     } catch (error) {

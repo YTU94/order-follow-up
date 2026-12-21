@@ -11,6 +11,7 @@ export type Position = {
   entry: number | null;
   price: number | null;
   margin: number | null;
+  marginEstimated?: boolean;
   pnl: number | null;
   roi: number | null;
   openedAt: number | null;
@@ -27,6 +28,7 @@ export type CopyTrade = {
 export type Snapshot = {
   updatedAt: string;
   positions: Position[];
+  account?: { equity: number; currency: string };
   source: Source;
   estimated?: boolean;
   performance?: Performance;
@@ -58,6 +60,20 @@ export function decimal(value: unknown) {
   if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+export function accountEquity(value: unknown, currency: unknown) {
+  const equity = decimal(value);
+  if (equity !== null && equity > 0 && typeof currency === "string" && /^[A-Z0-9]{2,12}$/.test(currency)) {
+    return { equity, currency };
+  }
+}
+
+export function marginShare(margin: number | null, currency: string, account: Snapshot["account"]) {
+  if (!account || !currency || currency !== account.currency || !(account.equity > 0) || !Number.isFinite(account.equity) ||
+      margin === null || margin <= 0) return null;
+  const share = margin / account.equity;
+  return Number.isFinite(share) ? share : null;
 }
 
 export function timeMs(value: unknown) {

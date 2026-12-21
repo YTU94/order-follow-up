@@ -3,12 +3,28 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { db } from "../lib/db.ts";
 import { marketJson, parseMarketJson, storeMarketData } from "../lib/market-storage.ts";
-import { number, money, percent, percentagePoints, valueText, round2 } from "../lib/numbers.ts";
+import { number, money, percent, sharePercent, percentagePoints, valueText, round2 } from "../lib/numbers.ts";
+import { accountEquity, marginShare } from "../lib/model.ts";
 import { profiles } from "../lib/catalog.ts";
 import { followExitEvents, messageFor, observationEvents } from "../lib/telegram/events.ts";
 import { simulatedPnl } from "../lib/follows/quotes.ts";
 
 process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
+
+test("margin shares use full precision and positive same-currency equity, even above 100%", () => {
+  const sample = { account: accountEquity("0.12345", "USDT"), margin: 0.012345 };
+  const restored = parseMarketJson(marketJson(sample));
+  assert.deepEqual(restored, sample);
+  assert.equal(sharePercent.format(marginShare(restored.margin, "USDT", restored.account)), "10%");
+  const account = accountEquity(100, "USDT");
+  assert.equal(sharePercent.format(marginShare(105.678, "USDT", account)), "105.68%");
+  assert.equal(sharePercent.format(marginShare(.00001, "USDT", account)), "<0.01%");
+  assert.equal(marginShare(10, "USDC", account), null);
+  for (const value of [undefined, null, 0, -1, NaN, Infinity]) {
+    assert.equal(marginShare(value, "USDT", account), null);
+    assert.equal(marginShare(10, "USDT", accountEquity(value, "USDT")), null);
+  }
+});
 
 test("decimal ties, nulls, signed amounts and nonzero sub-cent positions", () => {
   assert.deepEqual([1.005, -1.005, 2.675, -0.001, -0].map(round2), [1.01, -1.01, 2.68, 0, 0]);
