@@ -35,6 +35,7 @@ export function compactAmount(value: number) {
 export const number = { format: (value: number) => compactAmount(value) ?? fullNumber.format(value) };
 export const money = { format: (value: number) => compactAmount(value) ?? fullMoney.format(value) };
 export const percent = formatter({ style: "percent", signDisplay: "exceptZero" });
+export const sharePercent = formatter({ style: "percent" });
 export const percentagePoints = formatter({ signDisplay: "exceptZero" });
 export function valueText(value: number | null, format = number, signed = false) {
   if (value === null) return "—";

@@ -10,13 +10,14 @@ const start = Date.UTC(2026, 0, 1);
 
 function exchangeFixture(url, quantity) {
   if (url.pathname.endsWith("/detail")) {
-    return { code: "000000", data: { leadPortfolioId: url.searchParams.get("portfolioId"), portfolioType: "PUBLIC", positionShow: true } };
+    return { code: "000000", data: { leadPortfolioId: url.searchParams.get("portfolioId"), portfolioType: "PUBLIC", positionShow: true,
+      marginBalance: String(500 * quantity), initInvestAsset: "USDT" } };
   }
   if (url.pathname.endsWith("/performance")) {
     return { code: "000000", data: { timeRange: "30D", roi: 1 } };
   }
   if (url.pathname.endsWith("/public-current-subpositions")) {
-    return { code: "0", data: [{ instId: "BTC-USDT-SWAP", subPosId: "1", posSide: "long", subPos: quantity }] };
+    return { code: "0", data: [{ instId: "BTC-USDT-SWAP", subPosId: "1", posSide: "long", subPos: quantity, ccy: "USDT", margin: "43" }] };
   }
   if (url.pathname.endsWith("/lead-data/positions")) {
     return { code: "000000", data: [{ symbol: "BTCUSDT", positionSide: "LONG", positionAmount: quantity }] };
@@ -49,6 +50,7 @@ test("official position caches cannot extend the Telegram observation baseline d
   const observation = snapshot => ({ at: snapshot.updatedAt, source: snapshot.source, holdings: quantities(snapshot) });
   const first = await read();
   assert.deepEqual(first.map(r => r.snapshot?.positions[0].quantity), [1, 1]);
+  assert.equal(first[1].snapshot.account.equity, 500);
   assert.ok(first.every(r => r.state === "fresh" && Date.parse(r.snapshot.updatedAt) === start));
 
   quantity = null;
@@ -59,11 +61,28 @@ test("official position caches cannot extend the Telegram observation baseline d
   t.mock.timers.tick(120_000);
   const recovered = await read();
   assert.deepEqual(recovered.map(r => r.snapshot?.positions[0].quantity), [2, 2]);
+  assert.equal(recovered[1].snapshot.account.equity, 1000);
   for (const [index, reading] of recovered.entries()) {
     assert.equal(reading.state, "fresh");
     assert.equal(Date.parse(reading.snapshot.updatedAt), Date.now());
     assert.deepEqual(observationEvents(accountProfiles[index], observation(first[index].snapshot), observation(reading.snapshot)), []);
   }
+});
+
+test("OKX keeps its own contract margin and only uses fresh equity from the same monitored account", async t => {
+  const profile = profiles.find(p => p.key === "aoying-okx");
+  const account = { key: profile.key, positions: [], observedAt: Date.now(), marginBalance: "400" };
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/leader-positions")) return Response.json({ leaders: { [profile.key]: account } });
+    return Response.json(exchangeFixture(url, 2));
+  });
+  const read = async () => (await positionFeed(profile, "current")).snapshot;
+  const current = await read();
+  assert.equal(current.account.equity, 400);
+  assert.equal(current.positions[0].margin, 43);
+  account.observedAt -= 600_000;
+  assert.equal((await read()).account, undefined);
 });
 
 test("Liuyuan uses shared archive cursors, ignores unrelated events and resets alerts on source change", async t => {

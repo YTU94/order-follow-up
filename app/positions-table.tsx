@@ -5,8 +5,8 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
 import type { Profile } from "../lib/catalog";
-import { assetOf, type Position, type Snapshot, type Source } from "../lib/model";
-import { money, percent, valueText } from "../lib/numbers";
+import { assetOf, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
+import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
 import { myFollowsHref, reportHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
@@ -30,15 +30,21 @@ function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
 export function PositionsTable({ rows, history, snapshot, profile, stale, canFollow }: {
   rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean; canFollow:boolean;
 }) {
-  const { source, estimated } = snapshot;
+  const { source, estimated, account } = snapshot;
   const { t, language } = useLanguage();
   const [selected, setSelected] = useState<{ row: Position; url: string } | null>(null);
   const labels = fieldLabels(source, history, estimated);
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
-    <table className="positions-table">
+  const monitored = source !== "币安公开组合";
+  const basis = !history && <p className="margin-basis">{account ? <>
+    <span>{t("资金占比 = 单仓保证金 ÷ 合约账户权益")} <bdi>{marketValue(account.equity, money)} {account.currency}</bdi></span>
+    {(monitored || rows.some(row => row.marginEstimated)) && <span>{t("≈ 表示估算")}</span>}
+  </> : t("未获取合约账户权益，暂无法计算资金占比。")}</p>;
+  return <>{basis}<div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>
+    <table className={history ? "positions-table" : "positions-table open-positions"}>
       <thead><tr>
         <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th>
         <th scope="col" className="numeric-cell">{t("数量")}</th>
+        {!history && <th scope="col" className="numeric-cell">{t("资金占比")}</th>}
         <th scope="col" className="numeric-cell">{t("开仓均价")}</th>
         <th scope="col" className="numeric-cell">{t(labels.price)}</th>
         <th scope="col" className="numeric-cell">{t(labels.pnl)}</th>
@@ -51,6 +57,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
         const origin = row.source ?? source;
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
+        const share = history ? null : marginShare(row.margin, row.currency, account);
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><strong className="instrument">
             {asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}
@@ -60,9 +67,13 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
             {row.leverage !== null && <> {marketValue(row.leverage)}×</>}
           </span></td>
           <td className="numeric-cell" data-label={t("数量")}>{marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
+          {!history && <td className="numeric-cell margin-cell" data-label={t("资金占比")}>
+            {share === null ? "—" : <strong>{(monitored || row.marginEstimated) && "≈"}{sharePercent.format(share)}</strong>}
+            {row.margin !== null && row.margin > 0 && row.currency && <small className="cell-meta">{marketValue(row.margin, money)} {row.currency}</small>}
+          </td>}
           <td className="numeric-cell" data-label={t("开仓均价")}>{marketValue(row.entry)}</td>
           <td className="numeric-cell" data-label={t(record.price)}>{marketValue(row.price)}</td>
-          <td className="numeric-cell" data-label={t(record.pnl)}>
+          <td className="numeric-cell pnl-cell" data-label={t(record.pnl)}>
             <span className={`pnl-value ${profit}`}>{marketValue(row.pnl, money, true)}</span>
             {row.pnl !== null && row.currency && <small className="pnl-currency">{` ${row.currency}`}</small>}
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}
@@ -93,5 +104,5 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
       })}</tbody>
     </table>
     {selected && <LifecycleDialog {...selected} profile={profile} onClose={() => setSelected(null)} />}
-  </div>;
+  </div></>;
 }

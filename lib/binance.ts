@@ -1,4 +1,4 @@
-import { assetOf, decimal, timeMs, type Performance, type Position, type Reading } from "./model.ts";
+import { accountEquity, assetOf, decimal, timeMs, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
 
 type Envelope = { code?: string; data?: unknown };
 function publicData(payload: unknown) {
@@ -10,10 +10,24 @@ function publicData(payload: unknown) {
 export function binanceVisibility(payload: unknown, id: string) {
   const data = publicData(payload) as Record<string, unknown> | null;
   if (!data || data.leadPortfolioId !== id) throw new Error("Unconfirmed Binance portfolio");
-  return { publicProfile: data.portfolioType === "PUBLIC", positions: data.portfolioType === "PUBLIC" && data.positionShow === true };
+  const publicProfile = data.portfolioType === "PUBLIC";
+  return { publicProfile, positions: publicProfile && data.positionShow === true,
+    account: publicProfile ? accountEquity(data.marginBalance, data.initInvestAsset) : undefined };
 }
 
-export function binancePositions(payload: unknown, at: string): Reading {
+// Only linear contracts quoted in the margin currency have base-unit quantities here.
+export function estimateBinanceMargin(row: Position) {
+  const { instrument, quantity, price, leverage, currency, unit } = row;
+  if (row.margin !== null || !/^(USDT|USDC)$/.test(currency) || instrument !== unit + currency ||
+      !quantity || quantity <= 0 || !price || price <= 0 || !leverage || leverage < 1) return;
+  const margin = quantity * price / leverage;
+  if (Number.isFinite(margin) && margin > 0) {
+    row.margin = margin;
+    row.marginEstimated = true;
+  }
+}
+
+export function binancePositions(payload: unknown, at: string, account?: Snapshot["account"]): Reading {
   const rows = publicData(payload);
   if (!Array.isArray(rows) || rows.length > 5000) throw new Error("Invalid Binance positions");
   const positions: Position[] = [];
@@ -23,13 +37,16 @@ export function binancePositions(payload: unknown, at: string): Reading {
     if (!size) continue;
     if (typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) || !["LONG","SHORT","BOTH"].includes(row.positionSide)) throw new Error("Invalid Binance contract");
     const side = row.positionSide === "BOTH" ? (size < 0 ? "short" : "long") : (row.positionSide === "LONG" ? "long" : "short");
-    const currency = typeof row.collateral === "string" && /^[A-Z0-9]{2,12}$/.test(row.collateral) ? row.collateral : "";
+    const currency = typeof row.collateral === "string" && /^[A-Z0-9]{2,12}$/.test(row.collateral) ? row.collateral : row.symbol.match(/USDT$|USDC$/)?.[0] ?? "";
     const opened = timeMs(row.openTime);
-    positions.push({ id: row.symbol + ":" + row.positionSide, instrument: row.symbol, side, unit: assetOf(row.symbol), currency,
+    const position: Position = { id: row.symbol + ":" + row.positionSide, instrument: row.symbol, side, unit: assetOf(row.symbol), currency,
       quantity: Math.abs(size), entry: decimal(row.entryPrice), price: decimal(row.markPrice), leverage: decimal(row.leverage),
-      pnl: decimal(row.unrealizedProfit), margin: null, roi: null, openedAt: opened && opened >= 1_500_000_000_000 && opened <= Date.parse(at) ? opened : null, closedAt: null });
+      pnl: decimal(row.unrealizedProfit), margin: decimal(row.positionInitialMargin) ?? decimal(row.margin), roi: null,
+      openedAt: opened && opened >= 1_500_000_000_000 && opened <= Date.parse(at) ? opened : null, closedAt: null };
+    estimateBinanceMargin(position);
+    positions.push(position);
   }
-  return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions } };
+  return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions, account } };
 }
 
 export const binanceHistoryPageSize = 100;

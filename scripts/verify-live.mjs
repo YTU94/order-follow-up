@@ -82,7 +82,9 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
   assert.equal(current?.length, 1, path);
   assert.ok(current[0].includes(`href="${path}"`));
   assert.ok(html.includes(`<h1 id="title">${title}</h1>`));
-  assert.match(html, /<footer class="footer">/);
+  const footer = html.match(/<footer class="footer">(.*?)<\/footer>/s)?.[1] ?? '';
+  assert.match(footer, /href="\/sources"/);
+  assert.equal(html.match(/<a\b[^>]*href="\/sources(?:\?[^"]*)?"/g)?.length, 1, path);
   if (path === '/notifications') {
     const page = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
     for (const service of ['飞书', '钉钉', '微信']) assert.ok(page.includes(`>${service}<`));

@@ -34,6 +34,20 @@ const backup = qwerPositions({ lastBinanceAccountSnapshot:native }, primary);
 assert.equal(backup.state, 'stale');
 assert.equal(backup.snapshot.positions[0].pnl, 20);
 assert.equal(backup.snapshot.positions[0].unit, 'BTC');
+const funded = qwerPositions({ binanceAccount: { ...native, observedAt: now, accountMarginBalance: '125.5' } }, primary);
+assert.deepEqual(funded.snapshot.account, { equity: 125.5, currency: "USDT" });
+assert.equal(funded.snapshot.positions[0].margin, 20);
+assert.equal(funded.snapshot.positions[0].marginEstimated, true);
+assert.equal(qwerPositions({ binanceAccount: { ...native, observedAt: Date.now() - 600_000,
+  accountMarginBalance: 50 } }, primary).snapshot.account, undefined);
+const leader = profiles.find(account => account.key === 'btc_xingchen');
+const monitored = extras => qwerPositions({ leaders: { btc_xingchen: { key:'btc_xingchen', observedAt:now,
+  marginBalance:'100.25', positions:[{...ordinary, marginUsdt:12.5}], ...extras } } }, leader).snapshot;
+assert.deepEqual(monitored().account, { equity: 100.25, currency: "USDT" });
+assert.equal(monitored().positions[0].margin, 12.5);
+assert.equal(monitored({ sourcePortfolioId: 'other' }).account, undefined);
+assert.equal(monitored({ marginBalance: null, aumAmount: 5000 }).account, undefined);
+assert.equal(monitored({ positions:[{...ordinary, unit:'张'}] }).positions[0].margin, null);
 assert.throws(()=>qwerPositions({ binanceAccount:{...native, nativePositionsComplete:false} }, primary));
 const archived = qwerHistory({ source:'liuyuan', records:[{ event_type:'CLOSE', event_id:'12', detected_at:Date.now(), position:ordinary }], nextCursor:'123456' }, 'liuyuan');
 assert.equal(archived.snapshot.source, '监测平仓记录');
@@ -208,7 +222,7 @@ assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -338,6 +352,10 @@ assert.equal(resolveSection(["activity", "unknown"]), null);
 assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
 assert.equal(hasHistory({ ...primary, key: "unarchived" }), false);
+assert.equal(exchangeRegistrationHref("okx", "XZZ7533Z"), "https://www.okx.com/join/XZZ7533Z");
+assert.equal(exchangeRegistrationHref("binance", "48781663"), "https://accounts.binance.com/en/register?ref=48781663");
+assert.equal(exchangeRegistrationHref("okx", "../register"), undefined);
+assert.equal(exchangeRegistrationHref("binance"), undefined);
 console.log("Canonical account URLs, activity links and invalid routes checked.");
 
 const { findTopic, topicPath, topicProfiles, topics, matchesTopic } = await import("../lib/topics.ts");
@@ -399,6 +417,9 @@ assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/?symbol=NVDA
 const { binanceVisibility, binancePositions, binancePerformance } = await import("../lib/binance.ts");
 const publicBody = data => ({ code: "000000", data });
 const publicProfile = { leadPortfolioId: "123", portfolioType: "PUBLIC", positionShow: true };
+const portfolio = { ...publicProfile, marginBalance: "102.50", initInvestAsset: "USDT", aumAmount: "10000" };
+assert.deepEqual(binanceVisibility(publicBody(portfolio), "123").account, { equity: 102.5, currency: "USDT" });
+assert.equal(binanceVisibility(publicBody({ ...portfolio, portfolioType: "PRIVATE" }), "123").account, undefined);
 assert.equal(binanceVisibility(publicBody(publicProfile), "123").positions, true);
 assert.equal(binanceVisibility(publicBody({ ...publicProfile, positionShow: false }), "123").positions, false);
 assert.equal(binanceVisibility(publicBody({ ...publicProfile, portfolioType: "PRIVATE" }), "123").positions, false);
@@ -406,6 +427,12 @@ assert.throws(() => binanceVisibility(publicBody(publicProfile), "456"));
 const direct = binancePositions(publicBody([{ positionAmount: "0" }, { positionAmount: "-2", symbol: "BTCUSDT", positionSide: "BOTH",
   entryPrice: "100", markPrice: "90", unrealizedProfit: "20", collateral: "USDT", leverage: 10 }]), now);
 assert.equal(direct.snapshot.positions.length, 1);
+assert.equal(direct.snapshot.positions[0].margin, 18);
+assert.equal(direct.snapshot.positions[0].marginEstimated, true);
+const reported = binancePositions(publicBody([{ positionAmount: "-2", symbol: "BTCUSDT", positionSide: "SHORT",
+  positionInitialMargin: "21.05", markPrice: "90", leverage: 10 }]), now);
+assert.equal(reported.snapshot.positions[0].margin, 21.05);
+assert.equal(reported.snapshot.positions[0].marginEstimated, undefined);
 assert.deepEqual([direct.snapshot.positions[0].side, direct.snapshot.positions[0].quantity, direct.snapshot.positions[0].pnl], ["short", 2, 20]);
 assert.throws(() => binancePositions(publicBody([{ positionAmount: null }]), now));
 assert.throws(() => binancePositions({code: "error", data: []}, now));

@@ -1,4 +1,5 @@
 import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
+import type { FollowPlatform } from "./position-follow.ts";
 
 export const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://aoying-position-watch.vercel.app";
 export const siteName = "熬鹰仓位观察";
@@ -14,6 +15,11 @@ export function pageHref(view: View, account = defaultProfile.key, channel: Chan
 
 export function myFollowsHref(trader: string, position: string) {
   return `${myFollowsPath}?${new URLSearchParams({ trader, position })}`;
+}
+
+export function exchangeRegistrationHref(platform: FollowPlatform, code?: string) {
+  if (!code || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return;
+  return platform === "okx" ? "https://www.okx.com/join/" + code : "https://accounts.binance.com/en/register?ref=" + code;
 }
 
 export function reportHref(account: string, instrument: string, section: "current" | "history" | "changes") {

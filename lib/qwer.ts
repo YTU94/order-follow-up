@@ -1,6 +1,7 @@
 import { rememberStatement } from "./statement-source.ts";
+import { estimateBinanceMargin } from "./binance.ts";
 import type { ActivitySource, Profile } from "./catalog.ts";
-import { assetOf, decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
+import { accountEquity, assetOf, decimal, isoTime, timeMs, type Activity, type ActivityReading, type Performance, type Position, type Reading } from "./model.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected source object");
@@ -17,7 +18,7 @@ const currencyFormat = /^[A-Z0-9]{2,12}$/;
 const nativePortfolio = "5075281354358777856";
 export const positionAgeMs = 4 * 60_000;
 
-function position(item: unknown, id?: string, positionTime: number | null = null, estimated = false): Position {
+function position(item: unknown, id?: string, positionTime: number | null = null, profile?: Profile): Position {
   const row = object(item);
   if (typeof row.symbol !== "string" || !symbolFormat.test(row.symbol) ||
       (row.side !== "LONG" && row.side !== "SHORT")) throw new Error("Invalid source position");
@@ -30,16 +31,18 @@ function position(item: unknown, id?: string, positionTime: number | null = null
   const entry = decimal(row.entryPrice);
   const price = decimal(row.markPrice);
   const leverage = decimal(row.leverage);
-  const validEstimate = estimated && currency === "USDT" && quantity !== null && quantity > 0 &&
+  const validEstimate = profile?.source === "native" && currency === "USDT" && quantity !== null && quantity > 0 &&
     entry !== null && entry > 0 && price !== null && price > 0 && leverage !== null && leverage >= 1;
-  const margin = validEstimate ? quantity * price / leverage : decimal(row.margin ?? row.marginUsdt);
+  const margin = decimal(row.margin) ?? (currency === "USDT" ? decimal(row.marginUsdt) : null);
   const pnl = validEstimate ? quantity * (price - entry) * (side === "long" ? 1 : -1) : decimal(row.pnl ?? row.unrealizedPnl);
   const rate = decimal(row.pnlRate ?? row.returnRate);
-  const roi = validEstimate && pnl !== null && margin ? pnl / margin : rate === null ? null : rate / 100;
   const openedAt = timeMs(row.openedAt);
-  return { id: id ?? `${instrument}:${side}:${openedAt ?? ""}`, instrument, side, currency, unit,
+  const result: Position = { id: id ?? `${instrument}:${side}:${openedAt ?? ""}`, instrument, side, currency, unit,
     leverage, quantity: quantity === null ? null : Math.abs(quantity), entry, price,
-    margin: decimal(margin), pnl: decimal(pnl), roi: decimal(roi), openedAt, closedAt: positionTime };
+    margin, pnl: decimal(pnl), roi: rate === null ? null : rate / 100, openedAt, closedAt: positionTime };
+  if (profile?.platform === "币安") estimateBinanceMargin(result);
+  if (validEstimate && result.pnl !== null && result.margin) result.roi = decimal(result.pnl / result.margin);
+  return result;
 }
 
 export function qwerPositions(payload: unknown, profile: Profile): Reading {
@@ -68,13 +71,18 @@ export function qwerPositions(payload: unknown, profile: Profile): Reading {
   if (!Array.isArray(row.positions)) throw new Error("Missing monitored positions");
   const updatedAt = isoTime(profile.source === "native" ? row.positionsObservedAt : row.observedAt);
   const estimated = profile.source === "native";
-  const positions = list(row.positions).map((item, index) => position(item, `position-${index}`, null, estimated));
+  const positions = list(row.positions).map((item, index) => position(item, `position-${index}`, null, profile));
   const stale = retained || row.stale === true || (profile.source === "watch" && row.status !== "ok") ||
     Date.now() - Date.parse(updatedAt) > positionAgeMs;
   const metrics = row.metrics as Record<string, unknown> | undefined;
   const embedded = (row.performance ?? metrics?.month) as Record<string, unknown> | undefined;
   const performance = embedded && performanceReading(embedded.rate, embedded.periodDays ?? embedded.windowDays, embedded.observedAt, stale);
-  return { state: stale ? "stale" : "fresh", snapshot: { updatedAt, positions, source: "公开监测快照", estimated, performance } };
+  const balanceAt = timeMs(row.observedAt);
+  const portfolioId = row.sourcePortfolioId ?? row.portfolioId;
+  const samePortfolio = portfolioId == null || portfolioId === profile.url.split("/").at(-1);
+  const account = samePortfolio && balanceAt && Math.abs(balanceAt - Date.parse(updatedAt)) <= positionAgeMs
+    ? accountEquity(estimated ? row.accountMarginBalance : row.marginBalance, row.currency ?? "USDT") : undefined;
+  return { state: stale ? "stale" : "fresh", snapshot: { updatedAt, positions, source: "公开监测快照", estimated, performance, account } };
 }
 
 export function qwerHistory(payload: unknown, key: string): Reading {
