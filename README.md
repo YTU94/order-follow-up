@@ -120,10 +120,10 @@ Neon Postgres 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 | [cloudflare/](cloudflare/) | [网页入口](cloudflare/site/)、[采集调度](cloudflare/collector/)、[私有服务](cloudflare/private/)和 [Pages 入口](cloudflare/pages/)。 |
 | [db/](db/) · [scripts/](scripts/) | SQL 迁移、回归测试、数据补录和线上检查。 |
 
-## GitHub 自动发布
+## 从 GitHub 发布到 Cloudflare
 
 1. 首次克隆后执行 `git config --local core.hooksPath .githooks`。按 [AGENTS.md](AGENTS.md) 的项目约定，提交前运行 `npm run build`。
-2. 在 `main` 提交时，[本地钩子](.githooks/post-commit)会推送到 `origin/main`。推送失败时提交仍在本地，核对远端历史和权限后可运行 `git push -u origin main`。功能分支按需推送预览。Vercel 预览域名同样会显示迁移提示，调试交互可使用本地站点。
-3. 核对本地、GitHub `main` 和 Vercel 生产部署的提交 SHA。正式网页由 Cloudflare Worker 提供，另按 [Cloudflare 运行说明](cloudflare/site/README.md#发布与采集交接) 核对网页构建、服务绑定和 [生产健康检查](MAINTENANCE.md#生产健康检查)。
+2. 在 `main` 提交时，[本地钩子](.githooks/post-commit)会推送到 `origin/main`。Cloudflare Workers Builds 监听该分支，构建并发布网页 Worker。推送失败时提交仍在本地，核对远端历史和权限后可运行 `git push -u origin main`。
+3. 核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
 
-Cloudflare 负责正式网页、私有 API、通知、统计、日归档和已交接的采集任务。Vercel 仍承担部分币安公开数据采集，任务归属以 `cf_jobs.owner` 为准。
+私有服务、采集器和 Pages 各自发布。旧部署上的采集任务以 `cf_jobs.owner` 为准，退役步骤见[交接与回退](cloudflare/site/README.md#交接与回退)。

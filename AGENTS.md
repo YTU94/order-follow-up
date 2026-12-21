@@ -9,4 +9,4 @@
 
 完成本次请求的改动后，运行 `npm run build`，并暂存、提交本次改动。首次使用本地克隆时运行 `git config --local core.hooksPath .githooks` 启用项目钩子。
 
-在 `main` 上提交后，钩子会推送到 `origin/main`。发布任务以本地提交、GitHub 分支和 Vercel 生产部署的 SHA 相符为完成条件。功能分支按需推送做预览。遇到远端分歧先核对变更，保留双方历史。
+在 `main` 上提交后，钩子会推送到 `origin/main`，由 Cloudflare Workers Builds 发布网页 Worker `aoying-position-watch`。发布完成时，本地提交、GitHub `main` 和 Cloudflare 成功构建的提交 SHA 须一致，该构建发布的 Worker 版本须承接正式域名的流量。按[运行手册](cloudflare/site/README.md#发布与采集交接)核对版本和健康检查。采集器、私有服务和 Pages 各自发布。功能分支按需推送；遇到远端分歧先核对变更，保留双方历史。

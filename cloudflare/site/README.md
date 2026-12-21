@@ -48,7 +48,13 @@ node scripts/verify-live.mjs https://linyi798.xyz
 
 ## 发布与采集交接
 
-网页 Worker 的 Git 构建使用 main、仓库根目录、`npm run build:cf` 和 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`。普通 Next.js 构建会漏掉路由与服务绑定。发布后检查 PRIVATE_API、BOT_INBOUND、ASSETS、CF_READER_DATABASE_URL 和新域名。私有服务与采集器各自发布，保留原密钥和定时器。旧站仍有队列调用自己的路径，禁止把 Vercel 的 NEXT_PUBLIC_APP_URL 指向新域名。
+网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，部署命令为 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`。正式域名 `linyi798.xyz` 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
+
+1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 生产构建记录中的完整提交 SHA。
+2. 确认该构建成功，从部署日志取出 Wrangler 输出的 `Current Version ID`，在 Worker 的 Deployments 中核对该版本已接收全部生产流量。Worker 版本 ID 和 Git SHA 通过这条构建记录关联。
+3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`CF_READER_DATABASE_URL`，运行 `node scripts/verify-live.mjs https://linyi798.xyz`，并核对[轮询和归档](../../MAINTENANCE.md#生产健康检查)。
+
+[vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。已有 Vercel 部署可继续接收旧队列回调；将其退役前，先核对 `cf_jobs.owner`、在途请求及重试队列。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 
 按 cf_jobs 的实际 owner 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的监测仓位与可用历史可逐户交接。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天保持原归属，不跳过公开权限检查。
 

@@ -69,7 +69,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 ## 生产健康检查
 
-[Production health](.github/workflows/production-health.yml) 在 `main` 推送后检查正式站轮询，每天北京时间 10:17 检查当天归档。也可手动选择 `polls` 或 `archive`。任务检查与部署 SHA 核对分别进行。
+[Production health](.github/workflows/production-health.yml) 在 `main` 推送后检查正式站轮询，每天北京时间 10:17 检查当天归档。也可手动选择 `polls` 或 `archive`。工作流可以在新版本上线前通过，发布时另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)核对 Cloudflare 构建 SHA 和接收流量的 Worker 版本。
 
 | 检查 | 如何判断 |
 | --- | --- |
