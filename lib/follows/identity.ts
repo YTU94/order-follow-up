@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db } from "../db.ts";
-import { notificationKey } from "../notifications/credentials.ts";
+import { notificationKey, verificationKeys } from "../notifications/credentials.ts";
 import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
 
 const followCookie = "pw_follow_session";
@@ -33,14 +33,13 @@ function comparisonCode(key: Buffer, token: string) {
 }
 
 export function followAccountId(request: Request): string | null {
-  const key = notificationKey();
   const token = readPrivateCookie(request, followCookie);
   const match = token?.match(sessionPattern);
-  if (!key || !match) return null;
+  if (!match) return null;
   const [, id, expires, signature] = match;
   if (Number(expires) <= nowSeconds()) return null;
-  const expected = sign(key, "session", `${id}.${expires}`);
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) ? id : null;
+  return verificationKeys().some(key => timingSafeEqual(Buffer.from(signature),
+    Buffer.from(sign(key, "session", `${id}.${expires}`)))) ? id : null;
 }
 
 export function followSessionCookie(request: Request, id: string) {
@@ -77,9 +76,10 @@ export async function createFollowAccount(): Promise<FollowAccount> {
 
 export async function restoreFollowAccount(token: unknown): Promise<FollowAccount | null> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const [row] = await db()`SELECT id,tg_chat_id IS NOT NULL AS telegram_bound,is_tg_active
-    FROM users WHERE recovery_digest=${digest(token)} AND merged_into IS NULL`;
-  return accountFrom(row);
+  const hash = digest(token);
+  const rows = await db()`SELECT id,tg_chat_id IS NOT NULL AS telegram_bound,is_tg_active
+    FROM users WHERE (recovery_digest=${hash} OR recovery_digest_alt=${hash}) AND merged_into IS NULL LIMIT 2`;
+  return rows.length === 1 ? accountFrom(rows[0]) : null;
 }
 
 export function publicFollowAccount(account: FollowAccount | null) {

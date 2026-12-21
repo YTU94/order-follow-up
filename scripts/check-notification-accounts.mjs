@@ -28,7 +28,7 @@ function telegram(code, id = chat, type = "private") {
 test("browser-paired Telegram registration is single-use and channel access is private", async t => {
   t.mock.method(Date, "now", () => 1_797_237_600_000);
   const fixtureEnv = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture",
-    NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32), TELEGRAM_WEBHOOK_SECRET: "fixture",
+    NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32), TELEGRAM_WEBHOOK_SECRET: "fixture",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot" };
   const lastEnv = Object.fromEntries(Object.keys(fixtureEnv).map(key => [key, process.env[key]]));
   const oldFetch = neonConfig.fetchFunction;

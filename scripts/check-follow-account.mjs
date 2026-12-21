@@ -15,7 +15,7 @@ const request = (body, cookie = "", from = origin) => new Request(`${origin}/api
 
 test("follow access renews a private cookie and upgrades only the original paired browser", async t => {
   const existing = "054d6ec8-562a-4d16-b985-8aa0ef83ef24";
-  const vars = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture", NOTIFICATION_CREDENTIALS_KEY: "89".repeat(32),
+  const vars = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture", NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "89".repeat(32),
     TELEGRAM_WEBHOOK_SECRET: "fixture", NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot" };
   const previous = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
   Object.assign(process.env, vars);
@@ -125,4 +125,57 @@ test("follow access renews a private cookie and upgrades only the original paire
   const issued = followSessionCookie(request(), existing).split(";")[0];
   expiredCookie.mock.restore();
   assert.equal(followAccountId(request(null, issued)), null);
+});
+
+test("dual-key host renews old cookies, and either recovery token works with only the new key", async t => {
+  const { followBackupToken } = await import("../lib/follows/identity.ts");
+  const { notificationDevice, notificationDeviceAccount, notificationSession, notificationSessionAccount } = await import("../lib/notifications/auth.ts");
+  const { encryptCredentials, decryptCredentials } = await import("../lib/notifications/credentials.ts");
+  const id = "054d6ec8-562a-4d16-b985-8aa0ef83ef24";
+  const previous = { ...process.env }, fetch = neonConfig.fetchFunction;
+  t.after(() => {
+    neonConfig.fetchFunction = fetch;
+    for (const k of ["DATABASE_URL", "NOTIFICATION_CREDENTIALS_KEY", "NOTIFICATION_CREDENTIALS_KEY_NEXT"]) {
+      if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k];
+    }
+  });
+  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+  process.env.NOTIFICATION_CREDENTIALS_KEY = "12".repeat(32);
+  delete process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT;
+  const settings = { url: "https://api.day.app/abcdefghijklmnopq" };
+  const oldDevice = notificationDevice("-42"), oldSession = notificationSession("42");
+  const oldCookie = followSessionCookie(request(), id).split(";")[0];
+  const legacy = encryptCredentials(settings, "-42", "bark"), oldToken = followBackupToken(id);
+  process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT = "34".repeat(32);
+  assert.equal(notificationDeviceAccount(oldDevice), "-42");
+  assert.equal(notificationSessionAccount(oldSession), "42");
+  assert.equal(followAccountId(request(null, oldCookie)), id);
+  assert.deepEqual(decryptCredentials(legacy, "-42", "bark"), settings);
+  assert.throws(() => decryptCredentials(legacy, "-41", "bark"));
+  const newToken = followBackupToken(id), current = encryptCredentials(settings, "-42", "bark");
+  const renewed = followSessionCookie(request(), id).split(";")[0], newDevice = notificationDevice("-42");
+  assert.notEqual(oldToken, newToken);
+  process.env.NOTIFICATION_CREDENTIALS_KEY = process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT;
+  delete process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT;
+  assert.equal(notificationDeviceAccount(oldDevice), null);
+  assert.equal(notificationDeviceAccount(newDevice), "-42");
+  assert.equal(followAccountId(request(null, oldCookie)), null);
+  assert.equal(followAccountId(request(null, renewed)), id);
+  assert.throws(() => decryptCredentials(legacy, "-42", "bark"));
+  assert.deepEqual(decryptCredentials(current, "-42", "bark"), settings);
+  neonConfig.fetchFunction = async (_, { body }) => {
+    const { query, params } = JSON.parse(body);
+    assert.match(query, /recovery_digest=\$1 OR recovery_digest_alt=\$2\) AND merged_into IS NULL/);
+    const match = params[0] === digest(oldToken) || params[1] === digest(newToken);
+    return Response.json({ fields: [{ name: "id", dataTypeID: 25 }], rows: match ? [[id]] : [] });
+  };
+  for (const backupToken of [oldToken, newToken]) {
+    const res = await POST(request({ action: "restore", backupToken }));
+    assert.equal(followAccountId(request(null, cookies(res))), id);
+    assert.equal((await res.json()).backupToken, newToken);
+  }
+  assert.equal((await POST(request({ action: "restore", backupToken: "x".repeat(43) }))).status, 401);
+  process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT = "malformed";
+  assert.equal(notificationDeviceAccount(newDevice), null);
+  assert.throws(() => decryptCredentials(current, "-42", "bark"));
 });
