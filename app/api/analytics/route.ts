@@ -6,6 +6,9 @@ export async function POST(request: Request) {
   if (!enabled()) return json({},404);
   const data = await readNotificationInput(request);
   if (!data) return json({},400);
+  // Keep withdrawal available on the old origin without accepting new events there.
+  if (process.env.CF_PRIVATE_SERVICE !== "1" && data.action !== "reject" && data.action !== "exclude")
+    return json({}, 410);
   try {
     const type = device(request);
     if (data.action === "reject" || data.action === "exclude" || (type && data.action === "accept")) {

@@ -83,6 +83,8 @@ await test("Vercel stops delegated and held ticks before scheduling or contactin
   const { profiles } = await import("../lib/catalog.ts");
   const jobs = ["x", "telegram", "daily", ...profiles.map(p => p.key)];
   t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    if (JSON.parse(body).query.includes("FROM cf_jobs WHERE owner='vercel'"))
+      return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: [] });
     assert.match(JSON.parse(body).query, /FROM cf_jobs WHERE owner <> 'vercel'/);
     return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: jobs.map(job => [job]) });
   });

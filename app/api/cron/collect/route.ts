@@ -8,7 +8,7 @@ import { collectTraderArchives } from "../../../../lib/trader-collector.ts";
 import { trimArchive } from "../../../../lib/archive.ts";
 import { recordArchive, recordPoll } from "../../../../lib/production-health.ts";
 import { hasChanges, hasHistory } from "../../../../lib/site.ts";
-import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshXActivity } from "../../../../lib/upstream.ts";
+import { archiveActivity, positionFeed, changeFeed, feedKeys, refreshBinancePublic, refreshXActivity } from "../../../../lib/upstream.ts";
 
 export const maxDuration = 60;
 
@@ -54,16 +54,23 @@ export async function POST(request: Request) {
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
-  const delegated = await delegatedJobs();
   if (body.pollTraders === true) {
-    const accounts = profiles.filter(p => !delegated.has(p.key));
-    if (!accounts.length) return Response.json({ skipped: true });
+    const jobs = await db()`SELECT job FROM cf_jobs WHERE owner='vercel'`;
+    const owned = new Set(jobs.map(row => row.job));
+    const accounts = profiles.filter(p => owned.has(p.key));
+    const direct = profiles.filter(p => p.platform === "币安" && !owned.has(p.key) && owned.has("binance/" + p.key));
+    if (!accounts.length && !direct.length) return Response.json({ skipped: true });
     const nextInSeconds = await scheduleNextTraderPoll();
     if (nextInSeconds === null) return Response.json({ skipped: true });
-    const result = await collectTraderArchives(accounts);
+    const [result, sources] = await Promise.all([
+      accounts.length ? collectTraderArchives(accounts) : {},
+      Promise.all(direct.map(async p => [p.key, await refreshBinancePublic(p)])),
+    ]);
+    if (sources.length) console.info("Binance public feeds", Object.fromEntries(sources));
     console.info("Trader archive polling completed", { nextInSeconds, accounts: result });
     return Response.json(result);
   }
+  const delegated = await delegatedJobs();
   if (body.pollX === true) {
     if (delegated.has("x")) return Response.json({ skipped: true });
     await Promise.all([wakeXPoll(), seedTraderPoll()]);

@@ -96,3 +96,37 @@ test("MINIMAX partial signals reconcile to a single complete fill only with cont
   assert.deepEqual(matchOrderEvidence(chain,[{...order,at:order.at-200000}]),[]);
   assert.deepEqual(matchOrderEvidence(chain,[{...order,side:"short"}]),[]);
 });
+
+
+test("Cloudflare owns opt-in, signed batches and withdrawal, old origin can only withdraw", async t => {
+  const { neonConfig } = await import("@neondatabase/serverless");
+  const { POST } = await import("../app/api/analytics/route.ts");
+  const env = process.env, previous = neonConfig.fetchFunction;
+  process.env = { CF_PRIVATE_SERVICE:"1", DATABASE_URL:"postgres://test:fixture@test.invalid.neon.tech/db", CRON_SECRET:"fixture" };
+  t.after(() => { process.env = env; neonConfig.fetchFunction = previous; });
+  const queries = [];
+  neonConfig.fetchFunction = async (_, {body}) => {
+    queries.push(JSON.parse(body).query);
+    return Response.json({ fields:[{name:"accepted",dataTypeID:16}], rows:[["t"]] });
+  };
+  const origin = "https://linyi798.xyz";
+  const post = (data,cookie="") => POST(new Request(origin+"/api/analytics", {
+    method:"POST", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify(data),
+  }));
+  const batch = { session:crypto.randomUUID(), events:[{id:crypto.randomUUID(), name:"view", page:"overview", at:Date.now()}] };
+  assert.equal((await post(batch)).status,403);
+  const consent = await post({action:"accept"});
+  const cookie = consent.headers.get("set-cookie").split(";")[0];
+  assert.match(cookie,/^__Host-pw_usage=/);
+  assert.equal((await post(batch,cookie)).status,200);
+  assert.equal((await post(batch,cookie+"x")).status,403);
+  assert.equal((await post({action:"reject"},cookie)).status,200);
+  assert.match(queries[0],/INSERT INTO product_visitors/);
+  assert.match(queries[1],/ON CONFLICT DO NOTHING/);
+  assert.match(queries[2],/DELETE FROM product_visitors/);
+  delete process.env.CF_PRIVATE_SERVICE;
+  process.env.VERCEL_ENV = "production";
+  assert.equal((await post(batch,cookie)).status,410);
+  assert.equal((await post({action:"reject"},cookie)).status,200);
+  assert.equal(queries.length,4);
+});

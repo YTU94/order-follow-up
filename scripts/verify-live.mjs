@@ -3,7 +3,6 @@ import { profiles, channels } from '../lib/catalog.ts';
 import { hasHistory, siteUrl } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
-const canonicalOrigin = siteUrl;
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
@@ -32,8 +31,15 @@ const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
 if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
-  assert.equal(new URL(homeHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).origin, canonicalOrigin);
+  assert.equal(new URL(homeHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).origin, siteUrl);
   assert.ok(!homeHtml.includes("aoying-position-watch.yuanjiankang94.workers.dev"));
+  assert.doesNotMatch(homeHtml, /static\.cloudflareinsights\.com|\/_vercel\/(?:insights|speed-insights)/);
+  for (const path of ["position-follows", "trader-requests", "health?check=polls", "health?check=archive"]) {
+    const response = await get("/api/" + path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get("x-aoying-source"), "cloudflare", path);
+    await response.body?.cancel();
+  }
 }
 assert.match(homeHtml, /熬鹰仓位观察/);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
@@ -100,7 +106,7 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
     assert.doesNotMatch(html, /t\.me\/s\/|Telegram @/);
   }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-  assert.equal(canonical, canonicalOrigin + path);
+  assert.equal(canonical, siteUrl + path);
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
@@ -110,7 +116,7 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.ok(html.includes('href="' + canonicalOrigin + path + '"'));
+  assert.ok(html.includes('href="' + siteUrl + path + '"'));
   assert.match(html, /<h1>[^<]+<\/h1>/);
   assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }

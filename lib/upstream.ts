@@ -163,6 +163,47 @@ async function monitoredPerformance(profile: Profile): Promise<Performance | und
   }
 }
 
+async function binanceCurrent(profile: Profile) {
+  const id = portfolioId(profile);
+  // A stale metadata cache must not supply the denominator for a new position snapshot.
+  const portfolio = await visibility(id, 0);
+  if (!portfolio.positions) return;
+  const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
+  return binancePositions(payload, new Date().toISOString(), portfolio.account);
+}
+
+// Keep the exchange-only source on its existing collector. Only the archive owner derives events.
+const exchangeKey = (profile: Profile) => "positions/" + profile.key + "/binance-public";
+type ExchangePacket = { state: "fresh" | "stale"; snapshot: { current?: Reading; performance?: Performance; checkedAt: number } }
+  | { state: "unavailable"; snapshot: null };
+export async function refreshBinancePublic(profile: Profile) {
+  const [book, packet] = await Promise.all([
+    copyTradeFeed(profile),
+    storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
+      const [current, performance] = await Promise.all([
+        binanceCurrent(profile).catch(() => undefined), officialPerformance(profile),
+      ]);
+      if (!current && !performance) return { state: "unavailable", snapshot: null };
+      return { state: "fresh", snapshot: { current, performance, checkedAt: Date.now() } };
+    }),
+  ]);
+  return { book: book.state, performance: Boolean(packet.snapshot?.performance) };
+}
+
+async function monitoredBinance(profile: Profile): Promise<Reading> {
+  const [packet, book] = await Promise.all([
+    readStored<ExchangePacket>(exchangeKey(profile)), readStored<BookReading>(tradeBookKey(profile.key)),
+  ]);
+  const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
+  const exchange = age >= 0 && age <= 90_000 ? packet.snapshot : null;
+  const reading = exchange?.current ?? await fromQwer(profile, "current");
+  if (reading.snapshot) {
+    reading.snapshot.performance = exchange?.performance ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
+    if (book.snapshot) enrichOpenings(reading.snapshot, book.snapshot);
+  }
+  return reading;
+}
+
 async function readPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
   if (profile.key === "aoying-binance" && feed === "history") {
     const offset = Number(cursor?.slice("signals:".length) ?? 0);
@@ -193,15 +234,9 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
     } catch { /* A public monitoring feed may still be available. */ }
   }
   if (feed === "current" && profile.platform === "币安") {
-    const id = portfolioId(profile);
     try {
-      // A stale metadata cache must not supply the denominator for a new position snapshot.
-      const portfolio = await visibility(id, 0);
-      if (portfolio.positions) {
-        const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
-        return binancePositions(payload, new Date().toISOString(), portfolio.account);
-      }
-      if (profile.source === "binance") return { state: "unsupported", snapshot: null };
+      const direct = await binanceCurrent(profile);
+      if (direct || profile.source === "binance") return direct ?? { state: "unsupported", snapshot: null };
     } catch (error) {
       if (profile.source === "binance") throw error;
     }
@@ -217,6 +252,8 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string): Pro
 
 export async function collectPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
   try {
+    if (feed === "current" && profile.platform === "币安" && profile.source !== "binance" &&
+        process.env.CF_COLLECTOR === "1") return await monitoredBinance(profile);
     const [reading, roi, book] = await Promise.all([
       readPositions(profile, feed, cursor),
       feed === "current" ? officialPerformance(profile) : undefined,

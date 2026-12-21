@@ -4,7 +4,7 @@ import { neonConfig } from "@neondatabase/serverless";
 import { profiles } from "../lib/catalog.ts";
 import { hasHistory } from "../lib/site.ts";
 import { observationEvents, quantities } from "../lib/telegram/events.ts";
-import { positionFeed } from "../lib/upstream.ts";
+import { positionFeed, collectPositions } from "../lib/upstream.ts";
 
 const start = Date.UTC(2026, 0, 1);
 
@@ -442,4 +442,39 @@ test("Trader current sampling continues while completed history waits and unfini
   assert.equal((await readTraderChanges(profile)).state, "stale");
   delete history(okx).checkedAt;
   assert.equal((await readTraderPositions(profile, "history")).state, "fresh", "Old archive packets use the former age check");
+});
+
+test("Cloudflare combines fresh exchange data with monitored positions and never refreshes the order book", async t => {
+  const prev = process.env, previousFetch = neonConfig.fetchFunction;
+  process.env = { ...prev, CF_COLLECTOR:"1", DATABASE_URL:"postgres://user:fixture@fixture.invalid.neon.tech/db" };
+  t.after(() => { process.env = prev; neonConfig.fetchFunction = previousFetch; });
+  const trader = profiles.find(p => p.key === "liuyuan");
+  const now = Date.now();
+  const current = { state:"fresh", snapshot:{ positions:[], updatedAt:new Date(now).toISOString(), source:"币安公开组合" } };
+  const supplement = { checkedAt:now, performance:{ rate:0.23 }, current };
+  const calls = [];
+  neonConfig.fetchFunction = async (_, {body}) => {
+    const {query,params} = JSON.parse(body);
+    calls.push([query,params[0]]);
+    const packet = params[0].startsWith("positions/") ? { state:"fresh", snapshot:supplement } : null;
+    return Response.json({ fields:[{name:"packet",dataTypeID:3802},{name:"valid",dataTypeID:16}],
+      rows:[[JSON.stringify(packet),"t"]] });
+  };
+  const network = t.mock.method(globalThis, "fetch", async url => Response.json({leaders:{
+    liuyuan:{key:"liuyuan", observedAt:now, positions:[{symbol:"BTCUSDT",side:"LONG",quantity:"3"}]} }}));
+  const read = () => collectPositions(trader,"current");
+  assert.equal((await read()).snapshot.source,"币安公开组合");
+  assert.equal(network.mock.callCount(),0);
+  assert.deepEqual(calls.map(([,key])=>key),["positions/liuyuan/binance-public","copy-trades/liuyuan"]);
+  delete supplement.current;
+  const monitored = await read();
+  assert.equal(monitored.snapshot.positions[0].quantity,3);
+  assert.equal(monitored.snapshot.performance.rate,0.23);
+  supplement.current = current;
+  supplement.checkedAt -= 91000;
+  const expired = await read();
+  assert.equal(expired.snapshot.source,"公开监测快照");
+  assert.equal(expired.snapshot.performance,undefined);
+  assert.ok(calls.every(([query])=>query.startsWith("SELECT")));
+  assert.ok(network.mock.calls.every(c=>new URL(c.arguments[0]).hostname==="www.qwer22.com"));
 });

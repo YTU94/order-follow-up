@@ -1,6 +1,6 @@
 # Cloudflare 正式站
 
-[线上站点](https://aywatch.pages.dev/) 通过 Pages 的 [SITE 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) 访问[网页 Worker](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
+[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。根目录 wrangler.jsonc 发布网页，cloudflare/collector/wrangler.jsonc 发布无公网入口的分钟定时器。Neon 存储原数据，公开渲染、采集和私有 API 使用不同的角色。
 
 ## aywatch.pages.dev
 
@@ -23,10 +23,20 @@ node scripts/verify-live.mjs https://aywatch.pages.dev
 - 网页、RSC、脚本、样式、站点地图和分享图片来自 Cloudflare。11 张分享图在构建时生成。在线生成专题图片曾触发错误 1102。公开页面不缓存浏览器隐私数据。
 - 仓位、历史、持仓过程、共识、交易员时间线由只读接口直查 Neon。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
 - OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
-- 币安五个账户仍归原端。四个能取到监测快照，官方成交簿完整性尚未确认。爽翻天公开组合详情在 Cloudflare 实测 HTTP 403。不可把源站拒绝解释成清仓。btc7875 的 X 主页可能只返回脚本，已知原帖可按[补录说明](../../README.md#数据来源与存储)核验。
-- 跟单账户、模拟跟单、跟单计数、通知设置、登录和匿名统计通过 PRIVATE_API 调用独立的私有 Worker。旧签名会话由原站验证，避免把旧设备误当作新设备。跟单计数读取失败时可以退回原站，写请求只执行一次。浏览器凭据按域名隔离。
-- 实盘验证和交易员申请表单仍经过原接口。两项交易所验证表单的挑战签发、核验和提交保留在同一端。归档及轮询健康检查由 Cloudflare 私有服务读取 Neon。
-- Telegram 入站、订阅轮询、发件箱投递和日归档均已交给 Cloudflare。旧站保留带原密钥校验的入口供回退，Telegram 只向新站注册的地址发送更新。原端根据 cf_jobs 跳过已移交任务。
+- 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。btc7875 只能按原帖 ID [补录](../../README.md#数据来源与存储)。
+- 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
+- Telegram 回调固定为 https://linyi798.xyz/api/telegram/webhook 。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
+- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入已有 Neon 表，查询见 scripts/product-metrics.sql。原域名仅保留撤回接口，历史平台报表留在原平台。
+
+## 发布与采集交接
+
+网页 Worker 的 Git 构建使用 main、仓库根目录、`npm run build:cf` 和 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`。普通 Next.js 构建会漏掉路由与服务绑定。发布后检查 PRIVATE_API、BOT_INBOUND、ASSETS、CF_READER_DATABASE_URL 和新域名。私有服务与采集器各自发布，保留原密钥和定时器。旧站仍有队列调用自己的路径，禁止把 Vercel 的 NEXT_PUBLIC_APP_URL 指向新域名。
+
+按 cf_jobs 的实际 owner 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的监测仓位与可用历史可逐户交接。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天保持原归属，不跳过公开权限检查。
+
+1. 核对主线已上线、双方使用同一 Neon，探针与原端仓位、历史一致。确认补充任务存在并分配给原端，主任务还在原端时不会重复获取。
+2. 在原采集完成后，把该账户从 vercel 改为 hold。等旧请求结束，核对上轮快照未变、原端已跳过、成交簿和补充数据可读。确认没有活跃租约后把主任务改为 cloudflare。连续核对两轮、历史刷新、持仓过程与消息积压。
+3. 回退先将主任务改为 hold。等租约释放，再把主任务交还 vercel，补充任务会自动跳过。保留游标、事件和投递记录，复核两轮。网站故障回退到保留私有绑定的版本，切勿回退到自动生成的默认 OpenNext 包。
 
 ## 2026-12-21 星辰动态与归档修复（北京时间）
 
@@ -98,7 +108,7 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=positionWatchUp_bot npm run build:cf
 npx wrangler deploy --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
-node scripts/verify-live.mjs https://aoying-position-watch.yuanjiankang94.workers.dev
+node scripts/verify-live.mjs https://linyi798.xyz
 ```
 
 核实 Wrangler 账户、现有版本和绑定后，用对应配置去掉 --dry-run 发布。网页仅需 CF_READER_DATABASE_URL。采集端仅需 CF_COLLECTOR_DATABASE_URL。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。

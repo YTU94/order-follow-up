@@ -2,7 +2,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { channels, profiles } from "../../lib/catalog.ts";
 import { hasHistory } from "../../lib/site.ts";
-import { archiveActivity, collectBinanceArchive, collectPositions } from "../../lib/upstream.ts";
+import { archiveActivity, collectBinanceArchive, collectPositions, copyTradeFeed } from "../../lib/upstream.ts";
 import { scope } from "./runtime.mjs";
 
 export default {
@@ -14,9 +14,15 @@ export default {
       return new Response(null, { status: 404 });
     const id = new URL(request.url).pathname.slice(1);
     const profile = profiles.find(p => p.key === id);
+    const book = profiles.find(p => p.platform === "币安" && "book/" + p.key === id);
     const channel = channels.find(c => "activity/" + c.key === id);
-    if (!profile && !channel) return new Response(null, { status: 404 });
+    if (!profile && !channel && !book) return new Response(null, { status: 404 });
     return scope.run(new Map(), async () => {
+      if (book) {
+        const reading = await copyTradeFeed(book);
+        return Response.json({ state: reading.state, trades: reading.snapshot?.trades.length,
+          periods: reading.snapshot?.periods.length }, { headers: { "Cache-Control": "no-store" } });
+      }
       const result = {};
       if (profile?.source === "binance") {
         const url = "https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/detail?portfolioId=" + profile.url.split("/").at(-1);
@@ -31,7 +37,7 @@ export default {
           !hasHistory(profile) ? null : profile.key === "aoying-binance"
             ? collectBinanceArchive().catch(() => ({ state: "unavailable" })) : collectPositions(profile, "history"),
         ]);
-        Object.assign(result, { current: current.state, source: current.snapshot?.source, history: history?.state });
+        Object.assign(result, { current: current.state, positions: current.snapshot?.positions.length, source: current.snapshot?.source, history: history?.state });
       } else {
         const reading = await archiveActivity(channel);
         result.activity = reading.state;

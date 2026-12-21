@@ -93,6 +93,7 @@ function background(write: () => Promise<unknown>) {
 
 export function conversion(request: Request, name: "follow_success" | "subscribe_success" | "request_success",
   unique: string, account?: string, target?: string) {
+  if (process.env.CF_PRIVATE_SERVICE !== "1") return;
   const key = identify(request), session = request.headers.get("x-usage-session"), type = device(request);
   if (!key || !type || !session || !uuid.test(session)) return;
   const profile = profiles.find(p => p.key === account);
@@ -108,7 +109,7 @@ export function conversion(request: Request, name: "follow_success" | "subscribe
 }
 
 export function telegramConversion(token: string, target: string) {
-  if (!enabled() || !uuid.test(token)) return;
+  if (process.env.CF_PRIVATE_SERVICE !== "1" || !enabled() || !uuid.test(token)) return;
   background(() => db()`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,trader,target,entry,occurred_at,conversion_key)
     SELECT gen_random_uuid(),visitor_key,session_id,device,'subscribe_success',page,trader,target,'telegram',now(),${hash("tg/"+token)}
     FROM product_events WHERE event_id=${token} AND name='subscribe_start' AND entry='telegram'

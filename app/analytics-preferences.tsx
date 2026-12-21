@@ -1,8 +1,7 @@
 "use client";
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import Script from "next/script";
 import { profiles, channels } from "../lib/catalog";
 import { defaultProfile } from "../lib/site";
 import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
@@ -68,17 +67,23 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
   const en=language==="en";
   const [mode,setMode]=useState("loading"), [open,setOpen]=useState(false), [error,setError]=useState(false);
   const [busy,setBusy]=useState(false);
+  // Unmounting a script does not detach its performance observers.
+  function stopBeacon() {
+    if (document.getElementById("cf-analytics")) location.reload();
+  }
   useEffect(()=>{
     if (!enabled || navigator.webdriver || /bot|spider|crawl|headless|preview|lighthouse|playwright/i.test(navigator.userAgent)) return;
     function restore() {
       const value=choice();
       setActive(value==="accept");
       setMode(value);
+      if (value !== "accept") stopBeacon();
     }
     function expire() {
       setActive(false);
       try{localStorage.removeItem(choiceKey);}catch{}
       setMode("");
+      stopBeacon();
     }
     function hide() {if(document.hidden)flush();}
     restore();
@@ -104,16 +109,20 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
       const r=await fetch("/api/analytics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
       if(!r.ok)throw Error();
       localStorage.setItem(choiceKey,action);
-      if(mode==="accept" && action!=="accept"){ location.reload();return; }
       setActive(action==="accept");setMode(action);setOpen(false);
-    } catch {setError(true);setOpen(true);} finally {setBusy(false);}
+    } catch {setError(true);setOpen(true);} finally {setBusy(false); if (action !== "accept") stopBeacon();}
   }
   const available = mode !== "loading";
   const standalone = path === "/request-trader";
   return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>
     {children}
     {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}
-    {mode==="accept" && <><Suspense fallback={null}><Visits/></Suspense>{process.env.NEXT_PUBLIC_CF_SITE !== "1" && <><Analytics beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/><SpeedInsights beforeSend={e=>choice()==="accept"?{...e,url:e.url.split(/[?#]/)[0]}:null}/></>}</>}
+    {mode==="accept" && <>
+      <Suspense fallback={null}><Visits/></Suspense>
+      {location.origin === "https://linyi798.xyz" && <Script id="cf-analytics" type="module"
+        src="https://static.cloudflareinsights.com/beacon.min.js"
+        data-cf-beacon='{"token":"714d1b074f874372a493014717a943f7"}' />}
+    </>}
     {!mode && !open && <aside className="usage-notice">
       <button onClick={()=>setOpen(true)}>{en?"Anonymous usage stats · Details":"匿名使用统计 · 了解详情"}</button>
       <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许"}</button>
@@ -121,7 +130,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     </aside>}
     {open && <aside className="usage-panel" data-open id="privacy-settings">
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
-        <p>{process.env.NEXT_PUBLIC_CF_SITE === "1" ? (en ? "Allow anonymous usage statistics? You can withdraw and erase this browser’s records at any time. Data is kept for 90 days." : "是否允许使用匿名 Cookie 统计本站使用情况？记录保存 90 天，可随时撤回并删除本浏览器的记录。") : en?"Allow an anonymous cookie and Vercel traffic and performance metrics to improve navigation? Usage events are kept for 90 days. Declining does not affect features. Withdraw here to delete this browser’s usage records.":"是否允许使用匿名 Cookie 及 Vercel 访问与性能统计来改善浏览体验？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
+        <p>{en ? "Allow anonymous usage cookies and Cloudflare traffic and performance metrics? Usage records are kept for 90 days. You can withdraw and erase this browser’s usage records at any time. Declining does not affect features." : "是否允许使用匿名 Cookie 和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
         <div>
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}
