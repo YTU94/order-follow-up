@@ -96,8 +96,8 @@ Vercel 收到 `main` 更新时执行 `npm run build`，先运行数据回归检�
 3. 在本地使用只对本人可读的 .env.local 保存对应环境变量，运行以下命令注册生产 Webhook。一个 Bot 只有一个 Webhook，测试环境请单独使用测试 Bot。
 
 ```sh
-psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f db/002-telegram.sql
-psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f db/009-simulated-follows.sql -f db/010-follow-exits.sql -f db/014-telegram-notification-modes.sql
+psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f db/002-telegram.sql -f db/006-notification-channels.sql -f db/007-notification-accounts.sql
+psql "$DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f db/009-simulated-follows.sql -f db/010-follow-exits.sql -f db/014-telegram-notification-modes.sql -f db/016-credential-rotation.sql
 npm ci
 npm run check
 npm run build
@@ -125,7 +125,7 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 
 生产环境需要 `db/006-notification-channels.sql`、`db/007-notification-accounts.sql` 和独立的 `NOTIFICATION_CREDENTIALS_KEY`（64 位十六进制随机值，设为 Secret）。首次读取通知设置时自动运行 `db/015-notification-subscriptions.sql`，保留已有配置，按账号、渠道和监控对象唯一保存。轮换签名和加密密钥前需先迁移旧凭据。通知复用仓位异动和投递队列，明确的限流拒绝会按退避重试，结果不明的请求记录状态并停止补投。
 
-模拟跟单上线前依次执行 `db/009-simulated-follows.sql` 和 `db/010-follow-exits.sql`。模拟跟单 Cookie 和浏览器找回凭据使用 `NOTIFICATION_CREDENTIALS_KEY` 的独立签名用途。轮换此密钥后，可通过 Telegram 找回已绑定记录。可选的 `NEXT_PUBLIC_BINANCE_REFERRAL_CODE` 和 `NEXT_PUBLIC_OKX_REFERRAL_CODE` 用于显示对应交易所的邀请注册链接。
+模拟跟单上线前依次执行 `db/009-simulated-follows.sql`、`db/010-follow-exits.sql` 和 `db/016-credential-rotation.sql`（依赖通知表 006）。模拟跟单 Cookie 和浏览器找回凭据使用 `NOTIFICATION_CREDENTIALS_KEY` 的独立签名用途。过渡期间原站以 `NOTIFICATION_CREDENTIALS_KEY_NEXT` 加密和签发新凭据，兼容原密文及会话。新站只将新值设为 `NOTIFICATION_CREDENTIALS_KEY`。原恢复摘要与备用摘要都能找回同一未合并账户。仅在旧服务已验证并补齐备用摘要和新密文后启用双密钥版本。回退时保留双读版本和两把密钥，禁止直接恢复只识别旧密钥的版本。可选的 `NEXT_PUBLIC_BINANCE_REFERRAL_CODE` 和 `NEXT_PUBLIC_OKX_REFERRAL_CODE` 用于显示对应交易所的邀请注册链接。
 
 ## 回访、公开时间轴和使用统计
 

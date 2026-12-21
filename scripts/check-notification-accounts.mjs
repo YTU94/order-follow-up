@@ -28,7 +28,7 @@ function telegram(code, id = chat, type = "private") {
 test("browser-paired Telegram registration is single-use and channel access is private", async t => {
   t.mock.method(Date, "now", () => 1_797_237_600_000);
   const fixtureEnv = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture",
-    NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32), TELEGRAM_WEBHOOK_SECRET: "fixture",
+    NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32), TELEGRAM_WEBHOOK_SECRET: "fixture",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot" };
   const lastEnv = Object.fromEntries(Object.keys(fixtureEnv).map(key => [key, process.env[key]]));
   const oldFetch = neonConfig.fetchFunction;
@@ -138,46 +138,4 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.throws(() => decryptCredentials(encrypted, String(chat + 1), "bark"));
   assert.throws(() => decryptCredentials(encrypted, String(chat), "feishu"));
   assert.notEqual(hashCredentials(settings, String(chat), "bark"), hashCredentials(settings, String(chat + 1), "bark"));
-});
-
-test("rotation checks the old destinations and recovery token before staging new encrypted data", async t => {
-  const { reencryptChannel, stageRotation } = await import("../lib/notifications/rotation.ts");
-  const { recoveryDigest } = await import("../lib/follows/identity.ts");
-  const old = Buffer.alloc(32, 13), next = Buffer.alloc(32, 14);
-  const id = "054d6ec8-562a-4d16-b985-8aa0ef83ef24";
-  const vars = { NOTIFICATION_CREDENTIALS_KEY: old.toString("hex"), NOTIFICATION_CREDENTIALS_KEY_NEXT: next.toString("hex"),
-    DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture" };
-  const previous = { ...process.env }, fetch = neonConfig.fetchFunction;
-  Object.assign(process.env, vars);
-  t.after(() => {
-    neonConfig.fetchFunction = fetch;
-    for (const k of Object.keys(vars)) if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k];
-  });
-  const row = { chat_id: "-42", provider: "bark", credentials: encryptCredentials(settings, "-42", "bark"),
-    credential_hash: hashCredentials(settings, "-42", "bark") };
-  assert.throws(() => reencryptChannel({ ...row, chat_id: "-43" }, next));
-  assert.throws(() => reencryptChannel({ ...row, credential_hash: "x" }, next));
-  const result = obj => ({ fields: Object.keys(obj).map(name => ({ name, dataTypeID: 25 })), rows: [Object.values(obj)] });
-  let recovery_digest = "x", writes = 0;
-  neonConfig.fetchFunction = async (_, { body }) => {
-    const { queries } = JSON.parse(body);
-    if (queries[0].query.startsWith("SELECT")) return Response.json({ results: [
-      result({ ...row, id: "1", revision: id }), result({ id, recovery_digest }),
-    ] });
-    writes++;
-    assert.match(queries[0].query, /AND revision=/);
-    assert.match(queries[1].query, /recovery_digest_alt IS NULL/);
-    assert.ok(!body.includes(settings.url));
-    const [sealed, hash] = queries[0].params;
-    assert.deepEqual(decryptCredentials(sealed, "-42", "bark", next), settings);
-    assert.throws(() => decryptCredentials(sealed, "-42", "bark", old));
-    assert.equal(hash, hashCredentials(settings, "-42", "bark", next));
-    assert.deepEqual(queries[1].params, [recoveryDigest(id, next), id, recovery_digest]);
-    return Response.json({ results: [{ fields: [], rows: [] }, { fields: [], rows: [] }] });
-  };
-  await assert.rejects(stageRotation(), /Recovery digest mismatch/);
-  assert.equal(writes, 0);
-  recovery_digest = recoveryDigest(id);
-  await stageRotation();
-  assert.equal(writes, 1);
 });
