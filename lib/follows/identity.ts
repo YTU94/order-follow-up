@@ -50,10 +50,13 @@ export function followSessionCookie(request: Request, id: string) {
   return privateCookie(request, followCookie, `${payload}.${sign(key, "session", payload)}`, sessionMaxAge);
 }
 
-export function followBackupToken(id: string) {
-  const key = notificationKey();
+export function followBackupToken(id: string, key = notificationKey()) {
   if (!key) throw new Error("Follow signing key unavailable");
   return sign(key, "backup", id);
+}
+
+export function recoveryDigest(id: string, key = notificationKey()) {
+  return digest(followBackupToken(id, key));
 }
 
 function accountFrom(row: Record<string, unknown> | undefined): FollowAccount | null {
@@ -71,7 +74,7 @@ export async function activeFollowAccount(id: string | null): Promise<FollowAcco
 
 export async function createFollowAccount(): Promise<FollowAccount> {
   const id = randomUUID();
-  await db()`INSERT INTO users(id,recovery_digest) VALUES(${id}::uuid,${digest(followBackupToken(id))})`;
+  await db()`INSERT INTO users(id,recovery_digest) VALUES(${id}::uuid,${recoveryDigest(id)})`;
   return { id, telegramBound: false, telegramActive: false };
 }
 

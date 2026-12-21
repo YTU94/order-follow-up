@@ -1,6 +1,7 @@
 import { channels, profiles } from "../../../../lib/catalog.ts";
 import { delegatedJobs } from "../../../../lib/job-owner.ts";
 import { db } from "../../../../lib/db.ts";
+import { stageRotation } from "../../../../lib/notifications/rotation.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
 import { configureTelegramBot, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
 import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
@@ -73,6 +74,8 @@ export async function POST(request: Request) {
   if (delegated.has("telegram")) return Response.json({ skipped: true });
   const [result] = await Promise.all([pollSubscribers(body.batchId), seedXPoll()]);
   await recordPoll(deployment, "telegram", startedAt, { batchId: body.batchId, state: result.active ? "active" : "idle" });
+  if (process.env.VERCEL_ENV === "production" && process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT)
+    await stageRotation().catch(() => console.warn("Credential migration deferred"));
   console.info("Telegram polling completed", result);
   return Response.json(result);
 }
