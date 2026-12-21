@@ -17,8 +17,6 @@ import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.t
 import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
-import { legacyApi } from "../site/legacy.mjs";
-import { needsLegacySession } from "./sessions.mjs";
 
 const routes = new Map([
   ["/api/health", { GET: request => health(new URL(request.url)) }],
@@ -65,14 +63,16 @@ export class Sender extends WorkerEntrypoint {
 export default class PrivateApi extends WorkerEntrypoint {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.origin !== this.env.NEXT_PUBLIC_APP_URL || !ready(this.env)) return new Response(null, { status:503 });
+    // The original Workers hostname is also used by the Pages service binding.
+    if (url.origin !== this.env.NEXT_PUBLIC_APP_URL && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
+      return new Response(null, { status:403 });
+    if (!ready(this.env)) return new Response(null, { status:503 });
     const route = routes.get(url.pathname);
     const method = request.method === "HEAD" ? "GET" : request.method;
     if (method === "POST" && route !== webhook && request.headers.get("origin") !== url.origin)
       return new Response(null, { status:403 });
     try {
       if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
-      if (needsLegacySession(request, url.pathname)) return await legacyApi(request, true);
       const result = await route[method](request);
       const response = new Response(request.method === "HEAD" ? null : result.body, result);
       response.headers.set("X-Aoying-Source","cloudflare");

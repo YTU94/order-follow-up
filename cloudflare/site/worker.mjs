@@ -1,4 +1,3 @@
-import { legacyApi, reject } from "./legacy.mjs";
 import { GET as consensus } from "../../app/api/consensus/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
@@ -10,11 +9,15 @@ const archive = new Map([
   ["/api/trader-timeline", timeline], ["/api/activity", activity],
 ]);
 const reads = new Set(["/api/health", "/api/simulated-follows/counts"]);
-const privateForms = new Set([
+const forms = new Set([
   "/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/simulated-follows", "/api/analytics",
+  "/api/position-follows", "/api/trader-requests",
 ]);
-// Both exchange verification forms must issue and consume challenges on the same host.
-const forms = new Set([...privateForms, "/api/position-follows", "/api/trader-requests"]);
+
+function reject(status) {
+  return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+}
+
 const pages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|notifications|my-follows|request-trader|(?:watch|trader|strategy)\/[\w-]+(?:\/(?:opengraph-image|twitter-image))?|cards\/[\w-]+\/[\w-]+|opengraph-image|twitter-image|llms\.txt|sitemap\.xml|robots\.txt|favicon\.ico)?$/;
 export function site(renderer) {
   return { async fetch(request, env, ctx) {
@@ -50,23 +53,16 @@ export function site(renderer) {
         const result = read ? await read(request) : await renderer.fetch(request,
           { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
         const response = new Response(request.method === "HEAD" ? null : result.body, result);
-        response.headers.set("Cache-Control", "private, no-store");
+        response.headers.set("Cache-Control", "private, no-store, no-transform");
         response.headers.set("X-Aoying-Source", read ? "neon" : "cloudflare");
         return response;
       } catch {
         return reject(503);
       }
     }
-    if (env.PRIVATE_API && path === "/api/simulated-follows/counts") {
-      try {
-        const result = await env.PRIVATE_API.fetch(request);
-        if (result.ok) return result;
-      } catch { /* Only the public count can be retried on the original host. */ }
-    }
-    if (path === "/api/health" || webhook || (env.PRIVATE_API && privateForms.has(path))) {
-      try { return await env.PRIVATE_API.fetch(request); }
-      catch { return reject(503); }
-    }
-    return legacyApi(request, form);
+    // Never replay failed requests or forward cookies to a different host.
+    if (!env.PRIVATE_API) return reject(503);
+    try { return await env.PRIVATE_API.fetch(request); }
+    catch { return reject(503); }
   } };
 }

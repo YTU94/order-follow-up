@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { site } from "./worker.mjs";
-import { siteUrl } from "../../lib/site.ts";
 
 const worker = site({ fetch() { throw Error("unexpected render"); } });
-const host = "https://dashboard.example";
+const host = "https://linyi798.xyz";
 const send = (path, init, env = {}) => worker.fetch(new Request(host + path, init), env);
 
 test("the second hostname never dispatches jobs, webhooks, cross-site writes or arbitrary routes", async t => {
@@ -14,7 +13,7 @@ test("the second hostname never dispatches jobs, webhooks, cross-site writes or 
     "/api/%74elegram/webhook", "//example.com", "/_next/data/test"]) {
     for (const method of ["GET", "POST"]) assert.equal((await send(path, { method })).status, 404);
   }
-  for (const origin of ["", "null", "https://other.example", siteUrl]) {
+  for (const origin of ["", "null", "https://other.example", "https://linyi798.xyz.example"]) {
     assert.equal((await send("/api/notifications", { method: "POST", headers: { origin } })).status, 403);
   }
   assert.equal((await send("/api/consensus", { method: "POST" })).status, 405);
@@ -98,29 +97,6 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
 });
 
-test("pass only app cookies and same-origin form bodies without replaying a write", async t => {
-  const cookies = ["__Host-pw_notification_login=; Max-Age=0; Path=/; Secure; HttpOnly",
-    "__Host-pw_notification_session=sample; Path=/; Secure; HttpOnly"];
-  const upstream = t.mock.method(globalThis, "fetch", async () => {
-    const headers = new Headers();
-    for (const cookie of [...cookies, "other=unrelated"]) headers.append("Set-Cookie", cookie);
-    return new Response("{}", { headers });
-  });
-  const body = '{"action":"finish"}';
-  const response = await send("/api/notifications/login", { method: "POST", body, headers: {
-    origin: host, "content-type": "application/json", cookie: "__Host-pw_notification_login=sample; unrelated=hidden",
-  } });
-  assert.equal(upstream.mock.callCount(), 1);
-  const [url, init] = upstream.mock.calls[0].arguments;
-  assert.equal(url.origin, siteUrl);
-  assert.equal(init.headers.get("origin"), siteUrl);
-  assert.equal(init.headers.get("cookie"), "__Host-pw_notification_login=sample");
-  assert.equal(await new Response(init.body).text(), body);
-  assert.equal(init.redirect, "manual");
-  assert.deepEqual(response.headers.getSetCookie(), cookies);
-  assert.match(response.headers.get("cache-control"), /no-store/);
-});
-
 test("webhook and job health use only the private service, even on failure", async t => {
   t.mock.method(globalThis, "fetch", () => { throw Error("unexpected legacy request"); });
   const path = "/api/telegram/webhook";
@@ -142,45 +118,28 @@ test("webhook and job health use only the private service, even on failure", asy
   assert.equal((await send("/api/health?check=polls", {}, env)).status, 503);
 });
 
-test("only the read-only count retries on the original service, exchange forms stay paired", async t => {
-  const legacy = t.mock.method(globalThis, "fetch", async () => new Response("legacy"));
-  const service = t.mock.fn(async () => { throw Error("service interrupted"); });
-  const env = { PRIVATE_API: { fetch: service } };
-  assert.equal(await (await send("/api/simulated-follows/counts", {}, env)).text(), "legacy");
-  for (const path of ["/api/follow-account", "/api/simulated-follows", "/api/notifications",
-    "/api/notifications/login", "/api/analytics"]) {
-    const init = { method: "POST", body: "{}", headers: { origin: host } };
-    assert.equal((await send(path, init, env)).status, 503);
+test("forms, verification challenges and counts stay on the private Worker even on failure", async t => {
+  const external = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected external fetch"); });
+  const service = t.mock.fn(async request => {
+    assert.equal(new URL(request.url).origin, host);
+    if (request.method === "POST") {
+      assert.equal(request.headers.get("origin"), host);
+      assert.equal(await request.text(), "{}");
+    }
+    return new Response("private", { headers: {"Set-Cookie":"__Host-pw_usage=; Max-Age=0; Secure; Path=/"} });
+  });
+  for (const path of ["follow-account","simulated-follows","notifications","notifications/login","analytics",
+    "position-follows","trader-requests","simulated-follows/counts"]) {
+    for (const method of path.endsWith("counts") ? ["GET"] : ["GET","POST"]) {
+      const init = method === "POST" ? { method, body:"{}", headers:{origin:host} } : {};
+      const call = fetch => send("/api/" + path, init, fetch ? { PRIVATE_API:{fetch} } : {});
+      const result = await call(service);
+      assert.equal(await result.text(), "private");
+      assert.match(result.headers.get("Set-Cookie"), /Max-Age=0/);
+      assert.equal((await call()).status, 503);
+      assert.equal((await call(() => { throw Error("interrupted"); })).status, 503);
+    }
   }
-  assert.equal(legacy.mock.callCount(), 1);
-  for (const path of ["/api/position-follows", "/api/trader-requests"]) {
-    assert.equal(await (await send(path, {}, env)).text(), "legacy");
-  }
-  assert.equal(service.mock.callCount(), 6);
-  assert.equal(legacy.mock.callCount(), 3);
-});
-
-test("pre-rotation sessions use the original verifier before any action and never change webhook routing", async t => {
-  const { needsLegacySession } = await import("../private/sessions.mjs");
-  const { notificationDevice, notificationSession } = await import("../../lib/notifications/auth.ts");
-  const { followSessionCookie } = await import("../../lib/follows/identity.ts");
-  const before = process.env;
-  process.env = { NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32) };
-  t.after(() => { process.env = before; });
-  const cookies = () => [
-    ["/api/notifications", "__Host-pw_notification_device=" + notificationDevice("-42")],
-    ["/api/notifications", "__Host-pw_notification_session=" + notificationSession("42")],
-    ...["/api/follow-account", "/api/simulated-follows"].map(path =>
-      [path, followSessionCookie(new Request(host), "054d6ec8-562a-4d16-b985-8aa0ef83ef24").split(";")[0]]),
-  ];
-  const old = cookies();
-  process.env.NOTIFICATION_CREDENTIALS_KEY = "34".repeat(32);
-  const check = (path, cookie) => needsLegacySession(new Request(host + path, { method: "POST", headers: { cookie } }), path);
-  for (const [path, value] of old) {
-    assert.equal(check(path, value), true);
-    assert.equal(check(path, ""), false);
-    assert.equal(check("/api/telegram/webhook", value), false);
-  }
-  for (const [path, value] of cookies()) assert.equal(check(path, value), false);
-  assert.equal(check("/api/analytics", "__Host-pw_usage=old"), true);
+  assert.equal(service.mock.callCount(), 15);
+  assert.equal(external.mock.callCount(), 0);
 });

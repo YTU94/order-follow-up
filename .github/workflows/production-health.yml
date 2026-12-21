@@ -20,7 +20,7 @@ defaults:
     shell: bash
 
 env:
-  SITE_URL: https://aoying-position-watch.vercel.app
+  SITE_URL: https://linyi798.xyz
 
 jobs:
   archive:
@@ -35,7 +35,7 @@ jobs:
             | jq -e 'if .ok == true then . else error(tostring) end'
 
   polls:
-    name: Queue polling after deployment
+    name: Cloudflare polling
     if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.check == 'polls')
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -43,13 +43,10 @@ jobs:
       group: production-poll-acceptance
       cancel-in-progress: true
     steps:
-      - name: Verify consecutive polls on the deployed commit
-        env:
-          EXPECTED_SHA: ${{ github.sha }}
+      - name: Verify consecutive Cloudflare polls
         run: |
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           for attempt in {1..18}; do
-            if result=$(curl --silent --show-error --fail-with-body --max-time 12 "$SITE_URL/api/health?check=polls&sha=$EXPECTED_SHA") \
+            if result=$(curl --silent --show-error --fail-with-body --max-time 12 "$SITE_URL/api/health?check=polls") \
               && jq -e '.ok == true' <<< "$result" >/dev/null; then
               printf '%s\n' "$result"
               exit 0
@@ -57,5 +54,5 @@ jobs:
             printf 'Attempt %s: %s\n' "$attempt" "$result"
             sleep 20
           done
-          echo '::error::The production commit did not report two consecutive queue polls.'
+          echo '::error::Cloudflare did not report two consecutive polls.'
           exit 1

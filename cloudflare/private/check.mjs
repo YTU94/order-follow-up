@@ -24,6 +24,17 @@ try {
     assert.equal(result.status, status, path);
     await result.body?.cancel();
   }
+  for (const [path, body, status] of [
+    ["analytics", {action:"reject"}, 200], ["analytics", {events:[]}, 403],
+    ["notifications/login", {action:"start"}, 200], ["trader-requests", {}, 400], ["position-follows", {}, 400],
+  ]) {
+    const origin = "http://127.0.0.1:18796";
+    const result = await fetch(origin + "/api/" + path, { method:"POST", body:JSON.stringify(body),
+      headers:{origin, "content-type":"application/json", cookie:"pw_usage=invalid; pw_notification_session=invalid"} });
+    assert.equal(result.status, status, path);
+    if (path === "notifications/login") assert.match((await result.json()).url, /^https:\/\/t\.me\/fixture_bot\?/);
+    else await result.body?.cancel();
+  }
   for (const [body, status] of [["{}", 400], ["x".repeat(65537), 413],
     [JSON.stringify({ update_id: 1, inline_query: { id: "fixture", query: "???" } }), 200]]) {
     const result = await fetch("http://127.0.0.1:18796/api/telegram/webhook", {
