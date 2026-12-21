@@ -6,6 +6,7 @@ import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } 
 import { binancePositions } from "../lib/binance.ts";
 import { copyTradeFeed } from "../lib/upstream.ts";
 import { starPosts } from "../lib/x-posts.ts";
+import { mergePosts, publicPost } from "./repair-btc7875.mjs";
 import { pageTitle } from "../lib/site.ts";
 
 const now = Date.UTC(2025, 11, 16, 0, 26);
@@ -148,6 +149,28 @@ test("X originals retain only the named author's public, dated posts and trusted
   assert.equal(reading.snapshot.items[0].url,"https://x.com/btc7875/status/123456790");
   assert.deepEqual(reading.snapshot.items[0].images,["https://pbs.twimg.com/media/abc.png"]);
   assert.equal(starPosts(page([earlier]),reading).snapshot,reading.snapshot);
+  assert.equal(starPosts(page([earlier]),reading).refreshFailed,true);
   assert.throws(()=>starPosts("<html>Unavailable</html>"));
   assert.ok(!pageTitle("activity",profiles[2],starChannel).startsWith("熬鹰 ·"));
+});
+
+test("a verified X embed repairs a missing head without dropping older posts or counting repeats as fresh", async t => {
+  const id = "1874581234567890123";
+  const photo = "https://pbs.twimg.com/media/photo.jpg";
+  const post = { author_url: starChannel.source, url: starChannel.source + "/status/" + id,
+    html: '<blockquote><p lang="en">A &amp; B<br/>line 2 <a href="https://t.co/abc">pic.twitter.com/abc</a></p></blockquote>' };
+  t.mock.method(globalThis, "fetch", async url => url === photo
+    ? new Response(null, { headers: { "content-type": "image/jpeg" } }) : Response.json(post));
+  const item = await publicPost(id + "," + photo);
+  assert.equal(item.preview, "A & B\nline 2");
+  assert.deepEqual(item.images, [photo]);
+  const old = { ...item, id: "1874581234567890122", postedAt: item.postedAt - 1 };
+  const result = mergePosts([item, item], { snapshot: { items: [old] } });
+  assert.deepEqual(result.snapshot.items, [item, old]);
+  assert.equal(mergePosts([item], result).snapshot, null);
+  await assert.rejects(publicPost(id + ",https://elsewhere.example/file.jpg"));
+  await assert.rejects(publicPost(id));
+  await assert.rejects(publicPost(old.id + "," + photo));
+  post.author_url = "https://x.com/another";
+  await assert.rejects(publicPost(id + "," + photo));
 });
