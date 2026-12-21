@@ -96,3 +96,28 @@ await test("Vercel stops delegated and held ticks before scheduling or contactin
     assert.deepEqual(await (await (data ? POST : GET)(request)).json(), {skipped:true});
   }
 });
+
+
+await test("delegated daily cron recovers only overdue Vercel trader jobs, never notifications", async t => {
+  const env = process.env;
+  process.env = { ...env, VERCEL_ENV:"production" };
+  t.after(() => { process.env = env; });
+  const { GET } = await import("../app/api/cron/collect/route.ts");
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (input,{body}) => {
+    if (new URL(input).hostname.endsWith(".vercel-queue.com")) {
+      messages.push(JSON.parse(Buffer.from(body).toString()));
+      return new Response(null,{status:202});
+    }
+    const {query} = JSON.parse(body);
+    if (query.startsWith("SELECT refresh_after"))
+      return Response.json({fields:[{name:"scheduled",dataTypeID:16}],rows:[["f"]]});
+    assert.match(query,/^SELECT job FROM cf_jobs/);
+    return Response.json({fields:[{name:"job",dataTypeID:25}],rows:[[query.includes("<>")?"daily":"binance/liuyuan"]]});
+  });
+  const response = await GET(new Request("https://example.test/api/cron/collect", {
+    headers:{authorization:"Bearer poll-fixture"},
+  }));
+  assert.deepEqual(await response.json(),{skipped:true});
+  assert.deepEqual(messages,[{pollTraders:true}]);
+});

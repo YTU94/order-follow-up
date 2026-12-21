@@ -44,21 +44,27 @@ async function pollXActivity(deployment: string | undefined, startedAt: number, 
   return state;
 }
 
+async function remainingTraders() {
+  const jobs = await db()`SELECT job FROM cf_jobs WHERE owner='vercel'`;
+  const owned = new Set(jobs.map(row => row.job));
+  const accounts = profiles.filter(p => owned.has(p.key));
+  const direct = profiles.filter(p => p.platform === "币安" && !owned.has(p.key) && owned.has("binance/" + p.key));
+  return { accounts, direct };
+}
+
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
   const body = await request.json().catch(() => null);
   if (body?.seed === true) {
-    await Promise.all([wakeXPoll(), wakePoll(), wakeTraderPoll()]);
+    const { accounts, direct } = await remainingTraders();
+    await Promise.all([wakeXPoll(), wakePoll(), accounts.length || direct.length ? wakeTraderPoll() : null]);
     return Response.json({ queued: true }, { status: 202 });
   }
   if (typeof body?.batchId !== "string" || !body.batchId.length || body.batchId.length > 128) return new Response(null, { status: 400 });
   const startedAt = Date.now();
   const deployment = process.env.VERCEL_DEPLOYMENT_ID;
   if (body.pollTraders === true) {
-    const jobs = await db()`SELECT job FROM cf_jobs WHERE owner='vercel'`;
-    const owned = new Set(jobs.map(row => row.job));
-    const accounts = profiles.filter(p => owned.has(p.key));
-    const direct = profiles.filter(p => p.platform === "币安" && !owned.has(p.key) && owned.has("binance/" + p.key));
+    const { accounts, direct } = await remainingTraders();
     if (!accounts.length && !direct.length) return Response.json({ skipped: true });
     const nextInSeconds = await scheduleNextTraderPoll();
     if (nextInSeconds === null) return Response.json({ skipped: true });
@@ -86,7 +92,12 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 401 });
-  if ((await delegatedJobs()).has("daily")) return Response.json({ skipped: true });
+  if ((await delegatedJobs()).has("daily")) {
+    // Once daily and X move away, only this authenticated cron can recover a broken trader queue.
+    const { accounts, direct } = await remainingTraders();
+    if (accounts.length || direct.length) await wakeTraderPoll();
+    return Response.json({ skipped: true });
+  }
   const day = new Date().toISOString().slice(0, 10);
   try {
     await Promise.all([
