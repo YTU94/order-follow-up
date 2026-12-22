@@ -30,7 +30,7 @@ npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconf
 node scripts/verify-live.mjs https://linyi798.xyz
 ```
 
-核实 Wrangler 账户、现有版本和绑定后，用对应配置去掉 --dry-run 发布。网页仅需 CF_READER_DATABASE_URL。采集端仅需 CF_COLLECTOR_DATABASE_URL。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
+网页的本地 Wrangler 命令用于打包预检。网页生产发布统一由推送至 `origin/main` 触发的 Workers Builds 执行。采集器和私有服务分别核实 Wrangler 账户、现有版本和绑定，再使用各自的配置发布。网页与采集器分别以 `CF_READER_DATABASE_URL` 和 `CF_COLLECTOR_DATABASE_URL` 连接数据库。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
 
 ## 数据库授权与部署顺序
 
