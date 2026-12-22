@@ -56,7 +56,20 @@ PGDATABASE=isolated_restore psql -X --set=ON_ERROR_STOP=1 --file=/path/to/recove
 
 ## 正式切换验收
 
+本次切换的入口包括正式站公开读取、私有写入、Telegram 回调、分钟采集、日归档和 Vercel 剩余币安任务。先在隔离 D1 中验证每条生产路径的账号权限、并发提交、时间戳、数据精度和失败恢复，再发布正式绑定。
+
 1. 对照当前 PostgreSQL 的公开读取范围、私有会话、所有权校验与后台权限。隔离回放账户合并、双代凭据、绑定与找回、数值精度、重复 Telegram 更新、并发抢占、超时未知回执、归档和清理。每项写入失败都应恢复到一致状态。
 2. 将仍归属 Vercel 的四个 `binance/…` 任务及爽翻天历史逐项接入新的采样写入路径。检查历史游标、五户成交簿、账户隔离、时间戳和事件去重。检查旧域名的隐私撤回和已有会话续签路径。
 3. 切换窗口内暂停所有 Neon 写入入口，等采集与通知租约及在途请求释放。将最终一致快照导入已验收的空生产表，复核各表、序列位置、游标、待投递记录和凭据。网页、私有服务、采集器以及旧端统一切换后，再开放写入和投递。
 4. 连续核对至少两轮实际采样、轮询、发件箱去重及正式域名四项健康检查。写入开放前可以直接恢复原版本与 Neon；开放后须先暂停目标写入、审计增量与未知回执，按业务主键核对并回写后再恢复原库。保留 Neon 恢复点，完成验收后另行处理旧库保留期限。
+
+### 正式发布步骤
+
+网页读权限由 `ArchiveReader` 和限定范围的 D1 视图共同控制。采集器通过 `CollectorStore` 执行有限的 SQL。Vercel 保留现有币安采样和旧域名账户入口，通过加密的 `D1_RELAY_KEY` 调用正式站的数据库服务。服务按各调用方的语句清单授权。使用 `node cloudflare/database/statements.mjs` 检查清单与源码一致，用 `node --test cloudflare/database/check-runtime.mjs` 检查 D1 批事务及访问范围。
+
+1. 在隔离 D1 导入 `snapshot.mjs seed <清单> <快照 SQL> <输出 SQL>` 的输出，回导后用 `verify-runtime` 对照所有业务列和主键，另查 `sqlite_sequence`、通知设备序列及 `PRAGMA foreign_key_check`。三类 Worker 均通过项目构建和打包预检。
+2. 提前上传私有和采集 Worker 的 D1 版本并记录当前生产版本。旧端用同一提交部署到 Vercel 的待提升版本，保留生产队列、定时器及旧域名配置。在 Cloudflare 私有 Worker 和 Vercel 分别配置同一随机中继密钥。
+3. 使用 `source-control.mjs hold <所有者文件>` 保存原归属并让旧任务停止续排。等待租约和旧端执行窗口结束，通过 `inspect` 核对。使用 `freeze` 锁住源表写入和浏览器设备序列。以此时点重新抓取一致快照并导入正式 D1 `aoying-position-watch-d1`，复核所有表及序列。D1 的写入开关初始关闭。
+4. 切换私有服务与采集版本，提升 Vercel 目标版本。网页按主线发布流程启用 D1，核对归档接口的 `X-Aoying-Source` 为 `d1`。核对线上读路径后执行 `activate-sql` 生成的 SQL，恢复原任务归属并开放写入。等待轮询和五户币安成交簿推进，再用 `node scripts/verify-live.mjs https://linyi798.xyz d1` 验收。
+
+开放 D1 写入前需要回退时，先恢复已记录的各端版本，并通过 `source-control.mjs resume-source <所有者文件>` 恢复 Neon 的写入权限、设备序列和任务归属。临时文件按受限权限保存至验收结束。

@@ -1,7 +1,9 @@
+import { publicStatement } from "./d1-public.ts";
 import { matchOrderEvidence } from "./order-evidence.ts";
 import { profiles } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { db } from "./db.ts";
+import { d1, d1Json, d1Timestamp } from "./d1.ts";
 import { assetOf, type Position, type PositionChange, type Snapshot, type Source } from "./model.ts";
 import { dedupeChanges, matchWindowMs } from "./position-lifecycle.ts";
 import { traderSlug } from "./topics.ts";
@@ -84,16 +86,26 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
     (related && (!accounts.some(p=>p.key===related) || !params.get("id") || !params.get("source"))))return null;
   const since=Date.now()-days*day;
   const from=new Date(since-matchWindowMs).toISOString();
-  const sql=db(), keys=accounts.map(p=>p.key);
+  const sqlite=d1(), sql=sqlite?null:db(), keys=accounts.map(p=>p.key);
   const feeds=keys.flatMap(key=>["job/trader-position-archive/"+key,tradeBookKey(key)]);
-  const [packets,archived,posts]=await sql.transaction([
-    sql`SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'current'->'snapshot' ELSE packet->'snapshot' END AS snapshot
+  const [packets,archived,posts]=sqlite ? await sqlite.batch([
+    publicStatement("timelineFeeds", JSON.stringify(feeds)),
+    publicStatement("timelineEvents", JSON.stringify(keys), d1Timestamp(from)),
+    publicStatement("timelinePosts", params.get("trader"), d1Timestamp(from)),
+  ]).then(([packets, events, posts])=>[
+    packets.results.map(row=>({feed_key:row.feed_key,snapshot:d1Json(row.snapshot)})),
+    events.results.map(row=>({account:row.account,source:row.source,id:row.id,seen:Date.parse(row.recorded_at),
+      change:d1Json(row.change),closed:d1Json(row.closed)})),
+    posts.results.map(row=>({channel:row.channel,post_id:row.post_id,author:row.author,body:row.body,url:row.url,
+      excerpt:Boolean(row.excerpt),linkable:Boolean(row.linkable),at:Date.parse(row.posted_at),seen:row.first_seen_at?Date.parse(row.first_seen_at):null})),
+  ] as const) : await sql!.transaction([
+    sql!`SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'current'->'snapshot' ELSE packet->'snapshot' END AS snapshot
         FROM watch_feed WHERE feed_key=ANY(${feeds}::text[])`,
-    sql`SELECT account_key AS account,source,archive_id::text AS id,floor(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
+    sql!`SELECT account_key AS account,source,archive_id::text AS id,floor(extract(epoch FROM recorded_at)*1000)::float8 AS seen,
           event->'change' AS change,event->'close' AS closed
         FROM position_events WHERE account_key=ANY(${keys}::text[]) AND source_event_id IS NOT NULL AND event_at>=${from}::timestamptz AND kind!='leverage'
         ORDER BY event_at DESC,archive_id DESC LIMIT 501`,
-    sql`SELECT channel,post_id,author,body,excerpt,url,linkable,floor(extract(epoch FROM posted_at)*1000)::float8 AS at,
+    sql!`SELECT channel,post_id,author,body,excerpt,url,linkable,floor(extract(epoch FROM posted_at)*1000)::float8 AS at,
           floor(extract(epoch FROM first_seen_at)*1000)::float8 AS seen
         FROM public_statements WHERE trader=${params.get("trader")} AND posted_at>=${from}::timestamptz
         ORDER BY posted_at DESC,channel,post_id LIMIT 501`

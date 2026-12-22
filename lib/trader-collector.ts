@@ -1,5 +1,6 @@
 import type { Profile } from "./catalog.ts";
 import { db } from "./db.ts";
+import { d1, d1Json, statement as st } from "./d1.ts";
 import { timeMs, type ChangesPage, type Position, type Reading, type Snapshot, type Source } from "./model.ts";
 import { compareHoldings } from "./position-changes.ts";
 import { hasHistory } from "./site.ts";
@@ -47,7 +48,11 @@ async function seedFromArchive(profile: Profile, batch: Batch) {
   const historyKey = feedKeys.position(profile, "history");
   const changesKey = feedKeys.change(profile);
   const keys = [currentKey, historyKey, changesKey];
-  const rows = await db()`
+  const sqlite = d1();
+  const rows = sqlite ? (await sqlite.query(st`
+    SELECT feed_key,collected_at,packet FROM watch_daily WHERE feed_key IN (${currentKey},${historyKey},${changesKey})
+    UNION ALL SELECT feed_key,collected_at,packet FROM watch_feed WHERE feed_key IN (${currentKey},${historyKey},${changesKey})
+    ORDER BY collected_at NULLS FIRST`)).map(row => ({feed_key:row.feed_key,packet:d1Json(row.packet)})) : await db()`
     SELECT feed_key, collected_at, packet FROM watch_daily WHERE feed_key = ANY(${keys}::text[])
     UNION ALL
     SELECT feed_key, collected_at, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])

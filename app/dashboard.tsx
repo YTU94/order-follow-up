@@ -115,7 +115,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
   const detected = snapshot?.source === "监测平仓记录";
-  const archivedHistory = history && snapshot?.storage === "neon";
+  const archivedHistory = history && Boolean(snapshot?.storage);
   const unsupported = reading?.state === "unsupported";
   const hiddenCurrent = !history && unsupported && selected.source === "binance";
 

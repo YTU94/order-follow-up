@@ -1,6 +1,8 @@
+import { publicStatement } from "./d1-public.ts";
 import { marketJson } from "./market-storage.ts";
 import { setTimeout } from "node:timers/promises";
-import { db } from "./db.ts";
+import { databaseAvailable, db } from "./db.ts";
+import { d1, d1Json, statement as st } from "./d1.ts";
 
 type Packet = { state: string; snapshot: unknown; refreshFailed?: boolean };
 const unavailable = { state: "unavailable", snapshot: null } as const;
@@ -11,8 +13,9 @@ function stale<T extends Packet>(packet: T): T {
 
 export async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
   try {
-    const [row] = await db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`;
-    const packet = row?.packet as T | undefined;
+    const sqlite = d1();
+    const [row] = await (sqlite ? sqlite.query(publicStatement("feedPacket", key)) : db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`);
+    const packet = (sqlite ? d1Json(row?.packet) : row?.packet) as T | undefined;
     if (packet) return row.valid ? packet : stale(packet);
   } catch {
     console.warn("Feed archive read unavailable", key);
@@ -27,11 +30,22 @@ export async function storedFeed<T extends Packet>(
 ): Promise<T | typeof unavailable> {
   // The rendering Worker has no lease or write privileges.
   if (process.env.CF_ARCHIVE_READER === "1") return load();
-  if (!process.env.DATABASE_URL) return load();
+  if (!databaseAvailable()) return load();
+  const sqlite = d1();
   const lease = crypto.randomUUID();
   let row;
   try {
-    [row] = await db()`
+    if (sqlite) {
+      const [claimed, stored] = await sqlite.batch([
+        st`INSERT INTO watch_feed(feed_key,lease_id,lease_until)
+          VALUES (${key},${lease},strftime('%Y-%m-%dT%H:%M:%f000Z','now','+45 seconds'))
+          ON CONFLICT(feed_key) DO UPDATE SET lease_id=excluded.lease_id,lease_until=excluded.lease_until
+          WHERE watch_feed.refresh_after<=strftime('%Y-%m-%dT%H:%M:%f000Z') AND watch_feed.lease_until<=strftime('%Y-%m-%dT%H:%M:%f000Z')
+          RETURNING packet,1 AS owner,0 AS valid`,
+        st`SELECT packet,0 AS owner,refresh_after>strftime('%Y-%m-%dT%H:%M:%f000Z') AS valid FROM watch_feed WHERE feed_key=${key}`,
+      ]);
+      row = claimed.results[0] ?? stored.results[0];
+    } else [row] = await db()`
       WITH claim AS (
         INSERT INTO watch_feed (feed_key, lease_id, lease_until)
         VALUES (${key}, ${lease}, now() + interval '45 seconds')
@@ -46,7 +60,7 @@ export async function storedFeed<T extends Packet>(
     console.warn("Feed archive read unavailable", key);
     return load();
   }
-  const last = (row?.packet ?? undefined) as T | undefined;
+  const last = (sqlite ? d1Json(row?.packet) : row?.packet ?? undefined) as T | undefined;
   if (!row?.owner) {
     if (last) return row?.valid ? last : stale(last);
     await setTimeout(750);
@@ -57,9 +71,24 @@ export async function storedFeed<T extends Packet>(
   const failed = incoming.state === "unavailable" || incoming.refreshFailed === true;
   const result = failed && !incoming.snapshot && last?.snapshot ? stale(last) : incoming;
   try {
-    const [saved] = await db()`
+    const packet = marketJson(result);
+    let saved;
+    if (sqlite) {
+      const [, updated] = await sqlite.batch([
+        st`INSERT INTO watch_daily(day,feed_key,packet)
+          SELECT date('now'),feed_key,${packet} FROM watch_feed WHERE feed_key=${key} AND lease_id=${lease}
+            AND ${!failed && Boolean(incoming.snapshot)}
+          ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
+          WHERE watch_daily.packet->>'state'='stale' AND excluded.packet->>'state'='fresh'`,
+        st`UPDATE watch_feed SET packet=${packet},lease_id=NULL,lease_until='-infinity',
+          refresh_after=strftime('%Y-%m-%dT%H:%M:%f000Z','now',${`+${failed ? 15 : seconds} seconds`}),
+          collected_at=CASE WHEN ${failed} THEN collected_at ELSE strftime('%Y-%m-%dT%H:%M:%f000Z') END
+          WHERE feed_key=${key} AND lease_id=${lease} RETURNING feed_key`,
+      ]);
+      saved = updated.results[0];
+    } else [saved] = await db()`
       WITH saved AS (
-        UPDATE watch_feed SET packet = ${marketJson(result)}::jsonb, lease_id = NULL, lease_until = '-infinity',
+        UPDATE watch_feed SET packet = ${packet}::jsonb, lease_id = NULL, lease_until = '-infinity',
           refresh_after = now() + make_interval(secs => ${failed ? 15 : seconds}::int),
           collected_at = CASE WHEN ${failed} THEN collected_at ELSE now() END
         WHERE feed_key = ${key} AND lease_id = ${lease} RETURNING feed_key, packet
@@ -77,5 +106,7 @@ export async function storedFeed<T extends Packet>(
 }
 
 export async function trimArchive() {
-  await db()`DELETE FROM watch_daily WHERE day < (now() AT TIME ZONE 'UTC')::date - 89`;
+  const sqlite = d1();
+  if (sqlite) await sqlite.query(st`DELETE FROM watch_daily WHERE day<date('now','-89 days')`);
+  else await db()`DELETE FROM watch_daily WHERE day < (now() AT TIME ZONE 'UTC')::date - 89`;
 }

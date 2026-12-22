@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { conversion } from "../../../lib/analytics/server.ts";
-import { db } from "../../../lib/db.ts";
+import { databaseAvailable, db } from "../../../lib/db.ts";
+import { d1, statement as st } from "../../../lib/d1.ts";
 import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
@@ -13,6 +14,7 @@ import { subscriptionTargetIds, targetById } from "../../../lib/telegram/targets
 let schema: Promise<void> | undefined;
 
 function prepareChannels() {
+  if (d1()) return;
   return schema ??= (async () => {
     const sql = db();
     const [row] = await sql`SELECT to_regclass('notification_device_ids') IS NOT NULL AS ready`;
@@ -31,11 +33,34 @@ function savedDingTalkKeyword(credentials: string, chatId: string) {
 
 async function overview(request: Request, chatId: string, fresh = false) {
   const device = chatId.startsWith("-");
-  const rows = fresh ? [] : await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
+  const sqlite = d1();
+  let rows: { id: string | number; provider: string; target_ids: string[]; min_change_pct: string | number;
+    last_status: string | null; last_status_at: string | null; ding_credentials: string }[] = [];
+  if (!fresh && sqlite) {
+    const channels = await sqlite.query(st`SELECT CAST(id AS TEXT) AS id,provider,target_id,min_change_pct,last_status,last_status_at,credentials
+      FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,notification_channels.id`);
+    const grouped = new Map<string,{id:string;provider:string;target_ids:string[];min_change_pct:number;
+      last_status:string|null;last_status_at:string|null;ding_credentials:string}>();
+    for (const c of channels) {
+      const group = grouped.get(c.provider);
+      if (!group) {
+        grouped.set(c.provider,{ id:c.id,provider:c.provider,target_ids:[c.target_id],min_change_pct:Number(c.min_change_pct),
+          last_status:c.last_status,last_status_at:c.last_status_at,ding_credentials:c.credentials });
+        continue;
+      }
+      group.target_ids.push(c.target_id);
+      group.min_change_pct = Math.min(group.min_change_pct, Number(c.min_change_pct));
+      if (c.last_status_at && (!group.last_status_at || c.last_status_at>group.last_status_at)) {
+        group.last_status = c.last_status;
+        group.last_status_at = c.last_status_at;
+      }
+    }
+    rows = [...grouped.values()];
+  } else if (!fresh) rows = await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
       min(min_change_pct) AS min_change_pct, (array_agg(last_status ORDER BY last_status_at DESC NULLS LAST))[1] AS last_status,
       max(last_status_at) AS last_status_at,
       (array_agg(credentials ORDER BY id) FILTER (WHERE provider='dingtalk'))[1] AS ding_credentials
-    FROM notification_channels WHERE chat_id=${chatId}::bigint GROUP BY provider ORDER BY provider`;
+    FROM notification_channels WHERE chat_id=${chatId}::bigint GROUP BY provider ORDER BY provider` as typeof rows;
   return json({ signedIn: !device,
     ...(device && { loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) }),
     channels: rows.map(row => ({
@@ -46,14 +71,16 @@ async function overview(request: Request, chatId: string, fresh = false) {
 }
 
 export async function GET(request: Request) {
-  if (!notificationKey() || !process.env.DATABASE_URL) return json({ error: "service_unavailable" }, 503);
+  if (!notificationKey() || !databaseAvailable()) return json({ error: "service_unavailable" }, 503);
   const chatId = notificationSessionAccount(readNotificationCookie(request, "session")) ??
     notificationDeviceAccount(readNotificationCookie(request, "device"));
   try {
     await prepareChannels();
     if (chatId) return await overview(request, chatId);
     // Reserve a browser ID before the first write so blocked cookies cannot create unmanaged subscriptions.
-    const [row] = await db()`SELECT nextval('notification_device_ids') AS id`;
+    const sqlite = d1();
+    const [row] = await (sqlite ? sqlite.query(st`UPDATE notification_device_sequence SET last_id=last_id-1
+      WHERE id=1 RETURNING CAST(last_id AS TEXT) AS id`) : db()`SELECT nextval('notification_device_ids') AS id`);
     return await overview(request, String(row.id), true);
   } catch {
     return json({ error: "service_unavailable" }, 503);
@@ -71,11 +98,12 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
   const keyword = dingTalkKeyword(input.keyword);
   if (!keyword || (input.keyword !== undefined && provider !== "dingtalk")) return json({ error: "invalid_keyword" }, 400);
   const address = provider === "pushplus" ? input.token : input.url;
-  const sql = db();
+  const sqlite = d1(), sql = sqlite ? null : db();
   let existing;
   if (address === "" && !input.secret && typeof input.id === "string") {
-    [existing] = await sql`SELECT credentials,credential_hash FROM notification_channels
-      WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`;
+    [existing] = await (sqlite ? sqlite.query(st`SELECT credentials,credential_hash FROM notification_channels
+      WHERE chat_id=${chatId} AND provider=${provider} AND CAST(id AS TEXT)=${input.id}`) :
+      sql!`SELECT credentials,credential_hash FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`);
     if (!existing) return json({ error: "channel_not_found" }, 404);
   }
   let credentials: string, credentialHash: string;
@@ -93,12 +121,30 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
   }
   await prepareChannels();
   // Serialize edits, keeping the queue and cooldown for each unchanged trader.
-  const [, , saved] = await sql.transaction([
-    sql`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}::bigint)
+  let saved;
+  if (sqlite) {
+    const targets = JSON.stringify(targetIds.map(id=>[id,crypto.randomUUID()]));
+    const [, , , inserted] = await sqlite.batch([
+      st`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}) ON CONFLICT DO NOTHING`,
+      st`DELETE FROM notification_channels WHERE chat_id=${chatId} AND provider=${provider}
+        AND target_id NOT IN (SELECT value->>0 FROM json_each(${targets}))`,
+      st`UPDATE notification_channels SET credentials=${credentials},credential_hash=${credentialHash},min_change_pct=${String(minChangePct)},
+        created_at=strftime('%Y-%m-%dT%H:%M:%f000Z'),revision=item.value->>1,last_notified_at=NULL,
+        last_status=NULL,last_status_at=NULL,lease=NULL,lease_until=NULL
+        FROM json_each(${targets}) item WHERE chat_id=${chatId} AND provider=${provider} AND target_id=item.value->>0
+          AND (credential_hash<>${credentialHash} OR CAST(min_change_pct AS REAL)<>${minChangePct})`,
+      st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct,revision)
+        SELECT ${chatId},${provider},${credentials},${credentialHash},value->>0,${String(minChangePct)},value->>1
+        FROM json_each(${targets}) WHERE true ON CONFLICT(chat_id,provider,target_id) DO NOTHING
+        RETURNING CAST(id AS TEXT) AS id,target_id,1 AS inserted`,
+    ]);
+    saved = inserted.results;
+  } else [, , saved] = await sql!.transaction([
+    sql!`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}::bigint)
       ON CONFLICT(chat_id) DO UPDATE SET chat_id=EXCLUDED.chat_id`,
-    sql`DELETE FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider}
+    sql!`DELETE FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider}
       AND target_id <> ALL(${targetIds}::text[])`,
-    sql`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct)
+    sql!`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct)
       SELECT ${chatId}::bigint,${provider},${credentials},${credentialHash},target,${minChangePct} FROM unnest(${targetIds}::text[]) AS target
       ON CONFLICT(chat_id,provider,target_id) DO UPDATE SET credentials=EXCLUDED.credentials,credential_hash=EXCLUDED.credential_hash,
         min_change_pct=EXCLUDED.min_change_pct,created_at=now(),revision=gen_random_uuid(),
@@ -118,7 +164,18 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
 
 async function testChannel(chatId: string, id: string) {
   // Reserve a per-account test slot independently of configuration or delivery attempts.
-  const [row] = await db()`WITH destination AS (
+  const sqlite = d1();
+  let row;
+  if (sqlite) {
+    const [destination,reserved] = await sqlite.batch([
+      st`SELECT provider,credentials FROM notification_channels WHERE chat_id=${chatId} AND id=CAST(${id} AS INTEGER)`,
+      st`UPDATE notification_accounts SET next_test_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','+1 minute')
+        WHERE chat_id=${chatId} AND next_test_at<=strftime('%Y-%m-%dT%H:%M:%f000Z') AND EXISTS (SELECT 1 FROM notification_channels
+          WHERE chat_id=${chatId} AND id=CAST(${id} AS INTEGER)) RETURNING chat_id`,
+    ]);
+    const channel = destination.results[0];
+    row = channel && { provider:channel.provider,credentials:channel.credentials,allowed:Boolean(reserved.results.length) };
+  } else [row] = await db()`WITH destination AS (
     SELECT provider,credentials FROM notification_channels WHERE chat_id=${chatId}::bigint AND id=${id}::bigint
   ), reserved AS (
     UPDATE notification_accounts SET next_test_at=now()+interval '1 minute'
@@ -145,7 +202,10 @@ export async function POST(request: Request) {
     if (!input || !["test", "remove"].includes(String(input.action)) || typeof input.id !== "string" ||
         !/^[1-9]\d{0,18}$/.test(input.id) || BigInt(input.id) > 9223372036854775807n) return json({ error: "invalid_input" }, 400);
     if (input.action === "test") return await testChannel(chatId, input.id);
-    await db()`DELETE FROM notification_channels c USING notification_channels selected
+    const sqlite = d1();
+    if (sqlite) await sqlite.query(st`DELETE FROM notification_channels WHERE chat_id=${chatId} AND provider=(
+      SELECT provider FROM notification_channels WHERE chat_id=${chatId} AND id=CAST(${input.id} AS INTEGER))`);
+    else await db()`DELETE FROM notification_channels c USING notification_channels selected
       WHERE selected.chat_id=${chatId}::bigint AND selected.id=${input.id}::bigint
         AND c.chat_id=selected.chat_id AND c.provider=selected.provider`;
     return await overview(request, chatId);

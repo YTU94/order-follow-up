@@ -9,6 +9,8 @@ import * as positions from "../../app/api/position-follows/route.ts";
 import * as requests from "../../app/api/trader-requests/route.ts";
 import * as webhook from "../../app/api/telegram/webhook/route.ts";
 import { db } from "../../lib/db.ts";
+import { d1, d1Client, legacyDatabasePath, statement as st } from "../../lib/d1.ts";
+import { archiveReader } from "../../lib/d1-public.ts";
 import { readTraderArchiveProgress } from "../../lib/trader-archive.ts";
 import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
 import { notificationKey } from "../../lib/notifications/credentials.ts";
@@ -17,6 +19,8 @@ import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.t
 import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
+import { useDatabase, writesEnabled } from "../database/runtime.mjs";
+import { legacyDatabaseRequest, scopedDatabase } from "../database/gateway.mjs";
 
 const routes = new Map([
   ["/api/health", { GET: request => health(new URL(request.url)) }],
@@ -28,7 +32,8 @@ const routes = new Map([
 function ready(env) {
   return env.PRIVATE_MODE === "production" && !env.DATABASE_URL && notificationKey() &&
     env.CRON_SECRET && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET &&
-    env.CF_PRIVATE_DATABASE_URL === process.env.DATABASE_URL && validRole(env.CF_PRIVATE_DATABASE_URL, "aoying_cf_private");
+    (env.DATABASE_BACKEND === "d1" ? Boolean(env.D1_DB) : env.CF_PRIVATE_DATABASE_URL === process.env.DATABASE_URL &&
+      validRole(env.CF_PRIVATE_DATABASE_URL, "aoying_cf_private"));
 }
 
 async function health(url) {
@@ -39,7 +44,12 @@ async function health(url) {
     return Response.json(report ?? { day, ok: false }, { status: report?.ok ? 200 : 503 });
   }
   if (check !== "polls") return Response.json({ ok:false }, { status:400 });
-  const rows = await db()`SELECT job,state,prior_state,finished_at>now()-interval '160 seconds'
+  const sqlite = d1();
+  const rows = sqlite ? await sqlite.query(st`SELECT job,state,prior_state,
+    finished_at>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-160 seconds') AND
+      unixepoch(finished_at,'subsec')-unixepoch(prior_at,'subsec') BETWEEN 70 AND 165 AS consecutive
+      FROM cf_jobs WHERE owner='cloudflare' AND job IN ('x','telegram')`) :
+    await db()`SELECT job,state,prior_state,finished_at>now()-interval '160 seconds'
     AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
     FROM cf_jobs WHERE owner='cloudflare' AND job IN ('x','telegram')`;
   const ok = rows.length === 2 && rows.every(row => {
@@ -49,14 +59,26 @@ async function health(url) {
   return Response.json({ ok, ...Object.fromEntries(rows.map(r=>[r.job,r.state])) }, { status: ok ? 200 : 503 });
 }
 
+export class ArchiveReader extends WorkerEntrypoint {
+  query(query) { return archiveReader(d1Client(this.env.D1_DB)).query(query); }
+  batch(queries) { return archiveReader(d1Client(this.env.D1_DB)).batch(queries); }
+}
+
+export class CollectorStore extends WorkerEntrypoint {
+  query(query) { return scopedDatabase(this.env.D1_DB,"collector").query(query); }
+  batch(queries) { return scopedDatabase(this.env.D1_DB,"collector").batch(queries); }
+}
+
 // Each transport gets its own subrequest budget. Pending work remains in the transactional outbox.
 export class Sender extends WorkerEntrypoint {
   async deliver(kind) {
     if (!ready(this.env)) throw Error("Invalid sender configuration");
-    if (kind === "telegram") return deliverAlerts();
-    if (kind === "webhook") return deliverWebhooks();
-    if (kind === "exit") return deliverFollowExits();
-    throw Error("Unknown transport");
+    return useDatabase(this.env,()=>{
+      if (kind === "telegram") return deliverAlerts();
+      if (kind === "webhook") return deliverWebhooks();
+      if (kind === "exit") return deliverFollowExits();
+      throw Error("Unknown transport");
+    });
   }
 }
 
@@ -66,6 +88,9 @@ export default class PrivateApi extends WorkerEntrypoint {
     // The original Workers hostname is also used by the Pages service binding.
     if (url.origin !== this.env.NEXT_PUBLIC_APP_URL && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
       return new Response(null, { status:403 });
+    if (url.pathname === legacyDatabasePath && url.origin === this.env.NEXT_PUBLIC_APP_URL) {
+      return legacyDatabaseRequest(this.env,request);
+    }
     if (!ready(this.env)) return new Response(null, { status:503 });
     const route = routes.get(url.pathname);
     const method = request.method === "HEAD" ? "GET" : request.method;
@@ -73,7 +98,10 @@ export default class PrivateApi extends WorkerEntrypoint {
       return new Response(null, { status:403 });
     try {
       if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
-      const result = await route[method](request);
+      if (this.env.DATABASE_BACKEND === "d1" && (method === "POST" || route === notifications) && !await writesEnabled(this.env)) {
+        return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+      }
+      const result = await useDatabase(this.env,()=>route[method](request));
       const response = new Response(request.method === "HEAD" ? null : result.body, result);
       response.headers.set("X-Aoying-Source","cloudflare");
       response.headers.set("Cache-Control","private, no-store");
@@ -84,61 +112,88 @@ export default class PrivateApi extends WorkerEntrypoint {
 
   async checkTelegram() {
     if (!ready(this.env)) return "private_config_failed";
-    const [bot, progress, jobs] = await Promise.all([
-      telegramSetupApi(this.env.TELEGRAM_BOT_TOKEN, "getMe").catch(error => {
-        const status = /\(HTTP (\d{3})\)$/.exec(error.message)?.[1];
-        return status ? "telegram_http_" + status : "telegram_network_failed";
-      }),
-      readTraderArchiveProgress(),
-      db()`SELECT count(*)::int AS n FROM cf_jobs WHERE job IN ('telegram','daily')`,
-    ]).catch(() => []);
-    if (!progress || jobs?.[0]?.n !== 2) return "private_read_failed";
-    if (![...progress.values()].every(item => item?.current)) return "missing_snapshot";
-    if (typeof bot === "string") return bot;
-    return bot.username === this.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME && bot.supports_inline_queries === true;
+    return useDatabase(this.env,async()=>{
+      const sqlite = d1();
+      const [bot, progress, jobs] = await Promise.all([
+        telegramSetupApi(this.env.TELEGRAM_BOT_TOKEN, "getMe").catch(error => {
+          const status = /\(HTTP (\d{3})\)$/.exec(error.message)?.[1];
+          return status ? "telegram_http_" + status : "telegram_network_failed";
+        }),
+        readTraderArchiveProgress(),
+        sqlite ? sqlite.query(st`SELECT count(*) AS n FROM cf_jobs WHERE job IN ('telegram','daily')`) :
+          db()`SELECT count(*)::int AS n FROM cf_jobs WHERE job IN ('telegram','daily')`,
+      ]).catch(() => []);
+      if (!progress || jobs?.[0]?.n !== 2) return "private_read_failed";
+      if (![...progress.values()].every(item => item?.current)) return "missing_snapshot";
+      if (typeof bot === "string") return bot;
+      return bot.username === this.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME && bot.supports_inline_queries === true;
+    });
   }
 
   async poll(slot) {
     if (!ready(this.env)) throw Error("Private service not ready");
-    const [lease] = await db()`SELECT job FROM cf_jobs WHERE job='telegram' AND owner='cloudflare'
-      AND slot=${slot} AND leased_until>now()`;
-    if (!lease) throw Error("Subscription lease expired");
-    const sender = this.ctx.exports.Sender;
-    const result = await pollSubscribers(String(slot), async (_, telegram, webhooks, exits) => {
-      let sent = 0;
-      const deadline = Date.now() + 45000;
-      for (let i = 0; i < 6; i++) {
-        const [alerts, hooks, follows] = await Promise.all([
-          telegram ? sender.deliver("telegram") : null, webhooks ? sender.deliver("webhook") : null,
-          exits ? sender.deliver("exit") : null,
-        ]);
-        sent += (alerts?.sent ?? 0) + (follows?.sent ?? 0) + (hooks?.sent ?? 0);
-        telegram = Boolean(alerts?.drain);
-        webhooks = hooks?.claimed === webhookBatchSize;
-        exits = follows?.claimed === 12;
-        if ((!telegram && !webhooks && !exits) || Date.now() >= deadline) break;
-        await scheduler.wait(2000);
-      }
-      return { sent };
+    return useDatabase(this.env,async()=>{
+      const sqlite = d1();
+      const [lease] = await (sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE job='telegram' AND owner='cloudflare'
+        AND slot=${slot} AND leased_until>strftime('%Y-%m-%dT%H:%M:%f000Z')`) : db()`SELECT job FROM cf_jobs WHERE job='telegram' AND owner='cloudflare'
+        AND slot=${slot} AND leased_until>now()`);
+      if (!lease) throw Error("Subscription lease expired");
+      const sender = this.ctx.exports.Sender;
+      const result = await pollSubscribers(String(slot), async (_, telegram, webhooks, exits) => {
+        let sent = 0;
+        const deadline = Date.now() + 45000;
+        for (let i = 0; i < 6; i++) {
+          const [alerts, hooks, follows] = await Promise.all([
+            telegram ? sender.deliver("telegram") : null, webhooks ? sender.deliver("webhook") : null,
+            exits ? sender.deliver("exit") : null,
+          ]);
+          sent += (alerts?.sent ?? 0) + (follows?.sent ?? 0) + (hooks?.sent ?? 0);
+          telegram = Boolean(alerts?.drain);
+          webhooks = hooks?.claimed === webhookBatchSize;
+          exits = follows?.claimed === 12;
+          if ((!telegram && !webhooks && !exits) || Date.now() >= deadline) break;
+          await scheduler.wait(2000);
+        }
+        return { sent };
     });
     return result.active ? "active" : "idle";
+    });
   }
 
   async cleanup(slot) {
     if (!ready(this.env)) throw Error("Private service not ready");
-    const sql = db();
-    const [lease] = await sql`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare'
-      AND slot=${slot} AND leased_until>now()`;
-    if (!lease) throw Error("Archive lease expired");
-    await sql.transaction([
-      sql`DELETE FROM product_events WHERE occurred_at < now()-interval '90 days'`,
-      sql`DELETE FROM product_visitors WHERE last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 90`,
-      sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
-      sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
-      sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
-      sql`DELETE FROM notification_logins WHERE expires_at < now()`,
-      sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days' AND status<>'unknown'`,
-      sql`DELETE FROM tg_bind_tokens WHERE expires_at < now()`,
-    ]);
+    return useDatabase(this.env,async()=>{
+      const sqlite = d1();
+      if (sqlite) {
+        const [lease] = await sqlite.query(st`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare'
+          AND slot=${slot} AND leased_until>strftime('%Y-%m-%dT%H:%M:%f000Z')`);
+        if (!lease) throw Error("Archive lease expired");
+        await sqlite.batch([
+          st`DELETE FROM product_events WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-90 days')`,
+          st`DELETE FROM product_visitors WHERE last_day<date('now','+8 hours','-90 days')`,
+          st`DELETE FROM telegram_updates WHERE created_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-7 days')`,
+          st`DELETE FROM telegram_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND (finished OR due_at<>'infinity')`,
+          st`DELETE FROM notification_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND (finished OR due_at<>'infinity')`,
+          st`DELETE FROM notification_logins WHERE expires_at<strftime('%Y-%m-%dT%H:%M:%f000Z')`,
+          st`DELETE FROM follow_exit_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND status<>'unknown'`,
+          st`DELETE FROM tg_bind_tokens WHERE expires_at<strftime('%Y-%m-%dT%H:%M:%f000Z')`,
+        ]);
+        return;
+      }
+      const sql = db();
+      const [lease] = await sql`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare'
+        AND slot=${slot} AND leased_until>now()`;
+      if (!lease) throw Error("Archive lease expired");
+      await sql.transaction([
+        sql`DELETE FROM product_events WHERE occurred_at < now()-interval '90 days'`,
+        sql`DELETE FROM product_visitors WHERE last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 90`,
+        sql`DELETE FROM telegram_updates WHERE created_at < now()-interval '7 days'`,
+        sql`DELETE FROM telegram_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
+        sql`DELETE FROM notification_deliveries WHERE occurred_at < now()-interval '2 days' AND (finished OR due_at<>'infinity')`,
+        sql`DELETE FROM notification_logins WHERE expires_at < now()`,
+        sql`DELETE FROM follow_exit_deliveries WHERE occurred_at < now()-interval '2 days' AND status<>'unknown'`,
+        sql`DELETE FROM tg_bind_tokens WHERE expires_at < now()`,
+      ]);
+    });
   }
 }

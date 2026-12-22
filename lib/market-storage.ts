@@ -18,6 +18,11 @@ function units(value: number): [string, number] {
   return [digits, (mantissa.split(".")[1]?.length ?? 0) - Number(exponent)];
 }
 
+export function storedPrice(value: number) {
+  const rounded = round2(value);
+  return [String(rounded), value === rounded ? null : JSON.stringify(units(value))] as const;
+}
+
 const percentPoints = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2, useGrouping: false });
 
 export function storeMarketData(value: unknown): unknown {

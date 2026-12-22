@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
 import { neon } from "@neondatabase/serverless";
+import { d1Timestamp } from "../../lib/d1.ts";
 
-const businessTables = [
+export const businessTables = [
   "cf_jobs", "follow_exit_deliveries", "notification_accounts", "notification_channels",
   "notification_deliveries", "notification_logins", "notification_rotation", "position_events",
   "position_follow_verifications", "position_snapshots", "product_events", "product_visitors",
@@ -14,6 +15,8 @@ const businessTables = [
 ];
 
 const metadataTable = "neon_snapshot_manifest";
+const parents = ["users", "user_follows", "notification_channels", "product_visitors", "telegram_subscribers", "trader_subscriptions"];
+const rank = name => parents.includes(name) ? parents.indexOf(name) : parents.length;
 
 function identifier(value) {
   if (typeof value !== "string" || !/^[a-z][a-z0-9_]*$/.test(value)) throw Error("Invalid snapshot identifier");
@@ -97,8 +100,6 @@ export function verify(manifest, dump) {
 export function postgresRecovery(manifest, dump) {
   const rows = verify(manifest, dump);
   // shortcut: parent order matches the current schema, revisit when adding foreign keys.
-  const parents = ["users", "user_follows", "notification_channels", "product_visitors", "telegram_subscribers", "trader_subscriptions"];
-  const rank = name => parents.includes(name) ? parents.indexOf(name) : parents.length;
   const tables = manifest.tables.map((table, index) => ({ ...table, data: rows[index] }))
     .sort((a, b) => rank(a.name) - rank(b.name));
   const names = tables.map(table => `public.${identifier(table.name)}`);
@@ -128,6 +129,69 @@ export function postgresRecovery(manifest, dump) {
     sql.push(`SELECT pg_catalog.setval('public.${identifier(sequence.sequencename)}', ${value}, ${sequence.last_value !== null});`);
   }
   return sql.concat("COMMIT;", "").join("\n");
+}
+
+function runtimeRows(manifest, dump) {
+  return verify(manifest,dump).map((rows,i) => rows.map(row=>row.map((value,j)=>{
+    if (value === null) return null;
+    const {type} = manifest.tables[i].columns[j];
+    if (type === "timestamp with time zone") {
+      const normalized = d1Timestamp(value);
+      if (normalized === value && value !== "infinity" && value !== "-infinity" && !value.endsWith("Z")) {
+        throw Error("Unrecognized PostgreSQL timestamp");
+      }
+      return normalized;
+    }
+    if (type === "boolean") {
+      if (value === "true" || value === "t") return "1";
+      if (value === "false" || value === "f") return "0";
+      throw Error("Unrecognized PostgreSQL boolean");
+    }
+    return value;
+  })));
+}
+
+export function runtimeSeed(manifest, dump) {
+  const rows = runtimeRows(manifest,dump);
+  const sql = [readFileSync(new URL("./schema.sql",import.meta.url),"utf8")];
+  const tables = manifest.tables.map((table,i)=>({...table,data:rows[i]})).sort((a,b)=>rank(a.name)-rank(b.name));
+  for (const table of tables) {
+    const columns = table.columns.map(column=>identifier(column.name));
+    for (const row of table.data) sql.push(insert(`${identifier(table.name)} (${columns.join(",")})`,row));
+  }
+  for (const seq of manifest.sequences) {
+    const value = seq.last_value;
+    if (value === null) continue;
+    if (typeof value !== "string" || !/^-?\d+$/.test(value)) throw Error("Invalid sequence position");
+    if (seq.sequencename === "notification_device_ids") {
+      sql.push(`UPDATE notification_device_sequence SET last_id=${value} WHERE id=1;`);
+      continue;
+    }
+    const table = tables.find(row=>row.columns.some(c=>c.identity==="a" && row.name+"_"+c.name+"_seq"===seq.sequencename));
+    if (!table || BigInt(value)<0n) throw Error("Sequence has no D1 identity column");
+    const name=literal(table.name);
+    sql.push(`UPDATE sqlite_sequence SET seq=max(seq,${value}) WHERE name=${name};`,
+      `INSERT INTO sqlite_sequence(name,seq) SELECT ${name},${value} WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name=${name});`);
+  }
+  return sql.concat("").join("\n");
+}
+
+export function verifyRuntime(manifest, snapshotDump, runtimeDump) {
+  const expected=runtimeRows(manifest,snapshotDump);
+  const db=new DatabaseSync(":memory:");
+  db.setAuthorizer(action=>action===constants.SQLITE_ATTACH?constants.SQLITE_DENY:constants.SQLITE_OK);
+  try {
+    // Exports can order parent and child tables differently.
+    db.exec("PRAGMA foreign_keys=OFF");
+    try { db.exec(runtimeDump); } catch { throw Error("Could not load the D1 runtime export"); }
+    if (db.prepare("PRAGMA foreign_key_check").get()) throw Error("D1 runtime foreign key mismatch");
+    for (const [i,table] of manifest.tables.entries()) {
+      const fields=table.columns.map(c=>`CAST(${identifier(c.name)} AS TEXT)`).join(",");
+      const stmt=db.prepare(`SELECT ${fields} FROM ${identifier(table.name)}`);
+      stmt.setReturnArrays(true);
+      if (digest(stmt.all())!==digest(expected[i])) throw Error(`D1 runtime content mismatch in ${table.name}`);
+    }
+  } finally { db.close(); }
 }
 
 function readCatalog(sql) {
@@ -204,8 +268,13 @@ if (import.meta.main) {
     } else if (command === "recover" && path && dump && output && !extra.length) {
       result = JSON.parse(readFileSync(path, "utf8"));
       writeFileSync(output, postgresRecovery(result, readFileSync(dump, "utf8")), { mode: 0o600, flag: "wx" });
+    } else if ((command === "seed" || command === "verify-runtime") && path && dump && output && !extra.length) {
+      result = JSON.parse(readFileSync(path,"utf8"));
+      const snapshotDump = readFileSync(dump,"utf8");
+      if (command === "seed") writeFileSync(output,runtimeSeed(result,snapshotDump),{mode:0o600,flag:"wx"});
+      else verifyRuntime(result,snapshotDump,readFileSync(output,"utf8"));
     } else {
-      throw Error("Usage: snapshot.mjs capture <new-directory> | verify <manifest.json> <export.sql> | recover <manifest.json> <export.sql> <recovery.sql>");
+      throw Error("Usage: snapshot.mjs capture <directory> | verify <manifest> <snapshot> | recover|seed|verify-runtime <manifest> <snapshot> <sql-file>");
     }
     console.log(JSON.stringify({ capturedAt: result.captured_at, tables: result.tables.length,
       rows: result.tables.reduce((total, table) => total + table.rows, 0), sequences: result.sequences.length }));

@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { db } from "../db.ts";
+import { databaseAvailable, db } from "../db.ts";
+import { d1, d1Timestamp, statement as st } from "../d1.ts";
 import { notificationKey, signNotificationToken, verificationKeys } from "./credentials.ts";
 
 export const loginLifetimeSeconds = 10 * 60;
@@ -29,7 +30,7 @@ export function notificationLoginCode(cookie: string | undefined) {
 
 export function startNotificationLogin() {
   const bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
-  if (!bot || !/^[a-z0-9_]{5,32}$/i.test(bot) || !process.env.DATABASE_URL || !process.env.TELEGRAM_WEBHOOK_SECRET) return null;
+  if (!bot || !/^[a-z0-9_]{5,32}$/i.test(bot) || !databaseAvailable() || !process.env.TELEGRAM_WEBHOOK_SECRET) return null;
   const cookie = `${(seconds() + loginLifetimeSeconds).toString(36)}.${randomBytes(24).toString("base64url")}`;
   const code = notificationLoginCode(cookie);
   return code ? { cookie, url: `https://t.me/${bot}?start=hooks_${code}` } : null;
@@ -40,6 +41,15 @@ export async function authorizeNotificationLogin(code: string, chatId: string) {
   if (!match || !notificationKey() || !matches(match[3], signNotificationToken("proof", match[1]).slice(0, 22))) return false;
   const until = activeUntil(match[2], loginLifetimeSeconds);
   if (!until) return false;
+  const sqlite = d1();
+  if (sqlite) {
+    const [row] = await sqlite.query(st`INSERT INTO notification_logins(code,chat_id,expires_at)
+      VALUES(${code},${chatId},${d1Timestamp(new Date(until*1000).toISOString())})
+      ON CONFLICT(code) DO UPDATE SET expires_at=notification_logins.expires_at
+      WHERE notification_logins.chat_id=excluded.chat_id AND notification_logins.consumed_at IS NULL
+        AND notification_logins.expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z') RETURNING code`);
+    return Boolean(row);
+  }
   const sql = db();
   // The first Telegram account that authorizes this browser request owns it.
   const [row] = await sql`INSERT INTO notification_logins(code,chat_id,expires_at)
@@ -51,6 +61,16 @@ export async function authorizeNotificationLogin(code: string, chatId: string) {
 }
 
 export async function finishNotificationLogin(code: string) {
+  const sqlite = d1();
+  if (sqlite) {
+    const [, consumed] = await sqlite.batch([
+      st`INSERT INTO notification_accounts(chat_id) SELECT chat_id FROM notification_logins
+        WHERE code=${code} AND expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z') AND consumed_at IS NULL ON CONFLICT DO NOTHING`,
+      st`UPDATE notification_logins SET consumed_at=strftime('%Y-%m-%dT%H:%M:%f000Z')
+        WHERE code=${code} AND expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z') AND consumed_at IS NULL RETURNING chat_id`,
+    ]);
+    return consumed.results[0]?.chat_id ?? null;
+  }
   const [row] = await db()`WITH consumed AS (
     UPDATE notification_logins SET consumed_at=now()
     WHERE code=${code} AND expires_at>now() AND consumed_at IS NULL RETURNING chat_id

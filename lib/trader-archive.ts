@@ -1,9 +1,11 @@
+import { publicStatement } from "./d1-public.ts";
 import { marketJson } from "./market-storage.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
-import { db } from "./db.ts";
+import { databaseStorage, db } from "./db.ts";
+import { d1, d1Json, d1Timestamp, statement as st } from "./d1.ts";
 import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
@@ -18,6 +20,7 @@ export function isTraderArchiveCursor(cursor: string) {
 const jobKey = (key: string) => "job/trader-position-archive/" + key;
 export const closeKey = (key: string) => "consensus/close/" + key;
 const pageSize = 15;
+const savedPackets = new WeakMap<TraderArchiveProgress, string>();
 
 export type TraderArchiveProgress = {
   checkedAt: string;
@@ -52,6 +55,7 @@ export type TraderArchiveEvent = {
 };
 
 export async function prepareTraderArchive() {
+  if (d1()) return;
   const sql = db();
   const [row] = await sql`SELECT to_regclass('position_snapshots') IS NOT NULL AS ready`;
   if (row.ready) return;
@@ -60,16 +64,28 @@ export async function prepareTraderArchive() {
 }
 
 export async function traderProgress(profile: Profile) {
+  const sqlite = d1();
+  if (sqlite) {
+    const [row] = await sqlite.query(publicStatement("traderProgress", jobKey(profile.key)));
+    const progress = d1Json(row?.packet) as TraderArchiveProgress | undefined;
+    if (progress) savedPackets.set(progress, row.packet);
+    return progress;
+  }
   const [row] = await db()`SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}`;
   return row?.packet as TraderArchiveProgress | undefined;
 }
 
 export async function readTraderArchiveProgress() {
   const keys = archivedTraders.map(profile => jobKey(profile.key));
-  const rows = await db()`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`;
-  return new Map(archivedTraders.map(profile => [
-    profile.key, rows.find(row => row.feed_key === jobKey(profile.key))?.packet as TraderArchiveProgress | undefined,
-  ]));
+  const sqlite = d1();
+  const rows = await (sqlite ? sqlite.query(publicStatement("traderProgressBatch", JSON.stringify(keys))) :
+    db()`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`);
+  return new Map(archivedTraders.map(profile => {
+    const packet = rows.find(row => row.feed_key === jobKey(profile.key))?.packet;
+    const progress = (sqlite ? d1Json(packet) : packet) as TraderArchiveProgress | undefined;
+    if (sqlite && progress) savedPackets.set(progress, packet);
+    return [profile.key, progress];
+  }));
 }
 
 export async function saveTraderArchive(
@@ -77,6 +93,45 @@ export async function saveTraderArchive(
   snapshots: Snapshot[], events: TraderArchiveEvent[],
 ) {
   const closeDay = consensusCloseDay(progress);
+  const sqlite = d1();
+  if (sqlite) {
+    const key = jobKey(profile.key), commit = crypto.randomUUID();
+    const expected = previous ? savedPackets.get(previous) ?? marketJson(previous) : null;
+    const closing = progress.current.snapshot?.updatedAt;
+    const holdings = snapshots.map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
+    const updates = events.map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
+    const [saved, , storedSnapshots, storedEvents] = await sqlite.batch([
+      st`INSERT INTO watch_feed(feed_key,packet,collected_at,lease_id)
+        SELECT ${key},${marketJson(progress)},${d1Timestamp(progress.checkedAt)},${commit}
+        WHERE ${expected} IS NULL OR EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key})
+        ON CONFLICT(feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at,lease_id=excluded.lease_id
+        WHERE watch_feed.packet IS ${expected}
+        RETURNING feed_key`,
+      st`INSERT INTO watch_daily(day,feed_key,packet,collected_at)
+        SELECT ${closeDay},${closeKey(profile.key)},json_remove(packet,'$.history'),${closing ? d1Timestamp(closing) : null}
+        FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit} AND ${closeDay !== null}
+        ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
+        WHERE watch_daily.collected_at<excluded.collected_at`,
+      st`INSERT INTO position_snapshots(account_key,source,observed_at,snapshot)
+        SELECT ${profile.key},j.value->>0,j.value->>1,j.value->>2 FROM json_each(${JSON.stringify(holdings)}) j
+        WHERE EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit})
+        ON CONFLICT(account_key,source,observed_at) DO NOTHING`,
+      st`INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event)
+        SELECT ${profile.key},j.value->>0,j.value->>1,j.value->>2,j.value->>3,j.value->>4
+        FROM json_each(${JSON.stringify(updates)}) j
+        WHERE EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit})
+        ON CONFLICT(account_key,source,source_event_id) DO UPDATE SET kind=excluded.kind,event_at=excluded.event_at,
+          event=(SELECT json_group_object(key,json(payload)) FROM (
+            SELECT old.key,position_events.event->old.fullkey AS payload FROM json_each(position_events.event) old
+            WHERE NOT EXISTS (SELECT 1 FROM json_each(excluded.event) incoming WHERE incoming.key=old.key)
+            UNION ALL SELECT incoming.key,excluded.event->incoming.fullkey FROM json_each(excluded.event) incoming
+          ))
+        WHERE EXISTS (SELECT 1 FROM json_each(excluded.event) incoming
+          WHERE (position_events.event->incoming.fullkey) IS NOT (excluded.event->incoming.fullkey))`,
+      st`UPDATE watch_feed SET lease_id=NULL WHERE feed_key=${key} AND lease_id=${commit}`,
+    ]);
+    return { saved: saved.results.length === 1, snapshots: storedSnapshots.meta.changes, events: storedEvents.meta.changes };
+  }
   const [row] = await db()`
     WITH saved AS (
       INSERT INTO watch_feed (feed_key, packet, collected_at)
@@ -116,9 +171,11 @@ export async function readBinanceCollectorHealth() {
   const collectors = profiles.filter(profile => profile.platform === "币安");
   const keys = collectors.flatMap(profile => profile.source === "binance"
     ? [tradeBookKey(profile.key), jobKey(profile.key)] : [tradeBookKey(profile.key)]);
-  const rows = await db()`SELECT feed_key, packet #>> '{snapshot,checkedAt}' AS book_ms,
+  const sqlite = d1();
+  const rows = await (sqlite ? sqlite.query(publicStatement("binanceCollectorHealth", JSON.stringify(keys))) :
+    db()`SELECT feed_key, packet #>> '{snapshot,checkedAt}' AS book_ms,
     packet #>> '{history,updatedAt}' AS history_at
-    FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`;
+    FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`);
   const tasks = collectors.map(profile => {
     const bookMs = Number(rows.find(row => row.feed_key === tradeBookKey(profile.key))?.book_ms);
     const book = new Date(bookMs);
@@ -134,7 +191,11 @@ export async function readBinanceCollectorHealth() {
 }
 
 export async function readTraderArchiveHealth() {
-  const [rows, counts] = await db().transaction(sql => [
+  const sqlite = d1();
+  const [rows, counts] = sqlite ? (await sqlite.batch([
+    publicStatement("traderHealthProgress", JSON.stringify(archivedTraders.map(p => jobKey(p.key)))),
+    publicStatement("traderHealthCounts", JSON.stringify(archivedTraders.map(p => p.key))),
+  ])).map(result => result.results) : await db().transaction(sql => [
     sql`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${archivedTraders.map(p => jobKey(p.key))}::text[])`,
     sql`SELECT keys.account_key,
       (SELECT count(*)::int FROM position_snapshots s WHERE s.account_key = keys.account_key) AS snapshots,
@@ -143,7 +204,8 @@ export async function readTraderArchiveHealth() {
       FROM unnest(${archivedTraders.map(p => p.key)}::text[]) AS keys(account_key)`,
   ], { readOnly: true, isolationLevel: "RepeatableRead" });
   const accounts = Object.fromEntries(archivedTraders.map(profile => {
-    const progress = rows.find(row => row.feed_key === jobKey(profile.key))?.packet as TraderArchiveProgress | undefined;
+    const packet = rows.find(row => row.feed_key === jobKey(profile.key))?.packet;
+    const progress = (sqlite ? d1Json(packet) : packet) as TraderArchiveProgress | undefined;
     const totals = counts.find(row => row.account_key === profile.key);
     const current = progress?.current;
     const history = progress?.history;
@@ -173,6 +235,24 @@ export async function readTraderArchiveHealth() {
 async function traderEventPage(profile: Profile, history: boolean, cursor?: string) {
   // Open tabs can still send a pre-migration cursor. Restart their pagination from the archive head.
   const anchor = cursor && isTraderArchiveCursor(cursor) ? cursor.slice(3) : null;
+  const sqlite = d1();
+  if (sqlite) {
+    const [progress, sources, page] = await sqlite.batch([
+      publicStatement("eventPageProgress", jobKey(profile.key)),
+      publicStatement("eventPageSources", history, profile.key),
+      publicStatement("eventPage", profile.key, history, anchor, anchor, profile.key, pageSize + 1),
+    ]);
+    const source = sources.results[0];
+    return {
+      entries: page.results.slice(0, pageSize).map(row => {
+        const event = d1Json(row.event) as TraderArchiveEvent;
+        return event.change ? { ...event, change: { ...event.change, source: event.source, recordedAt: Date.parse(row.recorded_at) } } : event;
+      }),
+      nextCursor: page.results.length > pageSize ? "db:" + page.results[pageSize - 1].id : undefined,
+      progress: d1Json(progress.results[0]?.packet) as TraderArchiveProgress | null,
+      source: (source.count > 1 ? "公开历史归档" : source.first) as Source | null,
+    };
+  }
   const [row] = await db()`
     WITH page AS (
       SELECT archive_id, event_at, recorded_at, event
@@ -217,7 +297,7 @@ export async function readTraderPositions(profile: Profile, feed: Feed, cursor?:
     if (!progress) return unavailable;
     const current = progress.current;
     if (!current.snapshot) return current;
-    return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: "neon" } };
+    return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
   }
   if (!hasHistory(profile)) return { state: "unsupported", snapshot: null };
   const { entries, nextCursor, progress, source } = await traderEventPage(profile, true, cursor);
@@ -226,7 +306,7 @@ export async function readTraderPositions(profile: Profile, feed: Feed, cursor?:
   return {
     state: history.ready ? savedHistoryState(history, progress.checkedAt) : "stale",
     snapshot: {
-      source: source ?? history.source, updatedAt: history.updatedAt, nextCursor, storage: "neon",
+      source: source ?? history.source, updatedAt: history.updatedAt, nextCursor, storage: databaseStorage(),
       positions: entries.flatMap(event => event.close ? [{ ...event.close, source: event.source }] : []),
     },
   };
@@ -247,20 +327,20 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
       changes.push({ id: event.id, instrument, side, before, after, kind: "leverage", unit: "×", at: event.at, source: event.source });
     }
   }
-  return { state, snapshot: { changes, checkedAt:Date.parse(progress.checkedAt), nextCursor, storage: "neon", incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
+  return { state, snapshot: { changes, checkedAt:Date.parse(progress.checkedAt), nextCursor, storage: databaseStorage(), incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
 }
 
 // Resolve the row in the public archive first. The client never supplies quantities or time bounds.
 export async function readPositionLifecycle(profile: Profile, feed: Feed,
   ref: Pick<Position, "instrument" | "side" | "id"> & { source: string }) {
-  const sql = db(), history = feed === "history";
-  const [row] = await sql`
+  const sqlite = d1(), sql = sqlite ? null : db(), history = feed === "history";
+  const [row] = await (sqlite ? sqlite.query(publicStatement("lifecyclePosition", jobKey(profile.key), tradeBookKey(profile.key), history, profile.key, ref.source, ref.id)) : sql!`
     SELECT (SELECT packet FROM watch_feed WHERE feed_key = ${jobKey(profile.key)}) AS progress,
       (SELECT packet->'snapshot' FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}) AS book,
       (SELECT event->'close' FROM position_events
        WHERE ${history} AND account_key = ${profile.key} AND source_event_id IS NOT NULL AND source = ${ref.source} AND kind = 'close'
-         AND event->'close'->>'id' = ${ref.id}) AS closed`;
-  const progress = row.progress;
+         AND event->'close'->>'id' = ${ref.id}) AS closed`);
+  const progress = sqlite ? d1Json(row.progress) : row.progress;
   const current: Reading | undefined = progress?.current;
   const snapshot = current?.snapshot;
   const matches = (p: Position) => p.instrument === ref.instrument && p.side === ref.side;
@@ -268,7 +348,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   if (!history && snapshot?.source !== ref.source) return null;
   // Monitored row IDs are array offsets and can change as other positions close.
   const offset = ref.source === "公开监测快照" && /^position-\d+$/.test(ref.id);
-  const position: Position | undefined = history ? row.closed :
+  const position: Position | undefined = history ? (sqlite ? d1Json(row.closed) : row.closed) :
     offset && candidates.length === 1 ? candidates[0] : candidates.find(p => p.id === ref.id);
   if (!position || !matches(position)) return null;
   const at = history ? position.closedAt : Date.parse(snapshot!.updatedAt);
@@ -280,7 +360,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
     return buildLifecycle(target, []);
   }
 
-  const trace = profile.platform === "币安" && row.book ? tradeTrace(position, at, row.book as TradeBook) : undefined;
+  const trace = profile.platform === "币安" && row.book ? tradeTrace(position, at, (sqlite ? d1Json(row.book) : row.book) as TradeBook) : undefined;
   if (trace?.openedAt) {
     target.openedAt = trace.openedAt;
     target.openingSource = trace.openingSource;
@@ -302,7 +382,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   const subPosition = target.source === "OKX 公开接口";
   const from = new Date(target.openedAt ?? 0).toISOString();
   const until = new Date(at + (history ? matchWindowMs : 0)).toISOString();
-  const events = await sql`
+  const events = sqlite ? (await sqlite.query(publicStatement("lifecycleEvents", profile.key, d1Timestamp(from), d1Timestamp(until), ref.instrument, position.side, subPosition, target.source, ref.id))).map(row => ({ source:row.source, closed_at:row.closed_at, change:d1Json(row.change) })) : await sql!`
     SELECT source, event->'change' AS change, event->'close'->>'closedAt' AS closed_at
     FROM position_events
     WHERE account_key = ${profile.key} AND kind <> 'leverage' AND source_event_id IS NOT NULL
@@ -326,12 +406,12 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   if (result.coverage === "complete") return result;
 
   // Sparse archives can contain quantity samples from before change collection was enabled.
-  const samples = await sql`
+  const sampleFrom = new Date(Math.max(target.openedAt ?? 0, since)).toISOString(), sampleUntil = new Date(at).toISOString();
+  const samples = sqlite ? (await sqlite.query(publicStatement("lifecycleSamples", profile.key, snapshotSource(target.source), d1Timestamp(sampleFrom), d1Timestamp(sampleUntil), subPosition, ref.instrument, position.side, position.unit, subPosition, position.id))).map(row => ({ at: Date.parse(row.observed_at), sample: d1Json(row.sample) })) : await sql!`
     WITH recent AS (
       SELECT observed_at, snapshot FROM position_snapshots
       WHERE account_key = ${profile.key} AND source = ${snapshotSource(target.source)}
-        AND observed_at BETWEEN ${new Date(Math.max(target.openedAt ?? 0, since)).toISOString()}::timestamptz
-          AND ${new Date(at).toISOString()}::timestamptz
+        AND observed_at BETWEEN ${sampleFrom}::timestamptz AND ${sampleUntil}::timestamptz
       ORDER BY observed_at DESC LIMIT 500
     )
     SELECT floor(extract(epoch FROM observed_at) * 1000)::float8 AS at,

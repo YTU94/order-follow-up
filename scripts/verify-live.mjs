@@ -3,6 +3,7 @@ import { profiles, channels } from '../lib/catalog.ts';
 import { hasHistory, siteUrl } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
+const expectedArchive = process.argv[3];
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
@@ -45,6 +46,7 @@ assert.match(homeHtml, /熬鹰仓位观察/);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
 const consensus = await get('/api/consensus');
 assert.equal(consensus.status, 200);
+if(expectedArchive) assert.equal(consensus.headers.get('x-aoying-source'),expectedArchive);
 const { state, snapshot } = await consensus.json();
 assert.equal(state, 'fresh', 'Consensus needs saved account snapshots');
 assert.ok(snapshot.current.included > 0 && Array.isArray(snapshot.current.instruments));
@@ -140,6 +142,7 @@ for (let i=0;i<checks.length;i+=4) {
       const data = await response.json();
       const rows = group === 'activity' ? data.snapshot?.items : data.snapshot?.positions;
       assert.equal(response.status, 200);
+      if(expectedArchive) assert.equal(response.headers.get('x-aoying-source'),expectedArchive);
       if (group === 'positions' && profiles.find(profile => profile.key === key)?.source === 'binance' && data.state === 'unsupported') {
         assert.equal(data.snapshot, null);
         summary.positions[key] = { state: data.state };

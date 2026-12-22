@@ -6,6 +6,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "minify": true,
+  "d1_databases": [{"binding":"D1_DB","database_name":"aoying-position-watch-d1","database_id":"dc5c1d5b-526f-449a-bcf0-c63706750b37"}],
   "alias": { "@vercel/functions": "./runtime.mjs", "@vercel/queue": "../collector/runtime.mjs" },
   "define": {
     "process.env.DATABASE_URL": "process.env.CF_PRIVATE_DATABASE_URL",

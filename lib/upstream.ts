@@ -1,8 +1,10 @@
+import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
-import { db } from "./db.ts";
+import { databaseAvailable, databaseStorage, db } from "./db.ts";
+import { d1, d1Json } from "./d1.ts";
 import { storeStatements } from "./statement-archive.ts";
 import { delegatedJobs } from "./job-owner.ts";
 import { readStored, storedFeed } from "./archive.ts";
@@ -271,7 +273,7 @@ export async function collectPositions(profile: Profile, feed: Feed, cursor?: st
 }
 
 export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
-  const load = (): Promise<Reading> => process.env.DATABASE_URL
+  const load = (): Promise<Reading> => databaseAvailable()
     ? readTraderPositions(profile, feed, cursor).catch(() => ({ state: "unavailable", snapshot: null }))
     : collectPositions(profile, feed, cursor);
   // Cache official current positions here so their original observation time survives cache hits.
@@ -418,7 +420,7 @@ async function binanceChangeFeed(cursor?: string) {
 
 async function collectChanges(profile: Profile, cursor?: string) {
   try {
-    if (process.env.DATABASE_URL) return await readTraderChanges(profile, cursor);
+    if (databaseAvailable()) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
     if (!hasHistory(profile)) return { state: "fresh" as const, snapshot: { changes: [] } };
     const historyCursor = cursor && (profile.source === "binance" || cursor.startsWith("okx:") ? cursor : "qwer:" + cursor);
@@ -446,7 +448,7 @@ function failedChanges(previous?: ChangesPage | null, book?: BookReading | null)
   return {
     state: "stale", refreshFailed: true,
     snapshot: {
-      ...(previous ?? { changes: [], storage: process.env.DATABASE_URL ? "neon" : undefined }), incomplete: true, trades,
+      ...(previous ?? { changes: [], storage: databaseStorage() }), incomplete: true, trades,
       tradesStale: bookIsStale(book),
     },
   };
@@ -465,12 +467,13 @@ export function changeFeed(profile: Profile, cursor?: string) {
     if (profile.platform === "币安") {
       // Reconcile only orders backed by the same public position snapshot in this read.
       let current:Snapshot|undefined;
-      const book = await (process.env.DATABASE_URL
-        ? db()`SELECT packet,(SELECT packet->'current'->'snapshot' FROM watch_feed
+      const sqlite = d1();
+      const book = await (databaseAvailable()
+        ? (sqlite ? sqlite.query(publicStatement("positionBook", "job/trader-position-archive/"+profile.key, tradeBookKey(profile.key))) : db()`SELECT packet,(SELECT packet->'current'->'snapshot' FROM watch_feed
             WHERE feed_key=${"job/trader-position-archive/"+profile.key}) AS positions
-          FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`.then(rows => {
-            current=rows[0]?.positions;
-            return rows[0]?.packet as BookReading | undefined;
+          FROM watch_feed WHERE feed_key = ${tradeBookKey(profile.key)}`).then(rows => {
+            current=sqlite ? d1Json(rows[0]?.positions) : rows[0]?.positions;
+            return (sqlite ? d1Json(rows[0]?.packet) : rows[0]?.packet) as BookReading | undefined;
           })
         : copyTradeFeed(profile)).catch(() => null);
       if (!reading.snapshot) return failedChanges(previous?.snapshot, book);

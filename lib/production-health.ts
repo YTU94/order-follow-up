@@ -1,5 +1,6 @@
 import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
+import { d1, d1Json, statement as st } from "./d1.ts";
 import { pollIntervalMs } from "./telegram/schedule.ts";
 
 const archiveJob = "job/daily-archive";
@@ -14,8 +15,18 @@ export function archiveReport(day: string, readings: Reading[], archived: number
 }
 
 export async function recordArchive(day: string, keys: string[], readings: Reading[]) {
-  const sql = db();
   const supported = keys.filter((_, index) => readings[index]?.state !== "unsupported");
+  const sqlite = d1();
+  if (sqlite) {
+    const [row] = await sqlite.query(st`SELECT count(*) AS archived FROM watch_daily
+      WHERE day=${day} AND feed_key IN (SELECT value FROM json_each(${JSON.stringify(supported)}))`);
+    const report = archiveReport(day, readings, row.archived);
+    await sqlite.query(st`INSERT INTO watch_daily(day,feed_key,packet) VALUES (${day},${archiveJob},${JSON.stringify(report)})
+      ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
+      WHERE watch_daily.packet->>'ok'<>1 OR excluded.packet->>'ok'=1`);
+    return report;
+  }
+  const sql = db();
   const [row] = await sql`SELECT count(*)::int AS archived FROM watch_daily
     WHERE day=${day}::date AND feed_key=ANY(${supported}::text[])`;
   const report = archiveReport(day, readings, row.archived);
@@ -26,8 +37,10 @@ export async function recordArchive(day: string, keys: string[], readings: Readi
 }
 
 export async function readArchiveReport(day: string) {
-  const [row] = await db()`SELECT packet FROM watch_daily WHERE day=${day}::date AND feed_key=${archiveJob}`;
-  return row?.packet as ReturnType<typeof archiveReport> | undefined;
+  const sqlite = d1();
+  const [row] = await (sqlite ? sqlite.query(st`SELECT packet FROM watch_daily WHERE day=${day} AND feed_key=${archiveJob}`) :
+    db()`SELECT packet FROM watch_daily WHERE day=${day}::date AND feed_key=${archiveJob}`);
+  return (sqlite ? d1Json(row?.packet) : row?.packet) as ReturnType<typeof archiveReport> | undefined;
 }
 
 type PollKind = "x" | "telegram";
@@ -59,9 +72,13 @@ export function pollReadiness(ticks: (PollTick | null)[]) {
 
 export async function readPoll(deployment: string, kind: PollKind) {
   if (process.env.VERCEL_ENV === "production") {
-    const [row] = await db()`SELECT owner, state, prior_state,
+    const sqlite = d1();
+    const [row] = await (sqlite ? sqlite.query(st`SELECT owner,state,prior_state,
+      finished_at>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-160 seconds') AND
+        unixepoch(finished_at,'subsec')-unixepoch(prior_at,'subsec') BETWEEN 70 AND 165 AS consecutive
+      FROM cf_jobs WHERE job=${kind}`) : db()`SELECT owner, state, prior_state,
       finished_at>now()-interval '160 seconds' AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
-      FROM cf_jobs WHERE job=${kind}`;
+      FROM cf_jobs WHERE job=${kind}`);
     if (row?.owner === "hold") return "pending";
     if (row?.owner === "cloudflare") {
       const ok = kind === "x" ? ["fresh", "stale"] : ["active", "idle"];

@@ -3,6 +3,7 @@ import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
 import { GET as timeline } from "../../app/api/trader-timeline/route.ts";
 import { GET as activity } from "../../app/api/activity/route.ts";
+import { legacyDatabasePath, withD1 } from "../../lib/d1.ts";
 
 const archive = new Map([
   ["/api/consensus", consensus], ["/api/positions", positions], ["/api/positions/lifecycle", lifecycle],
@@ -23,6 +24,10 @@ export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === legacyDatabasePath) {
+      if (request.method !== "POST" || !env.PRIVATE_API) return reject(404);
+      try { return await env.PRIVATE_API.fetch(request); } catch { return reject(503); }
+    }
     const read = archive.get(path);
     const post = request.method === "POST";
     const form = forms.has(path);
@@ -45,17 +50,21 @@ export function site(renderer, commit) {
     const check = path === "/api/health" && url.searchParams.get("check");
     if (page || read || check === "traders" || check === "collectors") {
       try {
+        const native = env.DATABASE_BACKEND === "d1";
         const binding = env.CF_READER_DATABASE_URL;
-        const dsn = new URL(binding);
-        if (binding !== process.env.DATABASE_URL || process.env.CF_ARCHIVE_READER !== "1" ||
-            !["postgres:", "postgresql:"].includes(dsn.protocol) || !dsn.password ||
-            dsn.username !== "aoying_cf_public_reader" || !dsn.hostname.endsWith(".neon.tech") ||
-            dsn.searchParams.get("sslmode") !== "require") return reject(503);
-        const result = read ? await read(request) : await renderer.fetch(request,
-          { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
+        if (process.env.CF_ARCHIVE_READER !== "1" || (native && !env.D1_ARCHIVE)) return reject(503);
+        if (!native) {
+          const dsn = new URL(binding);
+          if (binding !== process.env.DATABASE_URL || !["postgres:", "postgresql:"].includes(dsn.protocol) || !dsn.password ||
+              dsn.username !== "aoying_cf_public_reader" || !dsn.hostname.endsWith(".neon.tech") ||
+              dsn.searchParams.get("sslmode") !== "require") return reject(503);
+        }
+        const respond = () => read ? read(request) : renderer.fetch(request,
+          native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
+        const result = await (native ? withD1(env.D1_ARCHIVE,respond) : respond());
         const response = new Response(request.method === "HEAD" ? null : result.body, result);
         response.headers.set("Cache-Control", "private, no-store, no-transform");
-        response.headers.set("X-Aoying-Source", read ? "neon" : "cloudflare");
+        response.headers.set("X-Aoying-Source", read ? native ? "d1" : "neon" : "cloudflare");
         return response;
       } catch {
         return reject(503);

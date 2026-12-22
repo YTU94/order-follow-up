@@ -1,6 +1,7 @@
 import { channels, profiles } from "../../../../lib/catalog.ts";
 import { delegatedJobs } from "../../../../lib/job-owner.ts";
 import { db } from "../../../../lib/db.ts";
+import { d1, statement as st } from "../../../../lib/d1.ts";
 import { pollSubscribers } from "../../../../lib/telegram/poller.ts";
 import { configureTelegramBot, TelegramInlineSetupError } from "../../../../lib/telegram/configure-inline.ts";
 import { scheduleNextTraderPoll, wakePoll, wakeTraderPoll, wakeXPoll } from "../../../../lib/telegram/schedule.ts";
@@ -45,7 +46,10 @@ async function pollXActivity(deployment: string | undefined, startedAt: number, 
 }
 
 async function remainingTraders() {
-  const jobs = await db()`SELECT job FROM cf_jobs WHERE owner='vercel'`;
+  const sqlite = d1();
+  const jobs = await (sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE owner='vercel' AND
+    (job NOT LIKE 'binance/%' OR substr(job,9) IN (SELECT job FROM cf_jobs WHERE owner='cloudflare'))`) :
+    db()`SELECT job FROM cf_jobs WHERE owner='vercel'`);
   const owned = new Set(jobs.map(row => row.job));
   const accounts = profiles.filter(p => owned.has(p.key));
   const direct = profiles.filter(p => p.platform === "币安" && !owned.has(p.key) && owned.has("binance/" + p.key));
@@ -91,6 +95,14 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("recover") === "traders") {
+    const key = process.env.TRADER_RECOVERY_SECRET;
+    if (process.env.VERCEL_ENV !== "production" || !key || key.length < 32 ||
+        request.headers.get("authorization") !== "Bearer " + key) return new Response(null,{status:401});
+    const { accounts, direct } = await remainingTraders();
+    return Response.json({ queued: accounts.length || direct.length ? await wakeTraderPoll() : false },
+      { headers: { "Cache-Control":"no-store" } });
+  }
   if (!authorized(request)) return new Response(null, { status: 401 });
   if ((await delegatedJobs()).has("daily")) {
     // Once daily and X move away, only this authenticated cron can recover a broken trader queue.

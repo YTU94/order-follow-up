@@ -1,4 +1,6 @@
-import { db } from "./db";
+import { publicStatement } from "./d1-public.ts";
+import { databaseAvailable, db } from "./db";
+import { d1, d1Json, d1Timestamp } from "./d1.ts";
 import type { Feed, Reading } from "./model";
 import { hasHistory } from "./site";
 import { matchesTopic, topicProfiles, type Topic } from "./topics";
@@ -21,13 +23,16 @@ export async function readTopic(topic: Topic) {
 export type TopicAccounts = Awaited<ReturnType<typeof readTopic>>;
 
 async function readArchivedSamples(topic: Topic, from: number, to: number) {
-  if (!process.env.DATABASE_URL) return null;
+  if (!databaseAvailable()) return null;
   // shortcut: signal matching looks back 90 days, extend the range if longer reported lifecycles are needed.
   const signalFrom = new Date(to - traderSignalDays * 86_400_000).toISOString();
+  const keys = topicProfiles(topic).map(profile => profile.key);
+  const sqlite=d1();
+  if(sqlite) return (await sqlite.query(publicStatement("traderTopicSamples", JSON.stringify(keys), d1Timestamp(new Date(to).toISOString()), d1Timestamp(new Date(from).toISOString()), d1Timestamp(signalFrom), binanceSignalSource))).map(row=>({accountKey:row.accountKey,source:row.source,closed:d1Json(row.closed),change:d1Json(row.change)})) as TraderSampleRow[];
   return await db()`
     SELECT account_key AS "accountKey", source, event->'close' AS closed, event->'change' AS change
     FROM position_events
-    WHERE account_key = ANY(${topicProfiles(topic).map(profile => profile.key)}::text[])
+    WHERE account_key = ANY(${keys}::text[])
       AND source_event_id IS NOT NULL AND event_at <= ${new Date(to).toISOString()}::timestamptz
       AND (
         (event_at >= ${new Date(from).toISOString()}::timestamptz AND kind = 'close' AND event ? 'close')

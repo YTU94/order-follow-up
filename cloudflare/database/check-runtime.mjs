@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { d1Client, d1Timestamp, statement as st, withD1 } from "../../lib/d1.ts";
+import { archiveReader, publicStatement } from "../../lib/d1-public.ts";
+import { storedFeed } from "../../lib/archive.ts";
+import { profiles } from "../../lib/catalog.ts";
+import { activeFollowAccount, authorizeFollowBinding, createFollowAccount, prepareFollowConfirmation, startFollowBinding } from "../../lib/follows/identity.ts";
+import { createSimulatedFollow, followOverview } from "../../lib/follows/store.ts";
+import { encryptCredentials } from "../../lib/notifications/credentials.ts";
+import { deliverWebhooks } from "../../lib/notifications/delivery.ts";
+import { enqueueD1 } from "../../lib/telegram/d1-enqueue.ts";
+import { prepareEvent } from "../../lib/telegram/events.ts";
+import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
+import { processUpdate } from "../../lib/telegram/webhook.ts";
+import { readTraderPositions, saveTraderArchive, traderProgress } from "../../lib/trader-archive.ts";
+import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-request-store.ts";
+import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
+
+const mf = new Miniflare(convertV4MiniflareOptions({
+  modules:true, script:"export default {fetch:()=>new Response('fixture')}", d1Databases:["DB"],
+}));
+let binding, client;
+const env = { ...process.env };
+const dbTime = delta => d1Timestamp(new Date(Date.now()+delta).toISOString());
+
+before(async () => {
+  binding = await mf.getD1Database("DB");
+  client = d1Client(binding);
+  const schema=readFileSync(new URL("./schema.sql",import.meta.url),"utf8");
+  await binding.batch(schema.split(";").map(text=>text.trim()).filter(Boolean).map(text=>binding.prepare(text)));
+  process.env.NOTIFICATION_CREDENTIALS_KEY="19".repeat(32);
+  process.env.CF_PRIVATE_SERVICE="1";
+  process.env.NEXT_PUBLIC_APP_URL="https://linyi798.xyz";
+});
+after(async () => { await mf.dispose(); process.env=env; });
+
+test("D1 rejects a failed batch and protects the archive reader", async () => {
+  await assert.rejects(client.batch([
+    st`INSERT INTO watch_feed(feed_key) VALUES ('job/private-fixture')`,
+    st`INSERT INTO watch_feed(feed_key) VALUES ('job/private-fixture')`,
+  ]));
+  assert.equal((await client.query(st`SELECT 1 FROM watch_feed WHERE feed_key='job/private-fixture'`)).length,0);
+  await client.query(st`INSERT INTO watch_feed(feed_key,packet) VALUES ('job/private-fixture','{"state":"fresh"}')`);
+  assert.deepEqual(await archiveReader(client).query(publicStatement("feedPacket","job/private-fixture")),[]);
+  assert.throws(()=>archiveReader(client).query(st`SELECT chat_id FROM notification_channels`),/Invalid archive read/);
+  assert.throws(()=>scopedDatabase(binding,"collector").query(st`SELECT chat_id FROM notification_channels`),/scope/);
+});
+
+test("the authenticated legacy relay opens only after cutover and executes authorized statements", async () => {
+  const key="12".repeat(32);
+  const env={D1_DB:binding,D1_RELAY_KEY:key,DATABASE_BACKEND:"d1"};
+  const call=(authorization,queries)=>legacyDatabaseRequest(env,new Request("https://linyi798.xyz/api/database/legacy",{
+    method:"POST",headers:{authorization},body:JSON.stringify(queries),
+  }));
+  const read=publicStatement("feedPacket","job/private-fixture");
+  assert.equal((await call("Bearer "+"00".repeat(32),[read])).status,401);
+  assert.equal((await call("Bearer "+key,[read])).status,503);
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=1 WHERE id=1`);
+  const accepted = await call("Bearer "+key,[read]);
+  assert.equal(accepted.status,200);
+  assert.deepEqual((await accepted.json())[0].results,[]);
+  assert.equal((await call("Bearer "+key,[st`SELECT * FROM notification_rotation`])).status,503);
+  assert.equal((await call("Bearer "+key,[st`UPDATE cf_jobs SET owner='vercel'`])).status,503);
+});
+
+test("D1 archives a lease once and consumes challenges only once", async () => withD1(client,async()=>{
+  const key="activity/fixture";
+  let loads=0;
+  const read=()=>storedFeed(key,60,async()=>({state:"fresh",snapshot:{sample:++loads}}));
+  assert.equal((await read()).snapshot.sample,1);
+  assert.equal((await read()).snapshot.sample,1);
+  assert.equal((await client.query(st`SELECT count(*) AS n FROM watch_daily WHERE feed_key=${key}`))[0].n,1);
+  const verified=new Date(Date.now()+60_000);
+  const claims=await Promise.all([consumeTraderChallenge("fixture",verified),consumeTraderChallenge("fixture",verified)]);
+  assert.equal(claims.filter(Boolean).length,1);
+  const save=()=>saveTraderRequest({platform:"binance",traderId:"fixture",name:"测试"});
+  assert.deepEqual((await Promise.all([save(),save()])).sort(),[1,2]);
+}));
+
+test("D1 trader archive compares the exact source packet and merges top-level event fields", async () => withD1(client,async()=>{
+  const profile=profiles[0], time=new Date().toISOString();
+  const progress={current:{state:"fresh",snapshot:{positions:[],source:"OKX 公开接口",updatedAt:time}},
+    history:{source:"OKX 公开接口",ready:true,state:"fresh",updatedAt:time},checkedAt:time};
+  const close={source:"OKX 公开接口",id:"fixture-close",kind:"close",at:Date.now(),close:{id:"fixture-close",entry:0.000013}};
+  assert.equal((await saveTraderArchive(profile,undefined,progress,[progress.current.snapshot],[close])).saved,true);
+  const previous=await traderProgress(profile);
+  const second={...progress,checkedAt:new Date(Date.now()+20).toISOString()};
+  const {close:_,...base}=close;
+  const next={...base,change:{before:0.000023,after:0,at:close.at}};
+  const results=await Promise.all([saveTraderArchive(profile,previous,second,[],[next]),saveTraderArchive(profile,previous,second,[],[next])]);
+  assert.equal(results.filter(result=>result.saved).length,1);
+  assert.equal((await readTraderPositions(profile,"history")).snapshot.positions[0].entry,0.000013);
+  const [row]=await client.query(st`SELECT event FROM position_events WHERE source_event_id='fixture-close'`);
+  assert.ok(JSON.parse(row.event).change);
+}));
+
+test("D1 merges paired follow accounts atomically and retains the duplicate as history", async () => withD1(client,async()=>{
+  const source=await createFollowAccount(), target=await createFollowAccount();
+  const chat="100001";
+  await client.query(st`UPDATE users SET tg_chat_id=${chat} WHERE id=${target.id}`);
+  const input={traderId:profiles[0].key,ref:"fixture",symbol:"BTCUSDT",side:"long",price:0.0000123,margin:1000};
+  await createSimulatedFollow(target.id,{...input,notify:false});
+  await createSimulatedFollow(source.id,{...input,notify:true});
+  const pairing=await startFollowBinding(new Request("https://linyi798.xyz"),source,"fixture_bot");
+  const token=pairing.url.split("bind_")[1];
+  const confirmation=await prepareFollowConfirmation(token,chat);
+  const proof=confirmation.callback.split(".")[1];
+  assert.equal((await authorizeFollowBinding(token,proof,chat)).wake,true);
+  assert.equal(await activeFollowAccount(source.id),null);
+  const overview=await followOverview(target.id);
+  assert.equal(overview.follows.length,2);
+  assert.equal(overview.follows[0].status,"OPEN");
+  assert.equal(overview.follows[0].notifyOnExit,true);
+  assert.equal(overview.follows[0].entryPrice,0.0000123);
+  assert.equal(overview.follows[1].status,"CLOSED");
+  assert.equal((await authorizeFollowBinding(token,proof,chat)).wake,true);
+}));
+
+test("safe D1 outbox claims and parks unknown outcomes across concurrent senders", async () => withD1(client,async()=>{
+  const chat="100002", target="aoying", created=dbTime(-60_000);
+  const alert=prepareEvent({targetId:target,targetName:"测试",symbol:"BTCUSDT",action:"减仓",summary:"测试",detailUrl:"/trader/aoying",
+    changePct:-70,at:new Date().toISOString(),eventId:"fixture-outbox"});
+  const creds={url:"https://api.day.app/fixture"};
+  await client.batch([
+    st`INSERT INTO telegram_subscribers(chat_id,created_at) VALUES(${chat},${created})`,
+    st`INSERT INTO trader_subscriptions(chat_id,target_id,created_at) VALUES(${chat},${target},${created})`,
+    st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision,created_at)
+      VALUES (${chat},'bark',${encryptCredentials(creds,chat,"bark")},'fixture',${target},'fixture',${created})`,
+    ...enqueueD1([alert],[alert],[]),
+  ]);
+  let telegram=0, webhooks=0;
+  const sendTelegram=async()=>{telegram++;return {ok:true};};
+  const sendWebhook=async()=>{webhooks++;return {status:"unknown"};};
+  await Promise.all([deliverAlerts(sendTelegram),deliverAlerts(sendTelegram),deliverWebhooks(sendWebhook),deliverWebhooks(sendWebhook)]);
+  assert.equal(telegram,1);
+  assert.equal(webhooks,1);
+  await deliverWebhooks(sendWebhook);
+  assert.equal(webhooks,1);
+  const [parked]=await client.query(st`SELECT due_at,finished FROM notification_deliveries WHERE event_key='fixture-outbox'`);
+  assert.equal(parked.due_at,"infinity");
+  assert.equal(parked.finished,0);
+  const update={update_id:1024,message:{chat:{id:Number(chat),type:"private"},from:{id:Number(chat)},text:"/close_notif"}};
+  const replies=await Promise.all([processUpdate(update),processUpdate(update)]);
+  assert.equal(replies.filter(value=>value.reply).length,1);
+  assert.deepEqual(await deliverFollowExits(async()=>({ok:true})),{claimed:0,sent:0});
+}));

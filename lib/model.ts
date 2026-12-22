@@ -33,7 +33,7 @@ export type Snapshot = {
   estimated?: boolean;
   performance?: Performance;
   nextCursor?: string;
-  storage?: "neon";
+  storage?: "neon" | "d1";
 };
 export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {
@@ -104,7 +104,7 @@ export type ChangesPage = {
   checkedAt?: number; confirmed?: PositionChange[];
   trades?: CopyTrade[]; tradesStale?: boolean;
   source?: Source; changes: (PositionChange | LeverageChange)[]; basis?: "signal" | "snapshots";
-  nextCursor?: string; incomplete?: boolean; storage?: "neon";
+  nextCursor?: string; incomplete?: boolean; storage?: "neon" | "d1";
 };
 
 export function assetOf(symbol: string) {

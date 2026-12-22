@@ -1,4 +1,5 @@
 import { profiles } from "../../lib/catalog.ts";
+import { d1, statement as st } from "../../lib/d1.ts";
 
 export function validRole(url, role) {
   try {
@@ -18,18 +19,36 @@ export function jobs(time) {
   return { slot, due, initial };
 }
 
+export async function recoverTraders(key) {
+  if (!key || key.length < 32) throw Error("Missing trader recovery credential");
+  const response = await fetch("https://aoying-position-watch.vercel.app/api/cron/collect?recover=traders", {
+    headers: { Authorization: "Bearer " + key }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw Error("Trader recovery HTTP " + response.status);
+  const { queued } = await response.json();
+  if (typeof queued !== "boolean") throw Error("Invalid trader recovery response");
+  return queued ? "queued" : "skipped";
+}
+
 export async function runJob(sql, job, slot, work) {
-  const [claim] = await sql`UPDATE cf_jobs SET slot=${slot},
+  const sqlite = d1();
+  const [claim] = await (sqlite ? sqlite.query(st`UPDATE cf_jobs SET slot=${slot},leased_until=strftime('%Y-%m-%dT%H:%M:%f000Z','now',
+    CASE WHEN job IN ('daily','telegram') THEN '+4 minutes' ELSE '+55 seconds' END)
+    WHERE job=${job} AND owner='cloudflare' AND slot<${slot} AND leased_until<strftime('%Y-%m-%dT%H:%M:%f000Z')
+      AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1
+      AND abs(unixepoch('now','subsec')-60*${slot})<55 RETURNING job`) : sql`UPDATE cf_jobs SET slot=${slot},
     leased_until=now()+CASE WHEN job IN ('daily','telegram') THEN interval '4 minutes' ELSE interval '55 seconds' END
     WHERE job=${job} AND owner='cloudflare' AND slot<${slot} AND leased_until<now()
-      AND abs(extract(epoch FROM now())-60*${slot}::bigint)<55 RETURNING job`;
+      AND abs(extract(epoch FROM now())-60*${slot}::bigint)<55 RETURNING job`);
   if (!claim) return "skipped";
   let state = "failed";
   try {
     state = await work();
     return state;
   } finally {
-    await sql`UPDATE cf_jobs SET leased_until='-infinity', prior_at=finished_at, prior_state=state,
+    if (sqlite) await sqlite.query(st`UPDATE cf_jobs SET leased_until='-infinity',prior_at=finished_at,prior_state=state,
+      finished_at=strftime('%Y-%m-%dT%H:%M:%f000Z'),state=${state} WHERE job=${job} AND slot=${slot}`);
+    else await sql`UPDATE cf_jobs SET leased_until='-infinity', prior_at=finished_at, prior_state=state,
       finished_at=now(),state=${state} WHERE job=${job} AND slot=${slot}`;
   }
 }

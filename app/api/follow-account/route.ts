@@ -3,6 +3,7 @@ import { activeFollowAccount, createFollowAccount, finishFollowBinding, followAc
   restoreFollowAccount, startFollowBinding } from "../../../lib/follows/identity.ts";
 import { notificationKey } from "../../../lib/notifications/credentials.ts";
 import { notificationJson as json, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
+import { databaseAvailable } from "../../../lib/db.ts";
 
 type Account = Awaited<ReturnType<typeof createFollowAccount>>;
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   if (action !== "init" && action !== "restore" && action !== "bind" && action !== "bind-status") {
     return json({ error: "invalid_input" }, 400);
   }
-  if (!notificationKey() || !process.env.DATABASE_URL) return json({ error: "service_unavailable" }, 503);
+  if (!notificationKey() || !databaseAvailable()) return json({ error: "service_unavailable" }, 503);
   try {
     if (action === "bind-status") {
       const result = await finishFollowBinding(request);
