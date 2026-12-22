@@ -112,8 +112,7 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
-for (const [channel, label, interval] of [['btc7875', '采集频率', '每日尝试'], ['x', '刷新频率', '约 2 分钟']]) {
-  const path = '/activity/' + channel;
+for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '每日尝试'], ['/activity', '刷新频率', '约 2 分钟']]) {
   const response = await get(path);
   assert.equal(response.status, 200, path);
   assert.ok((await response.text()).includes(`<dt>${label}</dt><dd>${interval}</dd>`), path);
