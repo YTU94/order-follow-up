@@ -40,6 +40,8 @@
 
 已有库按当前版本核对缺失迁移。Cloudflare 的数据库角色、授权和 `cf_jobs` 另按[数据库授权与部署顺序](cloudflare/site/README.md#数据库授权与部署顺序)安装。网页、采集器和私有服务分别使用 `CF_READER_DATABASE_URL`、`CF_COLLECTOR_DATABASE_URL`、`CF_PRIVATE_DATABASE_URL`，禁止使用管理员连接。
 
+Neon 到 D1 的全库演练、数据对账及恢复步骤见 [Cloudflare 数据库迁移](cloudflare/database/README.md)。
+
 ### 账户与凭据
 
 - 免登录通知和模拟跟单分别使用有效期 400 天的签名 Cookie，访问相应服务时续期。Telegram 绑定时核对网页与私聊中的确认码。找回已绑定账号时可合并当前匿名记录，重复的进行中仓位只保留一条，其余转为历史。
