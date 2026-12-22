@@ -61,7 +61,7 @@ node scripts/verify-live.mjs https://linyi798.xyz
 2. `main` 推送的 Actions 作业携带期望的 SHA 请求正式域名。只有返回该 SHA、有效的运行时版本 ID 和健康轮询才会通过。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
 3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`CF_READER_DATABASE_URL` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。发现异常时记录受影响账户、数据源和版本；网页回退选择包含生产绑定的上一个已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
-[vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。已有 Vercel 部署可继续接收旧队列回调；将其退役前，先核对 `cf_jobs.owner`、在途请求及重试队列。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
+[vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。五个币安任务全部由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、五户停更告警、在途请求及重试队列，确认旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 
 按 cf_jobs 的实际 owner 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的监测仓位与可用历史可逐户交接。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天保持原归属，不跳过公开权限检查。
 
