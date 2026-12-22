@@ -68,7 +68,7 @@ function Details({ data }: { data: PositionLifecycle }) {
     ["加仓次数", changes.length ? String(data.adds) : "—"], ["减仓次数", changes.length ? String(data.reductions) : "—"],
   ] as const;
   const cutoff = !closed ? "快照时间" : data.source === "监测平仓记录" ? "平仓检测时间" :
-    data.source === "OKX 公开接口" || data.source === "币安最新交易记录" ? "平仓时间" : "平仓信号时间";
+    data.source === "OKX 公开接口" || data.source === "币安仓位历史" || data.source === "币安最新交易记录" ? "平仓时间" : "平仓信号时间";
   return <>
     <div className="lifecycle-asof"><Status tone={tone} text={text} />
       <span>{t(cutoff)} {timeText(data.at, language)} · UTC+8</span></div>

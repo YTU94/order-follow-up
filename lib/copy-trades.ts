@@ -3,8 +3,10 @@ import { matchWindowMs } from "./position-lifecycle.ts";
 
 export const tradeBookKey = (key: string) => "copy-trades/" + key;
 
-type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & { openedAt: number; closedVolume: number | null };
-export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number };
+type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & {
+  openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
+};
+export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number; completePeriods?: boolean };
 
 function rows(payload: unknown) {
   const body = payload as { code?: string; data?: { list?: unknown } } | null;
@@ -34,7 +36,7 @@ export function binanceTrades(payload: unknown): CopyTrade[] {
   return result.sort((a, b) => b.at - a.at);
 }
 
-export function binancePeriods(payload: unknown): Period[] {
+export function binancePeriods(payload: unknown, details = false): Period[] {
   const result: Period[] = [];
   for (const row of rows(payload)) {
     const openedAt = stamp(row?.opened);
@@ -43,7 +45,8 @@ export function binancePeriods(payload: unknown): Period[] {
         !(closedAt ? row.status === "All Closed" && closedAt >= openedAt :
           row.closed === null && row.status === "Partially Closed")) continue;
     result.push({ instrument: row.symbol, side: row.side === "Long" ? "long" : "short",
-      openedAt, closedAt, closedVolume: decimal(row.closedVolume) });
+      openedAt, closedAt, closedVolume: decimal(row.closedVolume),
+      ...(details && { updatedAt: stamp(row.updateTime), entry: decimal(row.avgCost), leverage: decimal(row.leverage) }) });
   }
   return result;
 }

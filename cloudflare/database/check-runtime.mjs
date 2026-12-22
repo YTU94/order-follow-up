@@ -126,6 +126,23 @@ test("D1 trader archive compares the exact source packet and merges top-level ev
   assert.ok(JSON.parse(row.event).change);
 }));
 
+test("Sky archive exposes the committed positions and unique closes through the limited reader", async () => {
+  const profile = profiles.find(p => p.key === "sky"), now = Date.now(), at = new Date(now).toISOString();
+  const position = { id:"BTCUSDT:long", instrument:"BTCUSDT", unit:"BTC", side:"long", quantity:0.25, source:"币安成交推算" };
+  const progress = { checkedAt:at, current:{ state:"fresh", snapshot:{ positions:[position], source:position.source, updatedAt:at } },
+    history:{ source:"币安仓位历史", ready:true, state:"fresh", checkedAt:at, updatedAt:at } };
+  const close = { source:"币安仓位历史", id:"fixture-sky", kind:"close", at:now, close:{ ...position, closedAt:now } };
+  await withD1(scopedDatabase(binding,"legacy"),async()=>{
+    assert.equal((await saveTraderArchive(profile,undefined,progress,[progress.current.snapshot],[close])).saved,true);
+    const prior=await traderProgress(profile);
+    assert.equal((await saveTraderArchive(profile,prior,progress,[],[close])).events,0);
+  });
+  await withD1(archiveReader(client), async()=>{
+    assert.equal((await readTraderPositions(profile,"current")).snapshot.positions[0].quantity,0.25);
+    assert.deepEqual((await readTraderPositions(profile,"history")).snapshot.positions.map(row=>row.closedAt),[now]);
+  });
+});
+
 test("D1 merges paired follow accounts atomically and retains the duplicate as history", async () => withD1(client,async()=>{
   const source=await createFollowAccount(), target=await createFollowAccount();
   const chat="100001";

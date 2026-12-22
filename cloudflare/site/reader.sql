@@ -31,6 +31,7 @@ BEGIN
       'job/trader-position-archive/aoying-okx', 'job/trader-position-archive/aoying-binance',
       'job/trader-position-archive/btc_xingchen', 'job/trader-position-archive/liuyuan',
       'job/trader-position-archive/chaodi_jiedao', 'job/trader-position-archive/shuangfantian',
+      'job/trader-position-archive/sky', 'copy-trades/sky',
       'copy-trades/aoying-binance', 'copy-trades/btc_xingchen', 'copy-trades/liuyuan',
       'copy-trades/chaodi_jiedao', 'copy-trades/shuangfantian',
       'activity/x', 'activity/statements', 'activity/mute', 'activity/shuqin',
@@ -39,15 +40,15 @@ BEGIN
   CREATE POLICY aoying_cf_read ON public.watch_daily FOR SELECT TO aoying_cf_public_reader
     USING (feed_key IN (
       'consensus/close/aoying-okx', 'consensus/close/aoying-binance', 'consensus/close/btc_xingchen',
-      'consensus/close/liuyuan', 'consensus/close/chaodi_jiedao', 'consensus/close/shuangfantian'
+      'consensus/close/liuyuan', 'consensus/close/chaodi_jiedao', 'consensus/close/shuangfantian', 'consensus/close/sky'
     ) AND day BETWEEN (now() AT TIME ZONE 'Asia/Shanghai')::date - 2
                   AND (now() AT TIME ZONE 'Asia/Shanghai')::date - 1);
   CREATE POLICY aoying_cf_read ON public.position_events FOR SELECT TO aoying_cf_public_reader
     USING (source_event_id IS NOT NULL AND message_id IS NULL AND account_key IN
-      ('aoying-okx', 'aoying-binance', 'btc_xingchen', 'liuyuan', 'chaodi_jiedao', 'shuangfantian'));
+      ('aoying-okx', 'aoying-binance', 'btc_xingchen', 'liuyuan', 'chaodi_jiedao', 'shuangfantian', 'sky'));
   CREATE POLICY aoying_cf_read ON public.position_snapshots FOR SELECT TO aoying_cf_public_reader
     USING (account_key IN
-      ('aoying-okx', 'aoying-binance', 'btc_xingchen', 'liuyuan', 'chaodi_jiedao', 'shuangfantian'));
+      ('aoying-okx', 'aoying-binance', 'btc_xingchen', 'liuyuan', 'chaodi_jiedao', 'shuangfantian', 'sky'));
   CREATE POLICY aoying_cf_read ON public.public_statements FOR SELECT TO aoying_cf_public_reader
     USING ((trader = 'aoying' AND channel IN ('x', 'statements'))
         OR (trader = 'btc_xingchen' AND channel = 'btc7875'));

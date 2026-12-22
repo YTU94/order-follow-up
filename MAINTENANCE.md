@@ -75,7 +75,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 | 检查 | 如何判断 |
 | --- | --- |
-| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 从 D1 读取五户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
+| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
 | [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对 X 与 Telegram 最近连续两轮的状态和间隔。X 的 `stale` 表示仍有可读旧快照，Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
@@ -90,6 +90,7 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 | --- | --- |
 | 交易员仓位 | Cloudflare 每分钟检查已分配账户，Vercel 队列按 57 至 63 秒安排下一轮。原端首次采集导入已有样本和可读取的历史，移交给 Cloudflare 前需要已保存的基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
 | 币安官方补充数据 | 由原端按 `binance/<账户键>` 采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的当前仓位按官方公开状态展示。 |
+| Sky株式会社 | `sky` 由 Vercel 主任务读取[公域组合](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)。币安隐藏实时仓位时，按公开订单和仓位历史推算。数量须从开仓成交或已知平仓点回放并对账，开仓前的成交已超出公开窗口时保留缺失值。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
 | X 和订阅 | 熬鹰 X 与通知任务各约每 2 分钟运行一次，交错执行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
 | 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
 | 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |

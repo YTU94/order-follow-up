@@ -1,4 +1,9 @@
 export const english: Readonly<Record<string, string>> = {
+  "币安成交推算": "Reconstructed from Binance trades",
+  "推算仓位": "Reconstructed positions",
+  "暂无可推算仓位": "No reconstructable positions",
+  "全部": "All",
+  "币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。": "Binance hides current holdings. These positions come from public orders and position history. A dash indicates that the size could not be reconciled.",
   "网站域名已变更": "Our domain has changed",
   "点击「确定」前往新站。": "Confirm to visit the new site.",
   "确定": "Confirm",

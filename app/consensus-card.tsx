@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import type { Consensus } from "../lib/consensus";
 import { beijingDate } from "../lib/beijing-day";
 import { consensusView } from "../lib/consensus-view";
+import { binanceReplaySource } from "../lib/model";
 import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
@@ -78,7 +79,7 @@ export function ConsensusCard({ data, refreshFailed }: { data: Consensus; refres
       <ul>{accounts.map(account => <li key={account.key}>
         <strong>{t(account.name)} · {t(account.platform)}</strong>
         <span>{t(account.state === "fresh" ? account.flat ? "无持仓" : "已同步" :
-          account.state === "stale" ? "同步延迟" : "数据暂不可用")}{account.unknown > 0 && ` · ${t("方向或标的未披露")} ${account.unknown}`}
+          account.state === "stale" ? "同步延迟" : account.source === binanceReplaySource ? "推算仓位" : "数据暂不可用")}{account.unknown > 0 && ` · ${t("方向或标的未披露")} ${account.unknown}`}
           {account.source && ` · ${t(account.source)}`}{account.updatedAt && ` · ${timeText(account.updatedAt, language)} UTC+8`}</span>
       </li>)}</ul>
     </details>

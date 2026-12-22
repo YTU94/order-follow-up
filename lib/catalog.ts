@@ -15,6 +15,7 @@ export type Profile = {
   performanceKey?: string;
   archiveKey?: string;
   feedVersion?: string;
+  reconstructPositions?: true;
 };
 
 const binance = "https://www.binance.com/zh-CN/copy-trading/lead-details/";
@@ -26,6 +27,7 @@ export const profiles: readonly Profile[] = [
   { key: "liuyuan", name: "鎏渊（公域）", mark: "鎏", platform: "币安", color: "mint", source: "leader", url: binance + "5108371059752839168", performanceKey: "liuyuan", archiveKey: "liuyuan", feedVersion: "leader" },
   { key: "chaodi_jiedao", name: "Eth孙满仓", mark: "孙", platform: "币安", color: "rose", source: "leader", url: binance + "5221328836951983617", performanceKey: "chaodi_jiedao" },
   { key: "shuangfantian", name: "爽翻天", mark: "爽", platform: "币安", color: "violet", source: "binance", url: binance + "5170016259600335617" },
+  { key: "sky", name: "Sky株式会社", mark: "S", platform: "币安", color: "blue", source: "binance", url: binance + "4532994172262753536", reconstructPositions: true },
 ];
 
 export const xChannel = { key: "x", kind: "post", name: "熬鹰 X 动态", trader: "熬鹰", handle: "thankUcrypto", source: xProfile } as const;

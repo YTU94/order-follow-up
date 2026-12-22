@@ -4,13 +4,16 @@ import { neonConfig } from "@neondatabase/serverless";
 import { profiles, starChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { binancePositions } from "../lib/binance.ts";
-import { copyTradeFeed } from "../lib/upstream.ts";
+import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
+import { binanceReplaySource } from "../lib/model.ts";
+import { quantities } from "../lib/telegram/events.ts";
+import { followTarget } from "../lib/position-follow.ts";
 import { starPosts } from "../lib/x-posts.ts";
 import { mergePosts, publicPost } from "./repair-btc7875.mjs";
 import { pageTitle } from "../lib/site.ts";
 
 const now = Date.UTC(2025, 11, 16, 0, 26);
-const packet = list => ({ code: "000000", data: { list } });
+const packet = (list, total = list.length) => ({ code: "000000", data: { list, total } });
 const trade = (quantity, at, side = "SELL") => ({ symbol: "BTCUSDT", positionSide: "SHORT",
   executedQty: quantity, side, avgPrice: 44444, orderTime: at - 420000, orderUpdateTime: at });
 const position = { instrument: "BTCUSDT", side: "short", unit: "BTC", quantity: 30, openedAt: null, closedAt: null };
@@ -86,6 +89,46 @@ test("all Binance public portfolios use their own copy trades even when position
   isPublic=false;
   assert.equal((await copyTradeFeed(traders[0])).state,"unsupported");
   assert.deepEqual(requests,traders.flatMap(p=>["order-history","position-history"].map(k=>[p.url.split("/").at(-1),k])));
+});
+
+test("Sky reconciles a paginated public fill history and keeps unanchored quantities unknown", async t => {
+  const at = Date.now(), opened = at - 500_000;
+  const history = [
+    { ...period, opened, closedVolume: 2, updateTime: at - 1000, leverage: "3", avgCost: "44444" },
+    { ...period, symbol: "ETHUSDT", opened: opened - 60_000, closedVolume: 1, updateTime: at - 2000, leverage: "2", avgCost: "1500" },
+  ];
+  const orders = [trade(2, at - 1000, "BUY"), { ...trade(1, at - 2000, "BUY"), symbol: "ETHUSDT" },
+    ...Array.from({ length: 198 }, (_, i) => ({ ...trade(1, at - 3000 - i), symbol: "SOLUSDT" })),
+    trade(5, opened - 1), { ...trade(1, opened - 2000, "BUY"), symbol: "TRXUSDT" }];
+  const pages = [];
+  const profile = profiles.find(p => p.key === "sky");
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/detail")) return Response.json({code:"000000",data:{
+      leadPortfolioId: "4532994172262753536", portfolioType:"PUBLIC", positionShow:false, marginBalance: "50000", initInvestAsset: "USDT",
+    }});
+    if (url.pathname.endsWith("/performance")) return Response.json({code:"000000",data:{ timeRange:"30D", roi:5 }});
+    if (url.pathname.endsWith("/premiumIndex")) return Response.json([{symbol:"BTCUSDT",markPrice:"44000",time:at}]);
+    const { pageNumber, pageSize, portfolioId } = JSON.parse(options.body);
+    assert.equal(portfolioId, "4532994172262753536");
+    if (url.pathname.endsWith("/order-history")) {
+      pages.push(pageNumber);
+      return Response.json(packet(orders.slice((pageNumber - 1)*pageSize, pageNumber*pageSize), orders.length));
+    }
+    assert.ok(url.pathname.endsWith("/position-history"));
+    return Response.json(packet(history));
+  });
+  const reading = await collectPositions(profile, "current");
+  assert.equal(reading.state, "fresh");
+  assert.deepEqual(pages, [1, 2]);
+  const { snapshot } = reading;
+  assert.equal(snapshot.source, binanceReplaySource);
+  const [btc, eth, sol] = snapshot.positions;
+  assert.deepEqual(snapshot.positions.map(row => row.instrument), ["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+  assert.deepEqual([btc.quantity, btc.entry, btc.pnl, btc.margin, btc.openedAt], [3, 44444, 1332, 44000, opened]);
+  assert.deepEqual([eth.quantity, eth.entry, eth.pnl, sol.quantity, sol.openedAt], [null, 1500, null, null, null]);
+  assert.equal(quantities({ ...snapshot, positions: [btc] }), null);
+  assert.equal(followTarget(profile.platform, btc), null);
 });
 
 test("JSONB key order, new trades and gaps never trigger a second order request in one refresh", async t => {

@@ -1,5 +1,5 @@
 import { fullMoney as money, fullNumber as number, percent, percentagePoints, valueText } from "../numbers.ts";
-import { assetOf, type Holding, type Position, type PositionChange, type Snapshot } from "../model.ts";
+import { assetOf, binanceReplaySource, type Holding, type Position, type PositionChange, type Snapshot } from "../model.ts";
 import { compareHoldings } from "../position-changes.ts";
 import { traderSlug, topicPath } from "../topics.ts";
 import { profiles, type Profile } from "../catalog.ts";
@@ -35,7 +35,7 @@ export function prepareEvent(event: PositionEvent): Alert {
 const holdingKey = ({ instrument, side }: Pick<Holding, "instrument" | "side">) => `${instrument}:${side}`;
 
 export function quantities(snapshot: Snapshot): ObservedHolding[] | null {
-  if (snapshot.nextCursor || (snapshot.source === "OKX 公开接口" && snapshot.positions.length >= 100)) return null;
+  if (snapshot.source === binanceReplaySource || snapshot.nextCursor || (snapshot.source === "OKX 公开接口" && snapshot.positions.length >= 100)) return null;
   const rows = new Map<string, ObservedHolding>(), ids = new Set<string>();
   for (const row of snapshot.positions) {
     const { id, instrument, side, unit, quantity } = row;

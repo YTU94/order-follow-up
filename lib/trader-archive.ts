@@ -6,7 +6,7 @@ import { profiles, type Profile } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
 import { databaseStorage, db } from "./db.ts";
 import { d1, d1Json, d1Timestamp, statement as st } from "./d1.ts";
-import type { ChangesPage, Feed, LeverageChange, Position, PositionChange, Reading, Snapshot, Source, State } from "./model.ts";
+import { binanceReplaySource, type ChangesPage, type Feed, type LeverageChange, type Position, type PositionChange, type Reading, type Snapshot, type Source, type State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 import { positionAgeMs } from "./qwer.ts";
@@ -37,6 +37,7 @@ export function consensusCloseDay({ current, checkedAt }: TraderArchiveProgress)
   const checked = Date.parse(checkedAt);
   if (current.state !== "fresh" || !Number.isFinite(checked)) return null;
   const { updatedAt, source, positions, nextCursor } = current.snapshot;
+  if (source === binanceReplaySource) return null;
   const end = beijingMidnight(checked) + dayMs;
   const observed = Date.parse(updatedAt);
   if (end - checked >= traderCheckMaxAge || !(observed < end && end - observed < sampleMaxAge(source)) ||

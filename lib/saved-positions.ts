@@ -8,7 +8,7 @@ import { databaseAvailable, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
-type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" | "openedAt" | "closedAt">;
+type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" | "openedAt" | "closedAt" | "source">;
 type SavedPosition = {
   state: Reading["state"];
   checkedAt: string | null;
@@ -26,8 +26,8 @@ export const savedPositionCacheSeconds = 45;
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt }) =>
-      ({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt })) : undefined,
+    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt, source }) =>
+      ({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt, ...(source && { source }) })) : undefined,
   };
 }
 

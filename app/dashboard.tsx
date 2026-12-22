@@ -22,7 +22,7 @@ import {
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import { marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
+import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
@@ -114,6 +114,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
+  const reconstructed = snapshot?.source === binanceReplaySource;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && Boolean(snapshot?.storage);
   const unsupported = reading?.state === "unsupported";
@@ -144,9 +145,9 @@ export default function Dashboard({ view, selected, channel, position, activity,
   }, [selected.key]);
 
   const signalHistory = history && selected.key === "aoying-binance";
-  const periods = !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
-  const period = Math.min(days, periods[periods.length - 1]);
-  const daysAgo = Date.now() - period * 86_400_000;
+  const periods = selected.reconstructPositions ? [7, 30, 90, 0] : !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
+  const period = periods.includes(days) ? days : 30;
+  const daysAgo = period === 0 ? 0 : Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) &&
     (direction === "all" || row.side === direction) && (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term)))
@@ -158,7 +159,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const pnl = sumOf(rows, "pnl");
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const empty = hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
-    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
+    rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : reconstructed ? "暂无可推算仓位" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
 
@@ -203,7 +204,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
       </section>
 
       {!history && <div className={`metrics${performance ? " with-performance" : ""}`}>
-        <Metric icon={Layers} label={t("当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t("合约仓位")} />
+        <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t(reconstructed ? binanceReplaySource : "合约仓位")} />
         <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
           detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
             : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
@@ -227,9 +228,10 @@ export default function Dashboard({ view, selected, channel, position, activity,
           <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
             <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
             {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>
+          {reconstructed && <p className="stale-note">{t("币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。")}</p>}
           {!unsupported && <div className="filters">
             {history && <div className="segments" role="group" aria-label={t("平仓时间范围")}>{periods.map(day =>
-              <button type="button" key={day} aria-pressed={period === day} onClick={() => { setDays(day); setLimit(15); }}>{day} {t("天")}</button>
+              <button type="button" key={day} aria-pressed={period === day} onClick={() => { setDays(day); setLimit(15); }}>{day ? `${day} ${t("天")}` : t("全部")}</button>
             )}</div>}
             <label className="search"><Search size={17} /><input value={query} onChange={event => { setQuery(event.target.value); setLimit(15); }} placeholder={t("搜索合约")} aria-label={t("搜索合约")} /></label>
             <Select variant="filter" value={direction} onChange={event => { setDirection(event.target.value); setLimit(15); }} aria-label={t("仓位方向")}>

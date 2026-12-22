@@ -1,5 +1,5 @@
 import { profiles } from "./catalog.ts";
-import { assetOf } from "./model.ts";
+import { assetOf, binanceReplaySource } from "./model.ts";
 import { beijingMidnight, dayMs } from "./beijing-day.ts";
 import { savedCloses, savedPositions, type SavedPositions } from "./saved-positions.ts";
 import { traderSlug } from "./topics.ts";
@@ -18,9 +18,10 @@ function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
     const observed = Date.parse(entry?.updatedAt ?? "");
     const checked = Date.parse(entry?.checkedAt ?? "");
     const present = Array.isArray(entry?.positions) && observed <= latest;
-    const usable = present && entry.state === "fresh" && checked <= latest &&
+    const reconstructed = entry?.source === binanceReplaySource;
+    const usable = present && !reconstructed && entry.state === "fresh" && checked <= latest &&
       cutoff - checked < traderCheckMaxAge && cutoff - observed < sampleMaxAge(entry.source);
-    const state = usable ? "fresh" : present ? "stale" : "unavailable";
+    const state = usable ? "fresh" : present && !reconstructed ? "stale" : "unavailable";
     const holdings: Holding[] = [];
     let unknown = 0;
     for (const position of usable ? entry.positions! : []) {

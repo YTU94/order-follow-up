@@ -1,5 +1,5 @@
 import type { Profile } from "./catalog.ts";
-import { assetOf, type Position } from "./model.ts";
+import { assetOf, binanceReplaySource, type Position } from "./model.ts";
 
 export type FollowPlatform = "binance" | "okx";
 export type FollowTarget = {
@@ -16,8 +16,8 @@ export function followInstrument(platform: Profile["platform"], symbol: string) 
   return pair && symbol;
 }
 
-export function followTarget(platform: Profile["platform"], position: Pick<Position, "side" | "closedAt" | "quantity" | "instrument" | "openedAt">): FollowTarget | null {
-  if (!position.side || position.closedAt !== null || !(Number(position.quantity) > 0)) return null;
+export function followTarget(platform: Profile["platform"], position: Pick<Position, "side" | "closedAt" | "quantity" | "instrument" | "openedAt" | "source">): FollowTarget | null {
+  if (position.source === binanceReplaySource || !position.side || position.closedAt !== null || !(Number(position.quantity) > 0)) return null;
   const instrument = followInstrument(platform, position.instrument);
   if (!instrument) return null;
   return {

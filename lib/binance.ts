@@ -1,4 +1,5 @@
-import { accountEquity, assetOf, decimal, timeMs, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
+import { accountEquity, assetOf, binanceReplaySource, decimal, timeMs, type CopyTrade, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
+import type { TradeBook } from "./copy-trades.ts";
 
 type Envelope = { code?: string; data?: unknown };
 function publicData(payload: unknown) {
@@ -49,18 +50,81 @@ export function binancePositions(payload: unknown, at: string, account?: Snapsho
   return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions, account } };
 }
 
+function replayOrders(trades: CopyTrade[]) {
+  let quantity = 0, reduced = 0, entry: number | null = null;
+  for (const trade of [...trades].reverse()) {
+    const after = Number((quantity + (trade.increase ? trade.quantity : -trade.quantity)).toFixed(8));
+    if (after <= 0) return;
+    if (trade.increase) {
+      entry = trade.price && trade.price > 0 && (!quantity || entry !== null)
+        ? ((entry ?? 0) * quantity + trade.price * trade.quantity) / after : null;
+    } else reduced += trade.quantity;
+    quantity = after;
+  }
+  return { quantity, reduced, entry };
+}
+
+export function binanceReconstructedPositions(book: TradeBook, account: Snapshot["account"], marks: unknown): Reading {
+  const markPrices = new Map<string, number>();
+  if (Array.isArray(marks)) for (const mark of marks) {
+    const price = decimal(mark?.markPrice), at = timeMs(mark?.time);
+    if (typeof mark?.symbol === "string" && price !== null && price > 0 && at && Math.abs(Date.now() - at) < 120_000) {
+      markPrices.set(mark.symbol, price);
+    }
+  }
+  const key = (row: { instrument: string; side: Position["side"] }) => `${row.instrument}:${row.side}`;
+  const instruments = new Set([...book.periods, ...book.trades].map(key));
+  const oldestTrade = book.trades.at(-1)?.at ?? Infinity;
+  const positions: Position[] = [];
+  for (const id of instruments) {
+    const periods = book.periods.filter(period => key(period) === id).sort((a, b) => b.openedAt - a.openedAt);
+    const latest = periods[0];
+    const open = latest?.closedAt === null ? latest : undefined;
+    const lastClose = periods.find(period => period.closedAt)?.closedAt ?? 0;
+    const orders = book.trades.filter(trade => key(trade) === id && trade.at > lastClose && trade.at >= (open?.openedAt ?? 0) - 1);
+    const first = orders.at(-1);
+    if (!open && (!book.completePeriods || !first || orders.some(trade => !trade.increase))) continue;
+    const { instrument, side } = open ?? first!;
+    if (!/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(instrument) || !side || periods.filter(period => period.closedAt === null).length > 1) continue;
+
+    // A closed cycle or a matching opening fill anchors the size at zero.
+    const anchored = open ? first?.increase && Math.abs(first.at - open.openedAt) <= 1000 &&
+      open.updatedAt && Math.abs(orders[0].at - open.updatedAt) <= 1000 && oldestTrade < first.at :
+      lastClose > oldestTrade;
+    const replay = anchored ? replayOrders(orders) : undefined;
+    const confirmed = replay && (!open || open.closedVolume !== null && Math.abs(replay.reduced - open.closedVolume) < 1e-7)
+      ? replay : undefined;
+    const price = markPrices.get(instrument) ?? null;
+    const quantity = confirmed?.quantity ?? null;
+    const entry = confirmed?.entry ?? open?.entry ?? null;
+    const pnl = quantity && confirmed?.entry && price ? (price - confirmed.entry) * quantity * (side === "long" ? 1 : -1) : null;
+    const row: Position = { id, instrument, side, unit: assetOf(instrument), currency: instrument.slice(-4), quantity,
+      entry, price, leverage: open?.leverage ?? null, margin: null, pnl, roi: null,
+      openedAt: open?.openedAt ?? (confirmed && first ? first.at : null), closedAt: null, source: binanceReplaySource,
+      openingSource: open ? "币安仓位历史" : confirmed ? "币安最新交易记录" : undefined };
+    estimateBinanceMargin(row);
+    positions.push(row);
+  }
+  return { state: "fresh", snapshot: { source: binanceReplaySource, estimated: true, updatedAt: new Date(book.checkedAt).toISOString(), positions, account } };
+}
+
 export const binanceHistoryPageSize = 100;
 export const binanceHistoryCursor = /^binance:[1-9]\d{0,5}$/;
 
-export function binanceHistory(payload: unknown, at: string, page: number): Reading {
+export function binanceHistoryPage(payload: unknown, size: number, page = 1) {
   const data = publicData(payload) as { total?: number; list?: unknown } | null;
   const total = data?.total;
   if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || !Array.isArray(data?.list) ||
-      data.list.length !== Math.min(binanceHistoryPageSize, Math.max(0, total - (page - 1) * binanceHistoryPageSize))) {
-    throw new Error("Invalid Binance position history page");
+      data.list.length !== Math.min(size, Math.max(0, total - (page - 1) * size))) {
+    throw new Error("Invalid Binance history page size");
   }
+  return { total, list: data.list };
+}
+
+export function binanceHistory(payload: unknown, at: string, page: number): Reading {
+  const { total, list } = binanceHistoryPage(payload, binanceHistoryPageSize, page);
   const positions = new Map<string, Position>();
-  for (const row of data.list) {
+  for (const row of list) {
     if (typeof row?.status !== "string") throw new Error("Invalid Binance position history row");
     if (row.status !== "All Closed") continue;
     const closedAt = timeMs(row.closed);

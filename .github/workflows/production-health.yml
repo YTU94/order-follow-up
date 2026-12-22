@@ -41,11 +41,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Check five books and Shuangfantian history
+      - name: Check Binance order books and exchange histories
         run: |
           report="$RUNNER_TEMP/collectors.json"
           if curl --silent --show-error --fail-with-body --retry 1 --max-time 12 -o "$report" "$SITE_URL/api/health?check=collectors" \
-            && jq -e '.ok == true and (.tasks | length == 5)' "$report" >/dev/null; then
+            && jq -e '.ok == true and (.tasks | length == 6)' "$report" >/dev/null; then
             exit 0
           fi
           jq -r '.tasks[]? | select(.problems | length > 0) |

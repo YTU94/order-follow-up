@@ -335,7 +335,7 @@ try {
 }
 console.log("Shuangfantian public closes, orders and hidden current positions checked.");
 
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian"]);
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky"]);
 for (const profile of siteProfiles) {
   for (const view of ["overview", "history"]) {
     const url = new URL(pageHref(view, profile.key), "https://example.com");

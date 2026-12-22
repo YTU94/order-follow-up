@@ -181,18 +181,19 @@ CREATE INDEX product_events_by_visitor ON product_events(visitor_key,received_at
 CREATE VIEW site_watch_feed AS SELECT feed_key,packet,refresh_after FROM watch_feed WHERE feed_key IN (
   'job/trader-position-archive/aoying-okx','job/trader-position-archive/aoying-binance','job/trader-position-archive/btc_xingchen',
   'job/trader-position-archive/liuyuan','job/trader-position-archive/chaodi_jiedao','job/trader-position-archive/shuangfantian',
+  'job/trader-position-archive/sky','copy-trades/sky',
   'copy-trades/aoying-binance','copy-trades/btc_xingchen','copy-trades/liuyuan','copy-trades/chaodi_jiedao','copy-trades/shuangfantian',
   'activity/x','activity/statements','activity/mute','activity/shuqin','activity/sanma','activity/yanchi','activity/fengge','activity/btc7875'
 );
 CREATE VIEW site_watch_daily AS SELECT day,feed_key,packet FROM watch_daily WHERE feed_key IN (
   'consensus/close/aoying-okx','consensus/close/aoying-binance','consensus/close/btc_xingchen','consensus/close/liuyuan',
-  'consensus/close/chaodi_jiedao','consensus/close/shuangfantian'
+  'consensus/close/chaodi_jiedao','consensus/close/shuangfantian','consensus/close/sky'
 ) AND day BETWEEN date('now','+8 hours','-2 days') AND date('now','+8 hours','-1 day');
 CREATE VIEW site_position_events AS SELECT account_key,source,source_event_id,kind,event_at,recorded_at,event,archive_id FROM position_events
   WHERE source_event_id IS NOT NULL AND message_id IS NULL
-    AND account_key IN ('aoying-okx','aoying-binance','btc_xingchen','liuyuan','chaodi_jiedao','shuangfantian');
+    AND account_key IN ('aoying-okx','aoying-binance','btc_xingchen','liuyuan','chaodi_jiedao','shuangfantian','sky');
 CREATE VIEW site_position_snapshots AS SELECT account_key,source,observed_at,snapshot FROM position_snapshots
-  WHERE account_key IN ('aoying-okx','aoying-binance','btc_xingchen','liuyuan','chaodi_jiedao','shuangfantian');
+  WHERE account_key IN ('aoying-okx','aoying-binance','btc_xingchen','liuyuan','chaodi_jiedao','shuangfantian','sky');
 CREATE VIEW site_public_statements AS SELECT trader,channel,post_id,author,body,excerpt,linkable,url,posted_at,first_seen_at
   FROM public_statements WHERE (trader='aoying' AND channel IN ('x','statements')) OR (trader='btc_xingchen' AND channel='btc7875');
 CREATE VIEW collector_watch_feed AS SELECT feed_key,packet,refresh_after FROM watch_feed WHERE

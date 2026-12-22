@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
 import type { Profile } from "../lib/catalog";
-import { assetOf, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
+import { assetOf, binanceReplaySource, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
 import { myFollowsHref, reportHref } from "../lib/site";
@@ -66,7 +66,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
             {row.leverage !== null && <> {marketValue(row.leverage)}×</>}
           </span></td>
-          <td className="numeric-cell" data-label={t("数量")}>{marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
+          <td className="numeric-cell" data-label={t("数量")}>{origin === binanceReplaySource && row.quantity !== null && "≈"}{marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
           {!history && <td className="numeric-cell margin-cell" data-label={t("资金占比")}>
             {share === null ? "—" : <strong>{(monitored || row.marginEstimated) && "≈"}{sharePercent.format(share)}</strong>}
             {row.margin !== null && row.margin > 0 && row.currency && <small className="cell-meta">{marketValue(row.margin, money)} {row.currency}</small>}

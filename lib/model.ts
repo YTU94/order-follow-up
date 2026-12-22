@@ -20,7 +20,8 @@ export type Position = {
   source?: Source;
 };
 export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
-export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档";
+export const binanceReplaySource = "币安成交推算";
+export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof binanceReplaySource;
 export type CopyTrade = {
   instrument: string; side: "long" | "short"; unit: string; at: number;
   increase: boolean; quantity: number; price: number | null;
