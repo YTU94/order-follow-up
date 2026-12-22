@@ -189,7 +189,13 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
 
       <aside className="feed-rail" aria-label={t("频道信息")}>
         <section className="source-note"><h2><Radio size={17} />{t("频道来源")}</h2>
-          <dl><div><dt>{t("所属分类")}</dt><dd>{t(groupName)}</dd></div><div><dt>{t("刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div><div><dt>{t("来源同步")}</dt><dd>{snapshot ? timeText(snapshot.updatedAt, language) : "—"}</dd></div></dl>
+          <dl>
+            <div><dt>{t("所属分类")}</dt><dd>{t(groupName)}</dd></div>
+            {channel.key === "btc7875"
+              ? <div><dt>{t("采集频率")}</dt><dd>{t("每日尝试")}</dd></div>
+              : <div><dt>{t("刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div>}
+            <div><dt>{t("来源同步")}</dt><dd>{snapshot ? timeText(snapshot.updatedAt, language) : "—"}</dd></div>
+          </dl>
           <OriginLink href={channel.source}>{channel.kind === "post" ? t("打开 X 主页") : t("打开原栏目")}<ArrowUpRight size={15} /></OriginLink>
         </section>
         {dates.length > 0 && <nav className="date-index" aria-label={t("按日期跳转")}><h2><CalendarDays size={16} />{t("日期索引")}</h2>
