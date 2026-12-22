@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "npm run check && next build",
+    "build": "env -u DATABASE_BACKEND -u D1_RELAY_KEY -u DATABASE_URL -u DATABASE_URL_UNPOOLED sh -c 'npm run check && next build'",
     "build:pages": "export NEXT_PUBLIC_APP_URL=https://aywatch.pages.dev NEXT_PUBLIC_CF_SITE=1 && node --test cloudflare/pages/check.mjs && npm run build && node cloudflare/site/assets.mjs cloudflare/pages/public/share",
     "start": "next start",
     "check": "node --experimental-strip-types scripts/check-positions.mjs && node --experimental-strip-types scripts/check-telegram.mjs && node --experimental-test-module-mocks --test scripts/check-polling.mjs && node --experimental-strip-types scripts/check-production.mjs && node --experimental-strip-types --test scripts/check-source-failures.mjs scripts/check-market-precision.mjs scripts/check-product.mjs scripts/check-copy-trades.mjs scripts/check-position-lifecycle.mjs scripts/check-trader-verification.mjs scripts/check-trader-requests.mjs scripts/check-position-follows.mjs scripts/check-simulated-follows.mjs scripts/check-follow-account.mjs scripts/check-telegram-inline.mjs scripts/check-telegram-inline-setup.mjs scripts/check-consensus.mjs scripts/check-notification-accounts.mjs scripts/check-notification-delivery.mjs",
