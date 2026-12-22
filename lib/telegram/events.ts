@@ -104,6 +104,7 @@ const beijingTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
 });
 const actionIcon = { 开仓: "🆕", 加仓: "➕", 减仓: "➖", 平仓: "🚨" };
+export const positionDetailsLabel = "查看完整持仓与图表";
 
 function positionFields(event: Alert, { before, after, unit, snapshot }: PositionDetails, pct: string) {
   const { action, side, symbol } = event;
@@ -111,38 +112,44 @@ function positionFields(event: Alert, { before, after, unit, snapshot }: Positio
   const leverage = snapshot?.leverage;
   const contract = [symbol, perp && "永续", leverage != null && leverage > 0 && `${number.format(leverage)}x`]
     .filter(Boolean).join(" · ");
-  const lines = [field("合约", contract)];
-  if (side) lines.push(field("方向", side === "long" ? "做多 🟩" : "做空 🟥"));
-  lines.push(field("持仓量", `${number.format(before)} → ${number.format(after)} ${unit}（${pct}）`));
-  if (!snapshot) return lines;
+  const fields: [string, string][] = [["合约", contract]];
+  if (side) fields.push(["方向", side === "long" ? "做多 🟩" : "做空 🟥"]);
+  fields.push(["持仓量", `${number.format(before)} → ${number.format(after)} ${unit}（${pct}）`]);
+  if (!snapshot) return fields;
 
   const { currency, entry, price, margin, pnl, roi, openedAt, openingSource } = snapshot;
   const quote = perp ? /^[A-Z0-9]+-([A-Z0-9]+)-SWAP$/.exec(symbol)?.[1] : /(USDT|USDC)(?:_\d{6})?$/.exec(symbol)?.[1];
   const priceText = (value: number) => number.format(value) + (quote ? ` ${quote}` : "");
   const prefix = action === "平仓" ? "平仓前" : "";
-  if (entry !== null && entry > 0) lines.push(field("开仓均价", priceText(entry)));
-  if (price !== null && price > 0) lines.push(field(`${prefix}标记价`, priceText(price)));
-  if (margin !== null && currency) lines.push(field(`${prefix}保证金`, `${money.format(margin)} ${currency}`));
+  if (entry !== null && entry > 0) fields.push(["开仓均价", priceText(entry)]);
+  if (price !== null && price > 0) fields.push([`${prefix}标记价`, priceText(price)]);
+  if (margin !== null && currency) fields.push([`${prefix}保证金`, `${money.format(margin)} ${currency}`]);
   if (pnl !== null && currency) {
     const rate = roi === null ? "" : `（${percent.format(roi)}）`;
-    lines.push(field(`${prefix}浮动盈亏`, `${valueText(pnl, money, true)} ${currency}${rate}`));
+    fields.push([`${prefix}浮动盈亏`, `${valueText(pnl, money, true)} ${currency}${rate}`]);
   }
-  if (openedAt) lines.push(field("开仓时间", beijingTime.format(openedAt) + (openingSource === "币安最新交易记录" ? "（推算）" : "")));
-  if (prefix) lines.push(field("平仓前采样", beijingTime.format(new Date(snapshot.at))));
-  return lines;
+  if (openedAt) fields.push(["开仓时间", beijingTime.format(openedAt) + (openingSource === "币安最新交易记录" ? "（推算）" : "")]);
+  if (prefix) fields.push(["平仓前采样", beijingTime.format(new Date(snapshot.at))]);
+  return fields;
 }
 
-export function messageFor(event: Alert, followExit = false) {
+export function positionAlertContent(event: Alert, followExit = false) {
   const pct = `${percentagePoints.format(event.changePct)}%`;
   const position = event.position;
   const subject = position ? `${position.accountName} · ${position.platform}` : event.targetName;
-  const title = followExit ? `🚨 <b>逃顶提醒 · ${escapeHtml(event.action)}</b>` : `${actionIcon[event.action]} <b>${escapeHtml(event.action)}提醒</b>`;
-  const lines = position ? positionFields(event, position, pct) : [field("合约", event.symbol), field("数量变动", pct), field("详情", event.summary)];
-  if (position && !followExit && targetById(event.targetId)?.kind === "watch") lines.push(field("订阅", event.targetName));
-  lines.push(field(position ? "观察时间" : "事件时间", `${beijingTime.format(new Date(event.at))}（北京时间）`));
-  const button = followExit ? { text: "查看我的跟单", url: appLink(myFollowsPath) } : { text: "查看完整持仓与图表", url: appLink(event.detailUrl) };
+  const fields: [string, string][] = position ? positionFields(event, position, pct) :
+    [["合约", event.symbol], ["数量变动", pct], ["详情", event.summary]];
+  if (position && !followExit && targetById(event.targetId)?.kind === "watch") fields.push(["订阅", event.targetName]);
+  fields.push([position ? "观察时间" : "事件时间", `${beijingTime.format(new Date(event.at))}（北京时间）`]);
+  return { subject, fields, title: followExit ? `逃顶提醒 · ${event.action}` : `${event.action}提醒`, icon: followExit ? "🚨" : actionIcon[event.action] };
+}
+
+export function messageFor(event: Alert, followExit = false) {
+  const { subject, title, icon, fields } = positionAlertContent(event, followExit);
+  const button = followExit ? { text: "查看我的跟单", url: appLink(myFollowsPath) } : { text: positionDetailsLabel, url: appLink(event.detailUrl) };
   return {
-    parse_mode: "HTML", text: [`<b>【${escapeHtml(subject)}】</b>`, "", title, ...lines].join("\n"),
+    parse_mode: "HTML", text: [`<b>【${escapeHtml(subject)}】</b>`, "", `${icon} <b>${escapeHtml(title)}</b>`,
+      ...fields.map(([label, value]) => field(label, value))].join("\n"),
     link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[button]] },
   };
 }

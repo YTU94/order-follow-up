@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
+import { profiles } from "../lib/catalog.ts";
 import { parseNotificationCredentials, sendPositionWebhook, sendWebhookTest } from "../lib/notifications/providers.ts";
+import { observationEvents, quantities } from "../lib/telegram/events.ts";
 
 const discord = "https://discord.com/api/webhooks/1234567890123456789/" + "a".repeat(68);
 const bark = "https://api.day.app/nysrshcqielvoxsa";
@@ -31,21 +33,62 @@ test("DingTalk uses the saved keyword for tests and alerts, defaulting to DT for
   process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const messages = [];
   t.mock.method(globalThis, "fetch", async (_, init) => {
-    messages.push(JSON.parse(init.body).text.content);
+    const payload = JSON.parse(init.body);
+    assert.equal(payload.msgtype, "markdown");
+    messages.push(payload.markdown);
     return Response.json({ errcode: 0 });
   });
   const event = { targetName: "熬鹰", action: "开仓", symbol: "ETHUSDC",
     changePct: 100, summary: "多仓", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" };
-  for (const [keyword, expected] of [[undefined, "DT"], ["  ", "DT"], ["  提醒Ab  ", "提醒Ab"], ["dt", "dt"]]) {
+  for (const [keyword, expected] of [[undefined, "DT"], ["  ", "DT"], ["  提醒Ab  ", "提醒Ab"], ["dt", "dt"], ["Desk_A", "Desk_A"]]) {
     await sendWebhookTest("dingtalk", { url: ding, keyword });
     await sendPositionWebhook("dingtalk", { url: ding, keyword }, event);
-    assert.equal(messages.shift().split("\n")[0], `【${expected}】持仓观察 · 测试通知`);
-    assert.equal(messages.shift().split("\n")[0], `【${expected}】持仓观察 · 开仓 · ETHUSDC`);
+    const [testMessage, positionMessage] = messages.splice(0);
+    assert.equal(testMessage.title, `【${expected}】持仓观察 · 测试通知`);
+    assert.equal(positionMessage.title, `【${expected}】熬鹰 · 开仓 · ETHUSDC`);
+    const tag = `【${expected.replaceAll("_", "\\_")}】`;
+    assert.ok(testMessage.text.startsWith(`### ${tag}持仓观察 · 测试通知`));
+    assert.ok(positionMessage.text.includes(`**熬鹰** ${tag}`));
+    assert.match(positionMessage.text, /- \*\*详情\*\* 多仓\n- \*\*事件时间\*\* 2026\/12\/14 08:00:00（北京时间）/);
   }
   for (const keyword of ["a\nb", "a\u2028b", "A".repeat(65), 42]) {
     assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding, keyword }), { status: "rejected" });
   }
   assert.equal(messages.length, 0);
+});
+
+test("DingTalk renders observed position fields and labels the pre-close snapshot", async t => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    messages.push(JSON.parse(init.body));
+    return Response.json({ errcode: 0 });
+  });
+  const profile = profiles.find(p => p.key === "chaodi_jiedao");
+  const source = "币安公开组合";
+  const position = { id: "fixture", instrument: "SKHYNIXUSDT", side: "short", unit: "SKHYNIX", quantity: 17.02,
+    leverage: 15, currency: "USDT", entry: 872.37, price: 872.62, margin: 990.13, pnl: -4.21, roi: -.0043, openedAt: null };
+  const before = { source, at: "2026-12-22T12:37:20Z", holdings: [] };
+  const opened = { source, at: "2026-12-22T12:38:20Z", holdings: quantities({ source, positions: [position] }) };
+  const closed = { ...before, at: "2026-12-22T12:39:20Z" };
+  const [openAlert] = observationEvents(profile, before, opened);
+  const [closeAlert] = observationEvents(profile, opened, closed);
+  for (const event of [openAlert, closeAlert]) {
+    assert.deepEqual(await sendPositionWebhook("dingtalk", { url: ding }, event), { status: "sent" });
+  }
+  assert.deepEqual(messages[0], { msgtype: "markdown", markdown: {
+    title: "【DT】Eth孙满仓 · 币安 · 开仓 · SKHYNIXUSDT",
+    text: ["### 🆕 开仓提醒", "", "**Eth孙满仓 · 币安** 【DT】", "",
+      "- **合约** SKHYNIXUSDT · 15x", "- **方向** 做空 🟥", "- **持仓量** 0 → 17.02 SKHYNIX（+100%）",
+      "- **开仓均价** 872.37 USDT", "- **标记价** 872.62 USDT", "- **保证金** 990.13 USDT",
+      "- **浮动盈亏** -4.21 USDT（-0.43%）", "- **观察时间** 2026/12/22 20:38:20（北京时间）", "",
+      "[查看完整持仓与图表](https://positions.example.com/trader/chaodi_jiedao)",
+    ].join("\n"),
+  } });
+  assert.match(messages[1].markdown.text, /^### 🚨 平仓提醒/);
+  assert.match(messages[1].markdown.text, /\*\*持仓量\*\* 17\.02 → 0 SKHYNIX（-100%）/);
+  assert.match(messages[1].markdown.text, /\*\*平仓前标记价\*\* 872\.62 USDT\n- \*\*平仓前保证金\*\* 990\.13 USDT\n- \*\*平仓前浮动盈亏\*\* -4\.21 USDT/);
+  assert.match(messages[1].markdown.text, /\*\*平仓前采样\*\* 2026\/12\/22 20:38:20\n- \*\*观察时间\*\* 2026\/12\/22 20:39:20（北京时间）/);
 });
 
 test("DingTalk distinguishes keyword failures from other 310000 errors without exposing provider messages", async t => {
@@ -82,8 +125,8 @@ test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixe
   const timestamp = url.searchParams.get("timestamp");
   assert.match(timestamp, /^\d{13}$/);
   assert.equal(url.searchParams.get("sign"), createHmac("sha256", secret).update(timestamp + "\n" + secret).digest("base64"));
-  assert.equal(payload.msgtype, "text");
-  assert.match(payload.text.content, /^【DT】持仓观察 · 测试通知/);
+  assert.equal(payload.msgtype, "markdown");
+  assert.match(payload.markdown.text, /^### 【DT】持仓观察 · 测试通知\n\n通知渠道已连通。\n\n\[打开通知设置\]\(https:\/\/positions.example.com\/notifications\)$/);
   assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding }), { status: "rejected" });
   assert.equal(requests[1][0].href, ding);
   const wechat = parseNotificationCredentials("pushplus", token);

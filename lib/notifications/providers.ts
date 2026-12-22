@@ -1,6 +1,6 @@
 import { percentagePoints } from "../numbers.ts";
 import { createHmac } from "node:crypto";
-import type { Alert } from "../telegram/events.ts";
+import { positionAlertContent, positionDetailsLabel, type Alert } from "../telegram/events.ts";
 import { appLink } from "../telegram/targets.ts";
 import { dingTalkKeyword } from "./dingtalk.ts";
 
@@ -9,6 +9,8 @@ export type NotificationProvider = typeof notificationProviders[number];
 export type NotificationCredentials = { url: string; secret?: string; token?: string; keyword?: string };
 type DeliveryStatus = "sent" | "rejected" | "unknown";
 export type WebhookResult = { status: DeliveryStatus; retryAfter?: number; reason?: "keyword_mismatch" };
+
+const markdownText = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[\\`*_~[\]<>]/g, "\\$&");
 
 const discordPath = /^\/api(?:\/v10)?\/webhooks\/(\d{17,20}\/[A-Za-z0-9_-]{30,128})$/;
 const barkPath = /^\/([A-Za-z0-9_-]{12,128})(?:\/[^/]*){0,3}$/;
@@ -43,7 +45,7 @@ export function parseNotificationCredentials(provider: unknown, input: unknown, 
 }
 
 async function sendWebhook(provider: NotificationProvider, credentials: NotificationCredentials,
-  message: { title: string; body: string; link: string }): Promise<WebhookResult> {
+  message: { title: string; body: string; link: string; event?: Alert }): Promise<WebhookResult> {
   // Revalidate persisted destinations in the sender to keep every outbound request within the provider allowlist.
   const config = parseNotificationCredentials(provider, provider === "pushplus" ? credentials.token : credentials.url, credentials.secret);
   if (!config) return { status: "rejected" };
@@ -65,7 +67,16 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
       const sign = createHmac("sha256", config.secret).update(`${timestamp}\n${config.secret}`).digest("base64");
       destination += `&timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`;
     }
-    payload = { msgtype: "text", text: { content: `【${keyword}】${content}` } };
+    const { event } = message;
+    const alert = event && positionAlertContent(event);
+    const tag = `【${keyword}】`;
+    const title = tag + (event && alert ? `${alert.subject} · ${event.action} · ${event.symbol}` : message.title);
+    const heading = alert ? `${alert.icon} ${alert.title}` : title;
+    const body = alert ? [`**${markdownText(alert.subject)}** ${markdownText(tag)}`,
+      alert.fields.map(([label, value]) => `- **${label}** ${markdownText(value)}`).join("\n")] : [markdownText(message.body)];
+    const link = message.link.replaceAll("(", "%28").replaceAll(")", "%29");
+    const text = [`### ${markdownText(heading)}`, ...body, `[${alert ? positionDetailsLabel : "打开通知设置"}](${link})`].join("\n\n");
+    payload = { msgtype: "markdown", markdown: { title, text } };
   } else if (provider === "pushplus") {
     payload = { token: config.token, channel: "wechat", template: "txt", title: message.title, content: `${message.body}\n${message.link}` };
   } else {
@@ -111,6 +122,6 @@ export function sendPositionWebhook(provider: NotificationProvider, credentials:
   return sendWebhook(provider, credentials, {
     title: `持仓观察 · ${event.action} · ${event.symbol}`,
     body: `${event.targetName} · 仓位数量变动 ${percentage}%\n${event.summary}\n${time.format(new Date(event.at))}（北京时间）`,
-    link: appLink(event.detailUrl),
+    link: appLink(event.detailUrl), event,
   });
 }
