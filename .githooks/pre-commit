@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+# Block forced adds as well as files tracked before the ignore rules were installed.
+if ! git diff --cached --quiet --no-renames --diff-filter=AMT -- \
+    ':(glob)**/.env*' ':(glob)**/.dev.vars*' ':(glob)**/*.pem' ':(glob)**/*.key' \
+    ':(glob)**/*.p12' ':(glob)**/*.pfx' ':(exclude,top).env.example'; then
+  echo '提交已取消。请先从暂存区移除环境文件或私钥文件。' >&2
+  exit 1
+fi
+
+if git show :.env.example 2>/dev/null | grep -qvE '^([[:space:]]*|#.*|[A-Z_][A-Z_0-9]*=)$'; then
+  echo '提交已取消。.env.example 只能包含注释和空值变量。' >&2
+  exit 1
+fi

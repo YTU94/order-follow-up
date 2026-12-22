@@ -6,6 +6,10 @@
 
 ## 环境变量与数据库
 
+- 本地 Next.js 自动读取根目录的 `.env.local`。从 [空值模板](.env.example) 按需配置，使用独立的测试库和测试机器人。执行 `git config --local core.hooksPath .githooks` 启用提交检查。
+- 生产密钥分别保存在对应 Worker 的 Secrets 和旧站的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或 Actions 日志。
+- 在 Cloudflare 控制台分别管理私有服务的机器人、通知和签名密钥，以及采集器的 `TRADER_RECOVERY_SECRET`。跨平台的 `D1_RELAY_KEY` 和 `TRADER_RECOVERY_SECRET` 各自需要与旧站对应值一致。仓库可见性变更无需重置这些值。
+
 本地开发可以从无配置的 `npm run dev` 开始。接入数据库后，仓位接口改为读取采集存档，空库需要先有采集数据才能显示仓位与共识。
 
 | 使用场景 | 配置 |
