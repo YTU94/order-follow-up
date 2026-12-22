@@ -50,9 +50,16 @@ node scripts/verify-live.mjs https://linyi798.xyz
 
 网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，部署命令为 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`。正式域名 `linyi798.xyz` 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
 
-1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 生产构建记录中的完整提交 SHA。
-2. 确认该构建成功，从部署日志取出 Wrangler 输出的 `Current Version ID`，在 Worker 的 Deployments 中核对该版本已接收全部生产流量。Worker 版本 ID 和 Git SHA 通过这条构建记录关联。
-3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`CF_READER_DATABASE_URL`，运行 `node scripts/verify-live.mjs https://linyi798.xyz`，并核对[轮询和归档](../../MAINTENANCE.md#生产健康检查)。
+| 发布对象 | 触发方式和核对项 |
+| --- | --- |
+| 网页 `aoying-position-watch` | `origin/main` 推送触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
+| 私有服务 `aoying-position-watch-private` | 独立使用 `cloudflare/private/wrangler.jsonc` 发布。关闭公网入口，通过 `PRIVATE_API` 调用；改动接口时先发布兼容现有调用方的服务。 |
+| 采集器 `aoying-position-watch-collector` | 独立使用 `cloudflare/collector/wrangler.jsonc` 发布。关闭公网入口，每分钟 Cron；核对任务归属、两轮连续写入和历史进度。 |
+| Pages `aywatch` | 独立上传 Pages 入口与静态图，`SITE` 绑定生产网页 Worker。网页更新自动通过绑定生效，Pages 自身改动按[入口发布步骤](#aywatchpagesdev)验收。 |
+
+1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 成功构建的完整 SHA。使用该提交的干净检出构建，`build:cf` 将 Git SHA 随入口打包。
+2. `main` 推送的 Actions 作业携带期望的 SHA 请求正式域名。只有返回该 SHA、有效的运行时版本 ID 和健康轮询才会通过。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
+3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`CF_READER_DATABASE_URL` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。发现异常时记录受影响账户、数据源和版本；网页回退选择包含生产绑定的上一个已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
 [vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。已有 Vercel 部署可继续接收旧队列回调；将其退役前，先核对 `cf_jobs.owner`、在途请求及重试队列。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 

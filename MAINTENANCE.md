@@ -69,10 +69,11 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 ## 生产健康检查
 
-[Production health](.github/workflows/production-health.yml) 在 `main` 推送后检查正式站轮询，每天北京时间 10:17 检查当天归档。也可手动选择 `polls` 或 `archive`。工作流可以在新版本上线前通过，发布时另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)核对 Cloudflare 构建 SHA 和接收流量的 Worker 版本。
+[Production health](.github/workflows/production-health.yml) 在 `main` 推送后等待正式域名从目标提交返回健康轮询和运行时版本 ID。每小时第 08、23、38、53 分钟检查币安采集，每天北京时间 10:17 检查当天归档。GitHub 定时运行可能延迟。失败会标红对应的 Actions 作业，告警接收使用仓库 Actions 通知设置。三项均可在 `main` 手动复查。发布另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)确认版本的流量比例。
 
 | 检查 | 如何判断 |
 | --- | --- |
+| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 在 Neon 读取五户已保存的成交簿快照时间。自上次成功取数满 6 分钟报 `book`；爽翻天已保存的历史样本满 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
 | [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对 X 与 Telegram 最近连续两轮的状态和间隔。X 的 `stale` 表示仍有可读旧快照，Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |

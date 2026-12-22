@@ -1,7 +1,7 @@
 import { db } from "../../../lib/db.ts";
 import { readArchiveReport, readPoll } from "../../../lib/production-health.ts";
 import { subscriptionTargetIds } from "../../../lib/telegram/targets.ts";
-import { readTraderArchiveHealth } from "../../../lib/trader-archive.ts";
+import { readBinanceCollectorHealth, readTraderArchiveHealth } from "../../../lib/trader-archive.ts";
 
 function report<T extends { ok: boolean }>(body: T, status = body.ok ? 200 : 503) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -10,6 +10,7 @@ function report<T extends { ok: boolean }>(body: T, status = body.ok ? 200 : 503
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   try {
+    if (query.get("check") === "collectors") return report(await readBinanceCollectorHealth());
     if (query.get("check") === "traders") return report(await readTraderArchiveHealth());
     if (query.get("check") === "archive") {
       const day = new Date().toISOString().slice(0, 10);

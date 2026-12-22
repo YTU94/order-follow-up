@@ -3,6 +3,7 @@ name: Production health
 on:
   schedule:
     - cron: '17 2 * * *'
+    - cron: '8,23,38,53 * * * *'
   push:
     branches: [main]
   workflow_dispatch:
@@ -10,7 +11,7 @@ on:
       check:
         description: Production check to run
         type: choice
-        options: [polls, archive]
+        options: [polls, archive, collectors]
         default: polls
 
 permissions: {}
@@ -25,7 +26,7 @@ env:
 jobs:
   archive:
     name: Daily archive
-    if: github.event_name == 'schedule' || (github.ref == 'refs/heads/main' && inputs.check == 'archive')
+    if: github.event.schedule == '17 2 * * *' || (github.ref == 'refs/heads/main' && inputs.check == 'archive')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -34,25 +35,43 @@ jobs:
           curl --silent --show-error --fail-with-body --retry 2 --max-time 15 "$SITE_URL/api/health?check=archive" \
             | jq -e 'if .ok == true then . else error(tostring) end'
 
+  collectors:
+    name: Binance collection freshness
+    if: github.event.schedule == '8,23,38,53 * * * *' || (github.ref == 'refs/heads/main' && inputs.check == 'collectors')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check five books and Shuangfantian history
+        run: |
+          report="$RUNNER_TEMP/collectors.json"
+          if curl --silent --show-error --fail-with-body --retry 1 --max-time 12 -o "$report" "$SITE_URL/api/health?check=collectors" \
+            && jq -e '.ok == true and (.tasks | length == 5)' "$report" >/dev/null; then
+            exit 0
+          fi
+          jq -r '.tasks[]? | select(.problems | length > 0) |
+            "::error::\(.job) delayed: \(.problems | join(", ")); book=\(.bookAt), history=\(.historyAt)"' "$report"
+          cat "$report"
+          exit 1
+
   polls:
-    name: Cloudflare polling
+    name: Live Worker release and polling
     if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.check == 'polls')
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     concurrency:
       group: production-poll-acceptance
       cancel-in-progress: true
     steps:
-      - name: Verify consecutive Cloudflare polls
+      - name: Wait for this commit to serve healthy polls on the production domain
         run: |
-          for attempt in {1..18}; do
-            if result=$(curl --silent --show-error --fail-with-body --max-time 12 "$SITE_URL/api/health?check=polls") \
-              && jq -e '.ok == true' <<< "$result" >/dev/null; then
-              printf '%s\n' "$result"
+          for attempt in {1..36}; do
+            if result=$(curl --silent --show-error --fail-with-body --max-time 10 "$SITE_URL/api/health?check=polls&sha=$GITHUB_SHA") \
+              && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .commit == $sha and (.versionId | type == "string" and test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))' <<< "$result" >/dev/null; then
+              printf '%s\n' "$result" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             printf 'Attempt %s: %s\n' "$attempt" "$result"
             sleep 20
           done
-          echo '::error::Cloudflare did not report two consecutive polls.'
+          echo '::error::Production did not serve healthy polls from the expected commit and Worker version.'
           exit 1

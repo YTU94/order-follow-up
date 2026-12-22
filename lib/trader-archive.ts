@@ -112,6 +112,27 @@ export async function saveTraderArchive(
   return { saved: row.saved as boolean, snapshots: row.snapshots as number, events: row.events as number };
 }
 
+export async function readBinanceCollectorHealth() {
+  const collectors = profiles.filter(profile => profile.platform === "币安");
+  const keys = collectors.flatMap(profile => profile.source === "binance"
+    ? [tradeBookKey(profile.key), jobKey(profile.key)] : [tradeBookKey(profile.key)]);
+  const rows = await db()`SELECT feed_key, packet #>> '{snapshot,checkedAt}' AS book_ms,
+    packet #>> '{history,updatedAt}' AS history_at
+    FROM watch_feed WHERE feed_key = ANY(${keys}::text[])`;
+  const tasks = collectors.map(profile => {
+    const bookMs = Number(rows.find(row => row.feed_key === tradeBookKey(profile.key))?.book_ms);
+    const book = new Date(bookMs);
+    const bookAt = bookMs > 0 && Number.isFinite(book.getTime()) ? book.toISOString() : null;
+    const problems: string[] = [];
+    if (!bookAt || expired(bookAt)) problems.push("book");
+    if (profile.source !== "binance") return { job: "binance/" + profile.key, bookAt, problems };
+    const historyAt: string | null = rows.find(row => row.feed_key === jobKey(profile.key))?.history_at ?? null;
+    if (!historyAt || expired(historyAt, 10 * 60_000)) problems.push("history");
+    return { job: profile.key, bookAt, historyAt, problems };
+  });
+  return { ok: tasks.length > 0 && tasks.every(task => task.problems.length === 0), tasks };
+}
+
 export async function readTraderArchiveHealth() {
   const [rows, counts] = await db().transaction(sql => [
     sql`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${archivedTraders.map(p => jobKey(p.key))}::text[])`,

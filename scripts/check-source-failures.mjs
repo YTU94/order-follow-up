@@ -120,6 +120,40 @@ test("No trade book or cached changes returns 503, never an empty success", asyn
   }
 });
 
+test("collector health identifies each missing or overdue book and independently checks Shuangfantian history", async t => {
+  const keys = ["aoying-binance", "btc_xingchen", "chaodi_jiedao", "liuyuan", "shuangfantian"];
+  const rows = new Map(keys.map(key => ["copy-trades/" + key, [String(now), null]]));
+  const history = "job/trader-position-archive/shuangfantian";
+  rows.set(history, [null, stamp()]);
+  fixture(t, ({query, params}) => {
+    assert.match(query, /history,updatedAt/);
+    assert.equal(query.includes("collected_at"), false);
+    return result([["feed_key",25],["book_ms",25],["history_at",25]],
+      [...rows].filter(([key]) => params[0].includes(key)).map(([key, times]) => [key, ...times]));
+  });
+  async function check(status) {
+    const response = await health(new Request("https://example.test/api/health?check=collectors"));
+    assert.equal(response.status, status);
+    const report = await response.json();
+    assert.equal(report.tasks.length, 5);
+    return report.tasks.filter(task => task.problems.length);
+  }
+  assert.deepEqual(await check(200), []);
+  for (const key of keys) {
+    const feed = "copy-trades/" + key;
+    rows.delete(feed);
+    const expected = key === "shuangfantian" ? key : "binance/" + key;
+    assert.deepEqual((await check(503)).map(t => [t.job,t.problems]), [[expected,["book"]]]);
+    rows.set(feed, [String(now), null]);
+  }
+  rows.set("copy-trades/liuyuan", [String(now - traderCheckMaxAge), null]);
+  rows.set(history, [null, stamp(600_000)]);
+  assert.deepEqual((await check(503)).map(t => t.problems), [["book"], ["history"]]);
+  rows.set("copy-trades/liuyuan", [String(now - traderCheckMaxAge + 1), null]);
+  rows.set(history, [null, stamp(599_999)]);
+  assert.deepEqual(await check(200), []);
+});
+
 test("Trader health separates queue liveness from sample age, history failures and recovery", async t => {
   const accounts = new Map(profiles.map(profile => {
     const data = progress();

@@ -7,6 +7,8 @@
 
 ## 提交与发布
 
-完成本次请求的改动后，运行 `npm run build`，并暂存、提交本次改动。首次使用本地克隆时运行 `git config --local core.hooksPath .githooks` 启用项目钩子。
+从最新 `origin/main` 开始迭代，先写清用户入口、预期结果和验收条件。涉及采集或指标时同时核对数据来源、时效、失败时的展示和统计口径。修改共享逻辑时检查调用方，为本次可能回归的行为补最小测试。交付时区分已提交、已部署和已在线验证的范围。
 
-在 `main` 上提交后，钩子会推送到 `origin/main`，由 Cloudflare Workers Builds 发布网页 Worker `aoying-position-watch`。发布完成时，本地提交、GitHub `main` 和 Cloudflare 成功构建的提交 SHA 须一致，该构建发布的 Worker 版本须承接正式域名的流量。按[运行手册](cloudflare/site/README.md#发布与采集交接)核对版本和健康检查。采集器、私有服务和 Pages 各自发布。功能分支按需推送；遇到远端分歧先核对变更，保留双方历史。
+首次克隆执行 `git config --local core.hooksPath .githooks`。运行 `npm run build` 及受影响 Worker 的回归和 Wrangler 打包预检，暂存并提交本次改动。功能分支按需推送。合入主线前核对差异和依赖，保留并行分支历史，避免夹带尚未验收的采集交接。
+
+在 `main` 上提交后，钩子推送到 `origin/main`；快进合并后核对并推送。仅网页 Worker 自动发布。按[发布与回退手册](cloudflare/site/README.md#发布与采集交接)核对本地、GitHub 和成功构建的 SHA，以及部署日志、生产流量和正式域名返回的 Worker 版本 ID。记录各项健康检查和遗留故障。私有服务、采集器、Pages 按各自影响面发布；数据源交接另核对生产写入和任务归属。

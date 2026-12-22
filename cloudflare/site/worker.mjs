@@ -19,7 +19,7 @@ function reject(status) {
 }
 
 const pages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|notifications|my-follows|request-trader|(?:watch|trader|strategy)\/[\w-]+(?:\/(?:opengraph-image|twitter-image))?|cards\/[\w-]+\/[\w-]+|opengraph-image|twitter-image|llms\.txt|sitemap\.xml|robots\.txt|favicon\.ico)?$/;
-export function site(renderer) {
+export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -42,7 +42,8 @@ export function site(renderer) {
       return env.ASSETS.fetch(new Request(asset, { method: request.method }));
     }
 
-    if (page || read || (path === "/api/health" && url.searchParams.get("check") === "traders")) {
+    const check = path === "/api/health" && url.searchParams.get("check");
+    if (page || read || check === "traders" || check === "collectors") {
       try {
         const binding = env.CF_READER_DATABASE_URL;
         const dsn = new URL(binding);
@@ -62,7 +63,18 @@ export function site(renderer) {
     }
     // Never replay failed requests or forward cookies to a different host.
     if (!env.PRIVATE_API) return reject(503);
-    try { return await env.PRIVATE_API.fetch(request); }
+    try {
+      if (check === "polls" && url.searchParams.has("sha")) {
+        const versionId = env.CF_VERSION_METADATA?.id;
+        const headers = { "Cache-Control": "no-store" };
+        if (!versionId || !commit || commit !== url.searchParams.get("sha")) {
+          return Response.json({ ok: false, state: "deployment_mismatch", commit, versionId }, { status: 409, headers });
+        }
+        const polls = await env.PRIVATE_API.fetch(request);
+        return Response.json({ ...await polls.json(), commit, versionId }, { status: polls.status, headers });
+      }
+      return await env.PRIVATE_API.fetch(request);
+    }
     catch { return reject(503); }
   } };
 }

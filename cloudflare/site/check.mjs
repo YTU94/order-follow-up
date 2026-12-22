@@ -118,6 +118,24 @@ test("webhook and job health use only the private service, even on failure", asy
   assert.equal((await send("/api/health?check=polls", {}, env)).status, 503);
 });
 
+test("release polling requires the serving build SHA, runtime version and healthy private polls", async () => {
+  const sha = "1".repeat(40);
+  const versionId = "8056c523-c8ec-47cc-948f-1e08bfe3a5bc";
+  const app = site({}, sha);
+  let ok = false;
+  const env = { CF_VERSION_METADATA: { id: versionId }, PRIVATE_API: { fetch: () =>
+    Response.json({ ok }, { status: ok ? 200 : 503 }) } };
+  const poll = (expected, bindings = env) => app.fetch(new Request(host + "/api/health?check=polls&sha=" + expected), bindings);
+  assert.equal((await poll("2".repeat(40))).status, 409);
+  assert.equal((await poll(sha, { PRIVATE_API: env.PRIVATE_API })).status, 409);
+  assert.equal((await poll(sha)).status, 503);
+  ok = true;
+  const response = await poll(sha);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { ok: true, commit: sha, versionId });
+});
+
 test("forms, verification challenges and counts stay on the private Worker even on failure", async t => {
   const external = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected external fetch"); });
   const service = t.mock.fn(async request => {
