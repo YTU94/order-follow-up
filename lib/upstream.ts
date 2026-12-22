@@ -9,7 +9,7 @@ import { d1, d1Json } from "./d1.ts";
 import { storeStatements } from "./statement-archive.ts";
 import { delegatedJobs } from "./job-owner.ts";
 import { readStored, storedFeed } from "./archive.ts";
-import { binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
+import { binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
@@ -112,6 +112,35 @@ async function copyHistory(id: string, type: "order-history" | "position-history
   return response.json();
 }
 
+async function copyPeriods(profile: Profile, id: string) {
+  const size = 200;
+  const first = await copyHistory(id, "position-history", size);
+  const periods = binancePeriods(first, profile.reconstructPositions);
+  if (!profile.reconstructPositions) return { periods };
+  const { list, total } = binanceHistoryPage(first, size);
+  // shortcut: cap history reads at three pages per tick, use archived closes for larger portfolios if needed.
+  if (total > 3 * size) return { periods, completePeriods: false };
+  const rows = [...list];
+  const olderPeriods = [];
+  try {
+    for (let page = 2; rows.length < total; page++) {
+      const payload = await copyHistory(id, "position-history", size, page);
+      const older = binanceHistoryPage(payload, size, page);
+      if (older.total !== total) throw Error("Binance history changed during pagination");
+      rows.push(...older.list);
+      olderPeriods.push(...binancePeriods(payload, true));
+    }
+    if (rows.length > size && new Set(rows.map(row => row?.positionId)).size !== total) {
+      throw Error("Binance history pages overlap");
+    }
+    const closed30d = binanceClosed30d(rows, new Date().toISOString());
+    return { periods: [...periods, ...olderPeriods], completePeriods: true, closed30d };
+  } catch {
+    // Partial history can still support an anchored replay, but not a win rate.
+    return { periods, completePeriods: total <= size };
+  }
+}
+
 // Current positions, the changes panel and on-demand lifecycles share one account-specific book.
 export function copyTradeFeed(profile: Profile) {
   const id = portfolioId(profile);
@@ -120,7 +149,7 @@ export function copyTradeFeed(profile: Profile) {
       if (!/^\d{1,19}$/.test(id) || !(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
       const last = previous?.snapshot;
       // Binance can reject consecutive requests to order-history for the same portfolio.
-      const incremental = last && Date.now() - last.fullAt < 3_600_000;
+      const incremental = last && (!profile.reconstructPositions || last.completePeriods !== undefined) && Date.now() - last.fullAt < 3_600_000;
       const size = incremental ? 20 : 200;
       const firstPage = await copyHistory(id, "order-history", size);
       let trades = binanceTrades(firstPage);
@@ -149,10 +178,7 @@ export function copyTradeFeed(profile: Profile) {
         }
         trades.push(...rows);
       }
-      const history = await copyHistory(id, "position-history", 200).then(payload => ({
-        periods: binancePeriods(payload, profile.reconstructPositions),
-        ...(profile.reconstructPositions && { completePeriods: binanceHistoryPage(payload, 200).total <= 200 }),
-      })).catch(() => null);
+      const history = await copyPeriods(profile, id).catch(() => null);
       if (profile.reconstructPositions && !history) throw Error("Binance reconstruction needs position history");
       const now = Date.now();
       return { state: "fresh", snapshot: { trades, periods: [], ...history, checkedAt: now, fullAt: !history || incremental ? 0 : now } };
@@ -191,7 +217,7 @@ async function binanceCurrent(profile: Profile, book?: Promise<BookReading | nul
   if (!portfolio.positions) {
     if (!portfolio.publicProfile || !profile.reconstructPositions || !book) return;
     const reading = await book;
-    if (reading?.state !== "fresh") throw Error("Binance reconstruction needs fresh trade records");
+    if (reading?.state !== "fresh" || reading.snapshot.completePeriods === undefined) throw Error("Binance reconstruction needs fresh replay history");
     const marks = await json("https://www.binance.com/fapi/v1/premiumIndex", 0, 3000).catch(() => null);
     return binanceReconstructedPositions(reading.snapshot, portfolio.account, marks);
   }
@@ -289,6 +315,7 @@ export async function collectPositions(profile: Profile, feed: Feed, cursor?: st
     ]);
     if (reading.snapshot && feed === "current") {
       reading.snapshot.performance = roi ?? reading.snapshot.performance ?? await monitoredPerformance(profile);
+      if (profile.reconstructPositions && copyTrades?.state === "fresh") reading.snapshot.closed30d = copyTrades.snapshot.closed30d;
       if (copyTrades?.snapshot && reading.snapshot.source !== binanceReplaySource) enrichOpenings(reading.snapshot, copyTrades.snapshot);
     }
     return reading;

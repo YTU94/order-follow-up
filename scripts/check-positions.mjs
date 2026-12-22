@@ -283,12 +283,13 @@ const readOfficialPage = (feed, cursor) => readPositionsApi(new Request(
   "https://example.test/api/positions?" + new URLSearchParams({ account: shuangfantian.key, feed, ...(cursor && { cursor }) }),
 ));
 const closedAt = Date.now() - 60_000;
-const officialCloses = Array.from({ length: 101 }, (_, index) => ({
+const officialCloses = Array.from({ length: 201 }, (_, index) => ({
   positionId: String(1185573973563691008n + BigInt(index)), symbol: "SOXLUSDT", side: "Short",
-  status: index ? "All Closed" : "Partially Closed", opened: closedAt - 60_000, closed: index ? closedAt : null,
+  status: index ? "All Closed" : "Partially Closed", opened: index ? closedAt - 60_000 : closedAt + 1, closed: index ? closedAt : null,
   closedVolume: "166.43", avgCost: "34.25", avgClosePrice: "33.30", leverage: "5", closingPnl: "157.56", roi: "0.1382",
 }));
 const officialRequests = [];
+let missingHistoryPage = false;
 delete process.env.DATABASE_URL;
 try {
   globalThis.fetch = async (input, options) => {
@@ -301,15 +302,24 @@ try {
       assert.equal(url.searchParams.get("portfolioId"), shuangfantianId);
       return packet({ leadPortfolioId: shuangfantianId, portfolioType: "PUBLIC", positionShow: false });
     }
-    if (endpoint === "performance") return packet({ timeRange: "30D", roi: 1 });
+    if (endpoint === "performance") return packet({ timeRange: "30D", roi: 1, winOrders: 75, totalOrder: 101 });
+    if (endpoint === "premiumIndex") return Response.json([]);
     const { portfolioId, pageSize, pageNumber } = JSON.parse(options.body);
     assert.equal(portfolioId, shuangfantianId);
-    if (endpoint === "order-history") return packet({ list: [{ symbol: "SOXLUSDT", side: "BUY", positionSide: "SHORT",
+    if (endpoint === "order-history") return packet({ total: 1, list: [{ symbol: "SOXLUSDT", side: "BUY", positionSide: "SHORT",
       executedQty: "166.43", orderUpdateTime: closedAt, avgPrice: "33.30" }] });
     assert.equal(endpoint, "position-history");
+    if (missingHistoryPage && pageSize === 200 && pageNumber === 2) return new Response(null, { status: 503 });
     return packet({ total: officialCloses.length, list: officialCloses.slice((pageNumber - 1) * pageSize, pageNumber * pageSize) });
   };
-  assert.deepEqual(await positionFeed(shuangfantian, "current"), { state: "unsupported", snapshot: null });
+  const current = (await positionFeed(shuangfantian, "current")).snapshot;
+  assert.equal(current.source, "币安成交推算");
+  assert.equal(current.positions.length, 1);
+  assert.equal(current.positions[0].instrument, "SOXLUSDT");
+  assert.equal(current.positions[0].quantity, null);
+  assert.equal(current.closed30d.total, 200);
+  assert.equal(current.closed30d.wins, 200);
+  assert.deepEqual(current.performance.winOrders, { wins: 75, total: 101 });
   const { snapshot } = await positionFeed(shuangfantian, "history");
   assert.equal(snapshot.source, "币安仓位历史");
   assert.equal(snapshot.nextCursor, "binance:2");
@@ -322,18 +332,25 @@ try {
   const older = await readOfficialPage("history", snapshot.nextCursor);
   assert.equal(older.status, 200);
   const olderSnapshot = (await older.json()).snapshot;
-  assert.deepEqual(olderSnapshot.positions.map(row => row.id), [officialCloses.at(-1).positionId]);
-  assert.equal(olderSnapshot.nextCursor, undefined);
+  assert.equal(olderSnapshot.positions.length, 100);
+  assert.equal(olderSnapshot.nextCursor, "binance:3");
+  const oldest = (await (await readOfficialPage("history", olderSnapshot.nextCursor)).json()).snapshot;
+  assert.deepEqual(oldest.positions.map(row => row.id), [officialCloses.at(-1).positionId]);
+  assert.equal(oldest.nextCursor, undefined);
   assert.equal((await readOfficialPage("history", "binance:0")).status, 400);
   const changes = await readOfficialPage("changes");
   assert.equal(changes.status, 200);
   assert.equal((await changes.json()).snapshot.trades[0].instrument, "SOXLUSDT");
+  missingHistoryPage = true;
+  const partial = (await positionFeed(shuangfantian, "current")).snapshot;
+  assert.equal(partial.source, "币安成交推算");
+  assert.equal(partial.closed30d, undefined);
   assert.ok(officialRequests.every(([host, endpoint]) => host === "www.binance.com" && endpoint !== "positions"));
 } finally {
   globalThis.fetch = originalFetch;
   if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
-console.log("Shuangfantian public closes, orders and hidden current positions checked.");
+console.log("Shuangfantian public closes, orders, reconstructed positions and 30-day win counts checked.");
 
 assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky"]);
 for (const profile of siteProfiles) {

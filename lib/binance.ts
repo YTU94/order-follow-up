@@ -121,16 +121,16 @@ export function binanceHistoryPage(payload: unknown, size: number, page = 1) {
   return { total, list: data.list };
 }
 
-export function binanceHistory(payload: unknown, at: string, page: number): Reading {
-  const { total, list } = binanceHistoryPage(payload, binanceHistoryPageSize, page);
-  const positions = new Map<string, Position>();
-  for (const row of list) {
+function closedPositions(list: unknown[], at: string) {
+  const positions = new Map<string, Position & { closedAt: number }>();
+  for (const item of list) {
+    const row = item as Record<string, unknown> | null;
     if (typeof row?.status !== "string") throw new Error("Invalid Binance position history row");
     if (row.status !== "All Closed") continue;
     const closedAt = timeMs(row.closed);
     if (typeof row.positionId !== "string" || !/^\d{1,32}$/.test(row.positionId) ||
         typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) ||
-        !["Long", "Short"].includes(row.side) || !closedAt || closedAt > Date.parse(at) + 60_000) {
+        (row.side !== "Long" && row.side !== "Short") || !closedAt || closedAt > Date.parse(at) + 60_000) {
       throw new Error("Invalid Binance closed position");
     }
     const openedAt = timeMs(row.opened);
@@ -143,8 +143,20 @@ export function binanceHistory(payload: unknown, at: string, page: number): Read
       openedAt: openedAt && openedAt <= closedAt ? openedAt : null, closedAt,
     });
   }
+  return [...positions.values()];
+}
+
+export function binanceClosed30d(list: unknown[], at: string): Snapshot["closed30d"] {
+  const end = Date.parse(at), start = end - 30 * 86_400_000;
+  const closed = closedPositions(list, at).filter(row => row.closedAt >= start && row.closedAt <= end);
+  if (closed.some(row => row.pnl === null)) return undefined;
+  return { wins: closed.filter(row => row.pnl !== null && row.pnl > 0).length, total: closed.length, updatedAt: at };
+}
+
+export function binanceHistory(payload: unknown, at: string, page: number): Reading {
+  const { total, list } = binanceHistoryPage(payload, binanceHistoryPageSize, page);
   return { state: "fresh", snapshot: {
-    source: "币安仓位历史", updatedAt: at, positions: [...positions.values()],
+    source: "币安仓位历史", updatedAt: at, positions: closedPositions(list, at),
     nextCursor: page * binanceHistoryPageSize < total ? "binance:" + (page + 1) : undefined,
   } };
 }
@@ -153,5 +165,8 @@ export function binancePerformance(payload: unknown, at: string): Performance {
   const data = publicData(payload) as Record<string, unknown> | null;
   const roi = decimal(data?.roi);
   if (data?.timeRange !== "30D" || roi === null) throw new Error("Invalid Binance return");
-  return { days: 30, rate: roi / 100, source: "币安公开组合", updatedAt: at, state: "fresh" };
+  const wins = decimal(data.winOrders), total = decimal(data.totalOrder);
+  const winOrders = wins !== null && total !== null && Number.isSafeInteger(wins) && Number.isSafeInteger(total) &&
+    wins >= 0 && wins <= total ? { wins, total } : undefined;
+  return { ...(winOrders && { winOrders }), days: 30, rate: roi / 100, source: "币安公开组合", updatedAt: at, state: "fresh" };
 }

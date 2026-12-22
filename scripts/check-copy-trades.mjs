@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
 import { profiles, starChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
-import { binancePositions } from "../lib/binance.ts";
+import { binanceClosed30d, binancePositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { quantities } from "../lib/telegram/events.ts";
@@ -89,6 +89,16 @@ test("all Binance public portfolios use their own copy trades even when position
   isPublic=false;
   assert.equal((await copyTradeFeed(traders[0])).state,"unsupported");
   assert.deepEqual(requests,traders.flatMap(p=>["order-history","position-history"].map(k=>[p.url.split("/").at(-1),k])));
+});
+
+test("30-day win counts use unique fully closed positions and signed realized PnL", () => {
+  const at = new Date(now).toISOString(), start = now - 30 * 86400000;
+  const close = (id, closed, pnl) => ({ ...period, positionId: id, closed, closingPnl: pnl, status: "All Closed" });
+  const win = close("1", start, "0.0001");
+  const rows = [win, win, close("2", now, 0), close("3", now, -2), close("4", start - 1, 1), close("5", now + 1, 1), period];
+  assert.deepEqual(binanceClosed30d(rows, at), { wins: 1, total: 3, updatedAt: at });
+  assert.deepEqual(binanceClosed30d([period], at), { wins: 0, total: 0, updatedAt: at });
+  assert.equal(binanceClosed30d([...rows, close("6", now, null)], at), undefined);
 });
 
 test("Sky reconciles a paginated public fill history and keeps unanchored quantities unknown", async t => {

@@ -114,6 +114,8 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const updatedAt = snapshot?.updatedAt ?? null;
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
+  const closed30d = snapshot?.closed30d;
+  const officialWins = performance?.winOrders;
   const reconstructed = snapshot?.source === binanceReplaySource;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && Boolean(snapshot?.storage);
@@ -203,7 +205,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
         </div>
       </section>
 
-      {!history && <div className={`metrics${performance ? " with-performance" : ""}`}>
+      {!history && <div className={`metrics${performance || selected.reconstructPositions ? " with-performance" : ""}${performance && selected.reconstructPositions ? " with-win-rate" : ""}`}>
         <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t(reconstructed ? binanceReplaySource : "合约仓位")} />
         <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
           detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
@@ -214,6 +216,14 @@ export default function Dashboard({ view, selected, channel, position, activity,
             source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
             href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
         </Metric>
+        {selected.reconstructPositions && <Metric icon={History} label={t("近 30 天平仓胜率")}
+          value={closed30d?.total ? sharePercent.format(closed30d.wins / closed30d.total) : "—"} tone="blue"
+          detail={!closed30d ? t("完整平仓数据暂缺") : closed30d.total ? (language === "en"
+            ? `${closed30d.wins} profitable / ${closed30d.total} fully closed`
+            : `盈利 ${closed30d.wins} 笔 / 完整平仓 ${closed30d.total} 笔`) : t("近 30 天无完整平仓")}>
+          {closed30d && <p>{t("统计截至")} {timeText(closed30d.updatedAt, language)}</p>}
+          {officialWins && officialWins.total > 0 && <p>{t("币安公布胜率")} {sharePercent.format(officialWins.wins / officialWins.total)} ({officialWins.wins}/{officialWins.total})</p>}
+        </Metric>}
         {performance && <Metric icon={TrendingUp} label={returnLabel} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`}>
           <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
             detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t(performance.source ?? "公开收益快照"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),

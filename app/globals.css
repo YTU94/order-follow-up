@@ -277,6 +277,7 @@ button:disabled { cursor: wait; opacity: .66; }
 
 .profiles { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); overflow-x: auto; padding: 3px 3px 8px; margin-inline: -3px; scrollbar-color: #c5cfea transparent; scrollbar-width: thin; }
 .metrics.with-performance { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 1000px) { .metrics.with-win-rate { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 635px) {
   .navigation a { gap: 4px; font-size: .78rem; }
   .navigation svg { width: 13px; height: 13px; }

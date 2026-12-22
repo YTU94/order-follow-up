@@ -1,5 +1,10 @@
 export const english: Readonly<Record<string, string>> = {
   "币安成交推算": "Reconstructed from Binance trades",
+  "近 30 天平仓胜率": "30-day closed-position win rate",
+  "完整平仓数据暂缺": "Complete close history unavailable",
+  "近 30 天无完整平仓": "No fully closed positions in 30 days",
+  "统计截至": "As of",
+  "币安公布胜率": "Binance win rate",
   "推算仓位": "Reconstructed positions",
   "暂无可推算仓位": "No reconstructable positions",
   "全部": "All",

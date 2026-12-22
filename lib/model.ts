@@ -19,7 +19,8 @@ export type Position = {
   closedAt: number | null;
   source?: Source;
 };
-export type Performance = { source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
+export type WinCounts = { wins: number; total: number };
+export type Performance = { winOrders?: WinCounts; source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
 export const binanceReplaySource = "币安成交推算";
 export type Source = "币安最新交易记录" | "币安仓位历史" | "币安公开组合" | "OKX 公开接口" | "公开监测快照" | "监测平仓记录" | "公开平仓信号" | "公开历史归档" | typeof binanceReplaySource;
 export type CopyTrade = {
@@ -33,6 +34,7 @@ export type Snapshot = {
   source: Source;
   estimated?: boolean;
   performance?: Performance;
+  closed30d?: WinCounts & { updatedAt: string };
   nextCursor?: string;
   storage?: "neon" | "d1";
 };
