@@ -192,7 +192,7 @@ async function binanceCurrent(profile: Profile, book?: Promise<BookReading | nul
     if (!portfolio.publicProfile || !profile.reconstructPositions || !book) return;
     const reading = await book;
     if (reading?.state !== "fresh") throw Error("Binance reconstruction needs fresh trade records");
-    const marks = await json("https://fapi.binance.com/fapi/v1/premiumIndex", 0, 3000).catch(() => null);
+    const marks = await json("https://www.binance.com/fapi/v1/premiumIndex", 0, 3000).catch(() => null);
     return binanceReconstructedPositions(reading.snapshot, portfolio.account, marks);
   }
   const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);

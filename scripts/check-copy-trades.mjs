@@ -108,7 +108,10 @@ test("Sky reconciles a paginated public fill history and keeps unanchored quanti
       leadPortfolioId: "4532994172262753536", portfolioType:"PUBLIC", positionShow:false, marginBalance: "50000", initInvestAsset: "USDT",
     }});
     if (url.pathname.endsWith("/performance")) return Response.json({code:"000000",data:{ timeRange:"30D", roi:5 }});
-    if (url.pathname.endsWith("/premiumIndex")) return Response.json([{symbol:"BTCUSDT",markPrice:"44000",time:at}]);
+    if (url.pathname.endsWith("/premiumIndex")) {
+      assert.equal(url.hostname, "www.binance.com");
+      return Response.json([{symbol:"BTCUSDT",markPrice:"44000",time:at}]);
+    }
     const { pageNumber, pageSize, portfolioId } = JSON.parse(options.body);
     assert.equal(portfolioId, "4532994172262753536");
     if (url.pathname.endsWith("/order-history")) {
