@@ -16,6 +16,8 @@ import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.t
 import { processUpdate } from "../../lib/telegram/webhook.ts";
 import { readTraderPositions, saveTraderArchive, traderProgress } from "../../lib/trader-archive.ts";
 import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-request-store.ts";
+import { starPost } from "../../lib/x-posts.ts";
+import { savePosts, withWritableArchive } from "../../scripts/repair-btc7875.mjs";
 import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
 
 const mf = new Miniflare(convertV4MiniflareOptions({
@@ -78,6 +80,34 @@ test("D1 archives a lease once and consumes challenges only once", async () => w
   const save=()=>saveTraderRequest({platform:"binance",traderId:"fixture",name:"测试"});
   assert.deepEqual((await Promise.all([save(),save()])).sort(),[1,2]);
 }));
+
+test("manual repair writes the D1 feed, daily archive and public statement once", async t => {
+  const previousEnv=process.env, originalFetch=fetch;
+  process.env={...previousEnv,CLOUDFLARE_ACCOUNT_ID:"1".repeat(32),CLOUDFLARE_API_TOKEN:"fixture",
+    D1_DATABASE_ID:"aabbccdd-eeff-0000-1111-223344556677"};
+  t.after(()=>{ process.env=previousEnv; });
+  t.mock.method(globalThis,"fetch",async (url,init) => {
+    if (!String(url).startsWith("https://api.cloudflare.com/")) return originalFetch(url,init);
+    assert.equal(url,`https://api.cloudflare.com/client/v4/accounts/${"1".repeat(32)}/d1/database/aabbccdd-eeff-0000-1111-223344556677/query`);
+    assert.equal(init.headers.Authorization,"Bearer fixture");
+    const {batch}=JSON.parse(init.body);
+    return Response.json({success:true,result:await binding.batch(batch.map(({sql,params})=>binding.prepare(sql).bind(...params)))});
+  });
+  const post=starPost("1234567890123456789",Date.now()-1000,"Test post",[],false);
+  assert.ok(post);
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=0`);
+  await assert.rejects(withWritableArchive(()=>savePosts([post])),/writes are closed/);
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=1`);
+  await withWritableArchive(()=>savePosts([post]));
+  await withWritableArchive(()=>savePosts([post]));
+  const key="activity/btc7875";
+  const [feed]=await client.query(st`SELECT packet->>'$.snapshot.items[0].id' AS id FROM watch_feed WHERE feed_key=${key}`);
+  const [daily]=await client.query(st`SELECT count(*) AS n FROM watch_daily WHERE feed_key=${key}`);
+  const [statement]=await client.query(st`SELECT count(*) AS n,min(first_seen_at) AS seen FROM public_statements WHERE post_id=${post.id}`);
+  assert.equal(feed.id,post.id);
+  assert.equal(daily.n,1);
+  assert.deepEqual(statement,{n:1,seen:null});
+});
 
 test("D1 trader archive compares the exact source packet and merges top-level event fields", async () => withD1(client,async()=>{
   const profile=profiles[0], time=new Date().toISOString();

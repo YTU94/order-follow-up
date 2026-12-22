@@ -10,14 +10,15 @@
 
 | 使用场景 | 配置 |
 | --- | --- |
-| 本地持久化与脚本 | `DATABASE_URL` 指向 Neon Postgres。测试库与生产库分开。 |
+| 正式数据库 | Cloudflare D1 `aoying-position-watch-d1`。Vercel 使用 `DATABASE_BACKEND=d1` 和加密的 `D1_RELAY_KEY`。 |
+| 本地 PostgreSQL 回归 | `DATABASE_URL` 指向独立测试库。 |
 | 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。旧站定时任务也用它鉴权。 |
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
 | Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
 | 公开链接 | `NEXT_PUBLIC_APP_URL` 指向对应部署的入口。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
 | 可选邀请入口 | `NEXT_PUBLIC_BINANCE_REFERRAL_CODE`、`NEXT_PUBLIC_OKX_REFERRAL_CODE` 分别控制两个平台的邀请链接。 |
 
-### 新建业务表
+### 新建 PostgreSQL 业务表
 
 给新建的空库设置好终端环境变量 `DATABASE_URL` 后，使用 `psql` 按文件编号顺序执行[业务表迁移](db/)。每个文件独立提交，遇到错误立即停止，已完成的迁移会保留。
 
@@ -38,9 +39,7 @@
 | 011 至 013 | 匿名统计、公开发言与行情精度。013 依赖 008 至 010。 |
 | 014 至 016 | Telegram 通知模式、多目标订阅与凭据轮换。016 依赖通知与跟单表。 |
 
-已有库按当前版本核对缺失迁移。Cloudflare 的数据库角色、授权和 `cf_jobs` 另按[数据库授权与部署顺序](cloudflare/site/README.md#数据库授权与部署顺序)安装。网页、采集器和私有服务分别使用 `CF_READER_DATABASE_URL`、`CF_COLLECTOR_DATABASE_URL`、`CF_PRIVATE_DATABASE_URL`，禁止使用管理员连接。
-
-Neon 到 D1 的全库演练、数据对账及恢复步骤见 [Cloudflare 数据库迁移](cloudflare/database/README.md)。
+PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表、对账、权限及生产恢复见 [Cloudflare 数据库迁移](cloudflare/database/README.md)。
 
 ### 账户与凭据
 
@@ -57,7 +56,8 @@ Neon 到 D1 的全库演练、数据对账及恢复步骤见 [Cloudflare 数据�
 | 网页、定时器与 Pages | `node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs cloudflare/pages/check.mjs` |
 | 私有 API | `node cloudflare/private/check.mjs` 使用本地 Worker 和测试配置。 |
 | 本地站点 | `npm start` 后另开终端执行 `node scripts/verify-live.mjs http://localhost:3000`。需要可用的账户快照、历史和动态。 |
-| 正式站 | `node scripts/verify-live.mjs https://linyi798.xyz` 同时核对规范网址、接口来源和健康检查。 |
+| 正式站 | `node scripts/verify-live.mjs https://linyi798.xyz d1` 同时核对规范网址、接口来源和健康检查。 |
+| D1 事务与切换 | `node --test cloudflare/database/check.mjs cloudflare/database/check-runtime.mjs` 使用隔离 D1。 |
 | Cloudflare 构建与发布预检 | 参见[构建和核对](cloudflare/site/README.md#构建和核对)。网页使用根目录的 [wrangler.jsonc](wrangler.jsonc)，采集与私有服务各自发布。 |
 
 **数据库集成测试会写入和清理记录。** 将 `ARCHIVE_TEST_DATABASE_URL`、`TELEGRAM_TEST_DATABASE_URL` 设为独立且已迁移的空测试库。归档脚本在缺少专用变量时会回退到 `DATABASE_URL`，执行前务必确认目标。
@@ -75,7 +75,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 | 检查 | 如何判断 |
 | --- | --- |
-| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 在 Neon 读取五户已保存的成交簿快照时间。自上次成功取数满 6 分钟报 `book`；爽翻天已保存的历史样本满 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
+| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 从 D1 读取五户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
 | [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对 X 与 Telegram 最近连续两轮的状态和间隔。X 的 `stale` 表示仍有可读旧快照，Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
@@ -94,7 +94,7 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 | 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
 | 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |
 
-- Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 Neon 存档，跳过原端区域缓存。
+- Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 D1 存档。
 - 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
 - 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。
@@ -103,12 +103,12 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 
 1. 在 [@btc7875](https://x.com/btc7875) 逐条核对从最新存档至今的原创帖，排除引用、回复和转发。每帖一个参数，按逗号附上原图 URL，例如 `帖子ID,原图URL,原图URL`。每批最多 30 帖。
 2. 用 `node scripts/repair-btc7875.mjs 帖子ID,原图URL 帖子ID` 预览。X oEmbed 只能验证已知帖的作者、链接和正文，需人工核对原图与帖子是否对应。
-3. 确认后提供可写的 `DATABASE_URL`，在脚本名后、首个帖子参数前加 `--apply`。脚本按 ID 合并，更新首屏、当天快照和发言记录，保留历史日期，不触发清理或通知。
+3. 确认后设置 `CLOUDFLARE_ACCOUNT_ID`、有 D1 写入权限的 `CLOUDFLARE_API_TOKEN` 和目标 `D1_DATABASE_ID`，在脚本名后、首个帖子参数前加 `--apply`。脚本按 ID 合并，更新首屏、当天快照和发言记录，保留历史日期，不触发清理或通知。[D1 Query API](https://developers.cloudflare.com/api/d1/methods/query/)
 
-首次从已有快照回填公开发言前，确认已执行 [012](db/012-public-statements.sql)。以下命令写入近 90 天的发言，按频道和原帖 ID 去重，缺失的首次监测时间留空。
+用同一套 D1 配置从已有快照回填公开发言。命令写入近 90 天的发言，按频道和原帖 ID 去重，缺失的首次监测时间留空。
 
 ```sh
-node --input-type=module -e 'import { backfillStatements } from "./lib/statement-archive.ts"; await backfillStatements()'
+node scripts/repair-btc7875.mjs --backfill
 ```
 
 ## Telegram 配置与检查
@@ -128,6 +128,6 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 ## 统计范围与保留期限
 
 - Cloudflare Web Analytics 采用手动加载，不开启自动注入。自定义事件只记录已同意统计的浏览器，排除已识别的机器人、预取和已登记测试设备。匿名 Cookie 有效期 90 天，使用 `PRODUCT_ANALYTICS_SECRET` 或 `CRON_SECRET` 派生标识，轮换后旧标识失效。
-- 每天清理 90 天前的事件、公开发言及 90 天不活跃的访客。撤回同意会清空浏览器待发队列并删除对应标识在 Neon 的行为明细。
-- 通过只读连接执行 [product-metrics.sql](scripts/product-metrics.sql)。自然日按北京时间计算，D1、D7 只统计完整观察日，30 分钟不活跃后重新分会话。访客按浏览器去重。订阅只统计新增记录，Telegram 只对 10 分钟内匹配到的同意统计的网页来源归因。
+- 每天清理 90 天前的事件、公开发言及 90 天不活跃的访客。撤回同意会清空浏览器待发队列并删除对应标识在 D1 的行为明细。
+- 通过 D1 只读查询执行 [product-metrics.sql](scripts/product-metrics.sql)。自然日按北京时间计算，D1、D7 只统计完整观察日，30 分钟不活跃后重新分会话。访客按浏览器去重。订阅只统计新增记录，Telegram 只对 10 分钟内匹配到的同意统计的网页来源归因。
 - 将 `PRODUCT_ANALYTICS`、`NEXT_PUBLIC_COMPACT_MOBILE`、`NEXT_PUBLIC_TRADER_TIMELINE`、`NEXT_PUBLIC_RETURN_VISITS` 分别设为 `off` 并重新部署，可关闭统计、紧凑移动布局、公开时间轴或回访提示。

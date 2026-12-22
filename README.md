@@ -64,7 +64,7 @@ npm run dev
 - **人数变化**以北京时间午夜前的最后一份有效快照为基准。当前与昨天结束时比较，昨天与前天结束时比较。只比较两期均有效、来源相同且披露完整的账户，再按交易员去重。缺少基准时不推算，可在[共识接口](https://linyi798.xyz/api/consensus)查看样本时间和覆盖范围。
 - **提交次数**按平台和交易员 ID 合并。每次核验通过且尚未纳入追踪的提名计一次，按次数和最近提交时间降序排列。旧版仅保存首次申请的记录从 1 次起算。
 
-Neon Postgres 用 `watch_feed` 保存最新快照，`position_snapshots` 保存持仓结构变化及每日样本，`position_events` 保存平仓和异动，`watch_daily` 保存日归档和共识基准。详见[采集与数据精度](MAINTENANCE.md#采集与数据精度)。
+Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存持仓结构变化及每日样本，`position_events` 保存平仓和异动，`watch_daily` 保存日归档和共识基准。详见[采集与数据精度](MAINTENANCE.md#采集与数据精度)。
 
 ## 仓位异动通知
 

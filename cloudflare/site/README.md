@@ -1,18 +1,18 @@
 # Cloudflare 正式站
 
-[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，使用不同的 Neon 数据库角色。
+[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，共用[正式 D1 数据库](../database/#2026-12-22-正式切换)。
 
 [维护手册](../../MAINTENANCE.md) · [构建和核对](#构建和核对) · [数据库授权](#数据库授权与部署顺序) · [发布](#发布与采集交接) · [回退](#交接与回退) · [Pages](#aywatchpagesdev) · [历史记录](#历史交接记录)
 
 ## 当前交接范围
 
 - 网页、RSC、脚本、样式、站点地图和分享图片来自 Cloudflare。11 张分享图在构建时生成。在线生成专题图片曾触发错误 1102。公开页面不缓存浏览器隐私数据。
-- 仓位、历史、持仓过程、共识、交易员时间线由只读接口直查 Neon。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
+- 仓位、历史、持仓过程、共识、交易员时间线从 D1 只读视图读取。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
 - OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
 - 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。btc7875 只能按原帖 ID [补录](../../MAINTENANCE.md#补录公开动态)。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
 - Telegram 回调固定为 `https://linyi798.xyz/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
-- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入已有 Neon 表，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
+- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
 
 ## 构建和核对
 
@@ -27,16 +27,16 @@ npm run build:cf
 npx wrangler deploy --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
-node scripts/verify-live.mjs https://linyi798.xyz
+node scripts/verify-live.mjs https://linyi798.xyz d1
 ```
 
-网页的本地 Wrangler 命令用于打包预检。网页生产发布统一由推送至 `origin/main` 触发的 Workers Builds 执行。采集器和私有服务分别核实 Wrangler 账户、现有版本和绑定，再使用各自的配置发布。网页与采集器分别以 `CF_READER_DATABASE_URL` 和 `CF_COLLECTOR_DATABASE_URL` 连接数据库。不要在已接管任务的采集端发布探针或空的 triggers。只读探针应在未绑定数据库、没有定时器的独立测试资源上运行，使用随机 PROBE_KEY，测试后立即关闭。
+网页的本地 Wrangler 命令用于打包预检。网页生产发布统一由推送至 `origin/main` 触发的 Workers Builds 执行。采集器和私有服务分别核实 Wrangler 账户、现有版本和绑定，再使用各自的配置发布。网页通过 `D1_ARCHIVE` 读存档，采集器经 `D1_COLLECTOR` 提交采样，私有服务通过 `D1_DB` 访问数据库。不要在已接管任务的采集端发布探针或空的 triggers。
 
 ## 数据库授权与部署顺序
 
-在[业务表迁移](../../MAINTENANCE.md#新建业务表)完成后，首次安装时在事务内执行 [reader.sql](reader.sql) 和 [requests.sql](requests.sql)，再执行[采集器授权脚本](../collector/install.sql)。密码由安全随机数生成，在相应事务内参数化设置 `aoying.reader_password` 或 `aoying.collector_password`。不要重复执行建角色语句。`cf_jobs.owner` 仅由管理员修改，业务 Worker 不得自行取得任务所有权。数据库管理员连接不能写入 Worker。新增账户时同步检查目录、策略、分配行及读写测试。
+正式权限及顺序见 [D1 正式发布步骤](../database/#正式发布步骤)。`cf_jobs.owner` 仅由管理员修改。新增账户时同步检查目录、D1 视图、任务分配及读写测试。
 
-[私有服务](../private/)仅限服务绑定调用。核对机器人身份、旧站 Webhook 和通知凭据后，用 `aoying.private_password` 执行[私有服务授权脚本](../private/install.sql)。通过加密绑定提供 `CF_PRIVATE_DATABASE_URL`、`NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET`。私有角色不能访问 `notification_rotation`。
+[私有服务](../private/)仅限服务绑定调用。通过加密绑定提供 `NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` 及 `D1_RELAY_KEY`。Neon 恢复演练沿用 [reader.sql](reader.sql)、[requests.sql](requests.sql)、[采集器授权脚本](../collector/install.sql)和[私有服务授权脚本](../private/install.sql)。
 
 2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，旧站可在用户回访时续签设备及跟单 Cookie。不同域名的 Cookie 和浏览器本地存储相互隔离。
 
@@ -59,13 +59,13 @@ node scripts/verify-live.mjs https://linyi798.xyz
 
 1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 成功构建的完整 SHA。使用该提交的干净检出构建，`build:cf` 将 Git SHA 随入口打包。
 2. `main` 推送的 Actions 作业携带期望的 SHA 请求正式域名。只有返回该 SHA、有效的运行时版本 ID 和健康轮询才会通过。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
-3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`CF_READER_DATABASE_URL` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。发现异常时记录受影响账户、数据源和版本；网页回退选择包含生产绑定的上一个已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
+3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
 [vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。五个币安任务全部由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、五户停更告警、在途请求及重试队列，确认旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 
 按 cf_jobs 的实际 owner 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的监测仓位与可用历史可逐户交接。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天保持原归属，不跳过公开权限检查。
 
-1. 核对主线已上线、双方使用同一 Neon，探针与原端仓位、历史一致。确认补充任务存在并分配给原端，主任务还在原端时不会重复获取。
+1. 核对主线已上线、双方使用同一 D1，探针与原端仓位、历史一致。确认补充任务存在并分配给原端，主任务还在原端时不会重复获取。
 2. 在原采集完成后，把该账户从 vercel 改为 hold。等旧请求结束，核对上轮快照未变、原端已跳过、成交簿和补充数据可读。确认没有活跃租约后把主任务改为 cloudflare。连续核对两轮、历史刷新、持仓过程与消息积压。
 3. 回退先将主任务改为 hold。等租约释放，再把主任务交还 vercel，补充任务会自动跳过。保留游标、事件和投递记录，复核两轮。网站故障回退到保留私有绑定的版本，切勿回退到自动生成的默认 OpenNext 包。
 
@@ -77,7 +77,7 @@ node scripts/verify-live.mjs https://linyi798.xyz
 4. 私有接口异常时先检查 `PRIVATE_API` 与 `BOT_INBOUND`。网页回退选择已验证且保留私有服务绑定的版本。网页回退不会移交采集，也不会切换 Telegram Webhook。
 
 ```sql
-SELECT job, owner, slot, leased_until > now() AS busy, finished_at, state, prior_at, prior_state
+SELECT job, owner, slot, leased_until > strftime('%Y-%m-%dT%H:%M:%f000Z') AS busy, finished_at, state, prior_at, prior_state
 FROM cf_jobs ORDER BY job;
 SELECT feed_key, collected_at, packet->'current'->>'state', packet->'history'->>'state', packet->>'state'
 FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key='activity/x';
@@ -94,7 +94,7 @@ Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watc
 ```sh
 npm run build:pages
 (cd cloudflare/pages && ../../node_modules/.bin/wrangler pages deploy public --project-name aywatch --branch main)
-node scripts/verify-live.mjs https://aywatch.pages.dev
+node scripts/verify-live.mjs https://aywatch.pages.dev d1
 ```
 
 也可在 Pages 控制台直接上传 `cloudflare/pages/public/` 内的 `_worker.js` 和 `share/`，压缩包根目录直接放这两项。发布后核对首页规范网址、战报二维码、分享图、登录 Cookie 和归档检查。发生故障时可使用原网页地址，并在 Pages 部署记录中回退至上一个已验证版本，无需改动数据库、Telegram 或采集任务。
