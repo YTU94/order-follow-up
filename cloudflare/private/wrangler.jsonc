@@ -15,6 +15,7 @@
   },
   "vars": {
     "PRIVATE_MODE": "production",
+    "DATABASE_BACKEND": "d1",
     "NEXT_PUBLIC_APP_URL": "https://linyi798.xyz",
     "NEXT_PUBLIC_TELEGRAM_BOT_USERNAME": "positionWatchUp_bot"
   }

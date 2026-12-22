@@ -8,7 +8,7 @@
   "minify": true,
   "alias": { "@vercel/functions": "./runtime.mjs", "react": "./runtime.mjs", "@vercel/queue": "./runtime.mjs" },
   "define": { "process.env.CF_COLLECTOR": "\"1\"", "process.env.DATABASE_URL": "process.env.CF_COLLECTOR_DATABASE_URL" },
-  "vars": { "COLLECTOR_MODE": "production" },
+  "vars": { "COLLECTOR_MODE": "production", "DATABASE_BACKEND": "d1" },
   "services": [
     { "binding": "PRIVATE_API", "service": "aoying-position-watch-private" },
     { "binding": "D1_COLLECTOR", "service": "aoying-position-watch-private", "entrypoint": "CollectorStore" }

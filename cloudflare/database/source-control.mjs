@@ -34,7 +34,7 @@ function freeze(sql) {
 
 function ownersSql(jobs) {
   const rows=jobs.map(({job,owner})=>{
-    if (!/^[a-z][a-z0-9_/-]+$/.test(job) || !["cloudflare","vercel","hold"].includes(owner)) throw Error("Invalid archived job owner");
+    if (!/^[a-z][a-z0-9_/-]*$/.test(job) || !["cloudflare","vercel","hold"].includes(owner)) throw Error("Invalid archived job owner");
     return `UPDATE cf_jobs SET owner='${owner}' WHERE job='${job}' AND owner='hold';`;
   });
   return [...rows,"UPDATE d1_cutover SET accepting_writes=1 WHERE id=1 AND accepting_writes=0;", ""].join("\n");
@@ -44,7 +44,7 @@ if (import.meta.main) {
   const [action,file] = process.argv.slice(2);
   try {
     if (action === "activate-sql") {
-      console.log(ownersSql(JSON.parse(readFileSync(file,"utf8")).jobs));
+      process.stdout.write(ownersSql(JSON.parse(readFileSync(file,"utf8")).jobs));
     } else {
       const url=process.env.NEON_DATABASE_URL ?? process.env.DATABASE_URL_UNPOOLED;
       if (!url) throw Error("Supply the authorized Neon source connection");
