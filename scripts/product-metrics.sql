@@ -56,13 +56,18 @@ SELECT *,round(1.0*successes/nullif(starts,0),4) AS conversion_rate FROM funnel 
 
 -- Eligible visitors per feature. Deduplicate both sides within the selected device.
 WITH e AS (SELECT * FROM product_events WHERE occurred_at>=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-30 days')),
+rules(event,feature,pages) AS (
+  VALUES ('view','trader_switch','["overview","history","timeline"]'),
+    ('view','lifecycle','["overview","history","timeline","activity"]'),
+    ('view','related_position','["timeline","activity"]'),
+    ('follow_visible','follow_success',NULL),
+    ('view','request_success','["request"]'),
+    ('subscribe_start','subscribe_success',NULL)
+),
 eligible AS (
-  SELECT device,visitor_key,'trader_switch' AS feature FROM e WHERE name='view' AND page IN ('overview','history','timeline')
-  UNION SELECT device,visitor_key,'lifecycle' FROM e WHERE name='view' AND page IN ('overview','history','timeline','activity')
-  UNION SELECT device,visitor_key,'related_position' FROM e WHERE name='view' AND page IN ('timeline','activity')
-  UNION SELECT device,visitor_key,'follow_success' FROM e WHERE name='follow_visible'
-  UNION SELECT device,visitor_key,'request_success' FROM e WHERE name='view' AND page='request'
-  UNION SELECT device,visitor_key,'subscribe_success' FROM e WHERE name='subscribe_start'
+  SELECT DISTINCT e.device,e.visitor_key,r.feature
+  FROM e JOIN rules r ON e.name=r.event
+  WHERE r.pages IS NULL OR e.page IN (SELECT value FROM json_each(r.pages))
 )
 SELECT a.device,feature,count(DISTINCT a.visitor_key) AS eligible_uv,count(DISTINCT b.visitor_key) AS used_uv,
   round(1.0*count(DISTINCT b.visitor_key)/nullif(count(DISTINCT a.visitor_key),0),4) AS usage_rate
