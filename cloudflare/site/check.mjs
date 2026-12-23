@@ -222,13 +222,18 @@ test("snapshot LRU promotes reads and reuses only unexpired, valid edge JSON", a
   assert.equal(edge.get(url).headers.get("Cache-Control"), "public, max-age=45");
   t.mock.timers.tick(1000);
   assert.equal(await cache.get(key(1)), null);
-  match.mock.mockImplementation(async () => new Response("{", { headers: { "X-Aoying-Snapshot-Expires": "55000" } }));
+  await cache.set(key("daily"), { closes: [] }, { ttl: 3600 });
+  t.mock.timers.tick(60_000);
+  const edgeReads = match.mock.callCount();
+  assert.deepEqual(await cache.get(key("daily")), { closes: [] });
+  assert.equal(match.mock.callCount(), edgeReads + 1);
+  match.mock.mockImplementation(async () => new Response("{", { headers: { "X-Aoying-Snapshot-Expires": String(Date.now() + 1000) } }));
   assert.equal(await cache.get(key(1)), null);
   match.mock.mockImplementation(async () => { throw Error("edge unavailable"); });
   assert.equal(await cache.get(key(1)), null);
   await cache.set("private/session", {}, { ttl: 60 });
   assert.equal(await cache.get("private/session"), null);
-  assert.equal(edge.size, 65);
+  assert.equal(edge.size, 66);
 });
 
 test("consensus requests bypassing HTTP cache reuse current and closing D1 reads independently", async t => {

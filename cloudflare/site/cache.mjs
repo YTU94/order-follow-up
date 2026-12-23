@@ -12,7 +12,8 @@ function cacheUrl(key) {
 
 function remember(url, entry) {
   entries.delete(url);
-  entries.set(url, entry);
+  const until = globalThis.caches?.default ? Math.min(entry.until, Date.now() + 60_000) : entry.until;
+  entries.set(url, { json: entry.json, until });
   if (entries.size > 64) entries.delete(entries.keys().next().value);
 }
 
