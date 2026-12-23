@@ -107,7 +107,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
     } catch { setLast(previous => ({ ...previous, [group]: channel.key })); }
   }, [signal, channel.key]);
 
-  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity, initial);
+  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}&refresh=1`, 120_000, mergeActivity, initial);
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {

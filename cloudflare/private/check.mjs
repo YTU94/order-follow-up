@@ -23,6 +23,7 @@ try {
   ]) {
     const result = await fetch("http://127.0.0.1:18796/api/" + path, { method, headers: { origin: path === "cron/collect" ? "http://127.0.0.1:18796" : "https://other.invalid" } });
     assert.equal(result.status, status, path);
+    assert.equal(result.headers.get("Cache-Control"), "private, no-store");
     await result.body?.cancel();
   }
   for (const [path, body, status] of [
@@ -33,6 +34,7 @@ try {
     const result = await fetch(origin + "/api/" + path, { method:"POST", body:JSON.stringify(body),
       headers:{origin, "content-type":"application/json", cookie:"pw_usage=invalid; pw_notification_session=invalid"} });
     assert.equal(result.status, status, path);
+    assert.equal(result.headers.get("Cache-Control"), "private, no-store");
     if (path === "notifications/login") assert.match((await result.json()).url, /^https:\/\/t\.me\/fixture_bot\?/);
     else await result.body?.cancel();
   }

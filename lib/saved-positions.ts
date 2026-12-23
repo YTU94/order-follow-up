@@ -1,5 +1,6 @@
 import { publicStatement } from "./d1-public.ts";
 import { getCache } from "@vercel/functions";
+import { getCache as workerCache } from "../cloudflare/site/cache.mjs";
 import { restoreMarketData, storeMarketData } from "./market-storage.ts";
 import type { Position, Reading, Snapshot } from "./model.ts";
 import { closeKey, readTraderArchiveProgress, type TraderArchiveProgress } from "./trader-archive.ts";
@@ -23,6 +24,9 @@ export type SnapshotCache = Pick<ReturnType<typeof getCache>, "get" | "set">;
 const cacheKey = "positions/public-snapshots/v4";
 export const savedPositionCacheSeconds = 45;
 
+// OpenNext bundles the SSR module before Wrangler applies its entry-point aliases.
+const snapshotCache = () => process.env.CF_ARCHIVE_READER === "1" ? workerCache() : getCache();
+
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
@@ -44,7 +48,7 @@ async function readSavedPositions(): Promise<SavedPositions> {
 
 export async function savedPositions(cache?: SnapshotCache) {
   try {
-    cache ??= getCache();
+    cache ??= snapshotCache();
     const saved = await cache.get(cacheKey);
     if (saved) return restoreMarketData(saved) as SavedPositions;
   } catch {
@@ -62,7 +66,7 @@ export async function savedCloses(now: number, cache?: SnapshotCache) {
   const closes = { yesterday: {} as SavedPositions, previous: {} as SavedPositions };
   if (!databaseAvailable()) return closes;
   try {
-    cache ??= getCache();
+    cache ??= snapshotCache();
     const saved = await cache.get(key);
     if (saved) return restoreMarketData(saved) as typeof closes;
   } catch { /* Read both days from the archive on cache failure. */ }

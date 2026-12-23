@@ -1,7 +1,7 @@
 import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
-import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
+import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type BookReading } from "./copy-trades.ts";
 import { starPosts } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { databaseAvailable, databaseStorage, db } from "./db.ts";
@@ -16,7 +16,7 @@ import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import { binanceReplaySource, type ActivityReading, type ChangesPage, type Feed, type Performance, type Reading, type PositionChange, type Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
-import { readTraderChanges, readTraderPositions, traderCheckMaxAge } from "./trader-archive.ts";
+import { readTraderChanges, readTraderOverview, readTraderPositions, traderCheckMaxAge } from "./trader-archive.ts";
 import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
@@ -99,8 +99,6 @@ const binance = "https://www.binance.com/bapi/futures/v1/";
 const portfolioId = (profile: Profile) => profile.url.split("/").at(-1)!;
 const visibility = cache(async (id: string, seconds = 55) => binanceVisibility(
   await json(binance + "friendly/future/copy-trade/lead-portfolio/detail?portfolioId=" + id, seconds, 3000), id));
-
-type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
 async function copyHistory(id: string, type: "order-history" | "position-history", pageSize: number, pageNumber = 1) {
   const response = await fetch(binance + "friendly/future/copy-trade/lead-portfolio/" + type, {
@@ -412,11 +410,12 @@ export function archiveActivity(channel: ActivitySource) {
     });
 }
 
-export async function activityFeed(channel: ActivitySource, offset: number) {
+export async function activityFeed(channel: ActivitySource, offset: number, refresh = false) {
   if (offset || channel.key === "position") return collectActivity(channel, offset);
   if (process.env.CF_ARCHIVE_READER === "1") {
     const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
-    if (saved.state === "fresh" || channel.key === "btc7875") return saved;
+    // First paint uses the archive. The visible channel can refresh after hydration.
+    if (!refresh || saved.state === "fresh" || channel.key === "btc7875") return saved;
     const latest = channel.key === "x" ? await loadXActivity(saved) : await collectActivity(channel, 0);
     return latest.snapshot ? latest : saved;
   }
@@ -471,7 +470,7 @@ async function binanceChangeFeed(cursor?: string) {
   return snapshots;
 }
 
-async function collectChanges(profile: Profile, cursor?: string) {
+async function collectChanges(profile: Profile, cursor?: string): Promise<ChangeReading> {
   try {
     if (databaseAvailable()) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
@@ -513,6 +512,40 @@ function bookIsStale(book?: BookReading | null) {
   return !Number.isFinite(age) || age < -60_000 || age >= traderCheckMaxAge;
 }
 
+function binanceChangeReading(reading: ChangeReading, book?: BookReading | null, current?: Snapshot | null, previous?: ChangesPage | null): ChangeReading {
+  if (!reading.snapshot) return failedChanges(previous, book);
+  if (!book?.snapshot?.trades?.length) return reading;
+  const checked = book.snapshot;
+  const tradesStale = bookIsStale(book);
+  const confirmed = current && !tradesStale && Array.isArray(checked.periods) ? current.positions.flatMap(position =>
+    tradeTrace(position, Date.parse(current.updatedAt), checked)?.changes ?? []).sort((a, b) => b.at - a.at).slice(0, 20) : undefined;
+  return { state: reading.state, snapshot: { ...reading.snapshot, confirmed, trades: checked.trades.slice(0, 20), tradesStale } };
+}
+
+function okxChangeReading(reading: ChangeReading, current: Reading, history: Reading): ChangeReading {
+  if (!reading.snapshot) return reading;
+  const trades = okxTrades(current.snapshot, history.snapshot);
+  if (trades.length) return { ...reading, snapshot: { ...reading.snapshot, trades,
+    tradesStale: current.state !== "fresh" || history.state !== "fresh" } };
+  return reading;
+}
+
+export async function overviewFeed(profile: Profile) {
+  const sqlite = d1();
+  if (sqlite && process.env.CF_ARCHIVE_READER === "1") {
+    try {
+      const { current, changes, history, book } = await readTraderOverview(sqlite, profile);
+      return { current, changes: history ? okxChangeReading(changes, current, history) : binanceChangeReading(changes, book, current.snapshot) };
+    } catch {
+      console.warn("Account overview archive unavailable", profile.key);
+      const unavailable = { state: "unavailable", snapshot: null } as const;
+      return { current: unavailable, changes: unavailable };
+    }
+  }
+  const [current, changes] = await Promise.all([positionFeed(profile, "current"), changeFeed(profile)]);
+  return { current, changes };
+}
+
 export function changeFeed(profile: Profile, cursor?: string) {
   if (cursor) return collectChanges(profile, cursor);
   return storedFeed<ChangeReading>(feedKeys.change(profile), 55, async previous => {
@@ -529,20 +562,12 @@ export function changeFeed(profile: Profile, cursor?: string) {
             return (sqlite ? d1Json(rows[0]?.packet) : rows[0]?.packet) as BookReading | undefined;
           })
         : copyTradeFeed(profile)).catch(() => null);
-      if (!reading.snapshot) return failedChanges(previous?.snapshot, book);
-      if (!book?.snapshot?.trades.length) return reading;
-      const checked=book.snapshot;
-      const tradesStale = bookIsStale(book);
-      const confirmed=current && !tradesStale ? current.positions.flatMap(p=>
-        tradeTrace(p,Date.parse(current!.updatedAt),checked)?.changes??[]).sort((a,b)=>b.at-a.at).slice(0,20):undefined;
-      return { state: reading.state, snapshot: { ...reading.snapshot, confirmed, trades: checked.trades.slice(0, 20), tradesStale } };
+      return binanceChangeReading(reading, book, current, previous?.snapshot);
     }
     if (!reading.snapshot) return failedChanges(previous?.snapshot);
     if (profile.okxCode) {
       const [current, history] = await Promise.all([positionFeed(profile, "current"), positionFeed(profile, "history")]);
-      const trades = okxTrades(current.snapshot, history.snapshot);
-      if (trades.length) return { ...reading, snapshot: { ...reading.snapshot, trades,
-        tradesStale: current.state !== "fresh" || history.state !== "fresh" } };
+      return okxChangeReading(reading, current, history);
     }
     return reading;
   });

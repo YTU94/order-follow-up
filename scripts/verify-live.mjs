@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { profiles, channels } from '../lib/catalog.ts';
-import { hasHistory, siteUrl } from '../lib/site.ts';
+import { defaultProfile, hasHistory, pageTitle, resolveSection, siteUrl } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] ?? 'http://localhost:3000');
 const expectedArchive = process.argv[3];
@@ -99,7 +99,7 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx']) {
+for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/history?account=aoying-okx']) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
@@ -109,7 +109,13 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
   }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
   assert.equal(canonical, siteUrl + path);
-  assert.match(html, /<script type="application\/ld\+json">/);
+  const url = new URL(path, base);
+  const { view, channel } = resolveSection(url.pathname.split('/').filter(Boolean));
+  const profile = profiles.find(p => p.key === url.searchParams.get('account')) ?? defaultProfile;
+  const title = pageTitle(view, profile, channel);
+  assert.ok(html.includes('<title>' + title + '</title>'), path);
+  const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1])['@graph'];
+  assert.ok(graph.some(page => page.name === title && page.url === canonical), path);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
 for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '每日尝试'], ['/activity', '刷新频率', '约 2 分钟']]) {

@@ -11,9 +11,9 @@ export async function GET(request: Request) {
       (Number(cursor) > 0 && !["x", "statements", "position", "mute"].includes(channel.key))) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
-  const reading = await activityFeed(channel, Number(cursor));
+  const reading = await activityFeed(channel, Number(cursor), query.get("refresh") === "1");
   return Response.json(storeMarketData(reading), {
     status: reading.state === "unavailable" ? 503 : 200,
-    headers: { "Cache-Control": "no-store" },
+    headers: reading.state === "fresh" ? { "Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "public, s-maxage=20" } : { "Cache-Control": "no-store" },
   });
 }

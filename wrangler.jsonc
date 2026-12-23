@@ -4,6 +4,8 @@
   "compatibility_date": "2026-12-16",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "minify": true,
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true },
   "define": {
     "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\""

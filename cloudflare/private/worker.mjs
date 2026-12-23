@@ -29,6 +29,8 @@ const routes = new Map([
   ["/api/position-follows", positions], ["/api/trader-requests", requests], ["/api/telegram/webhook", webhook],
 ]);
 
+const reject = status => new Response(null, { status, headers: { "Cache-Control": "private, no-store" } });
+
 function ready(env) {
   return env.PRIVATE_MODE === "production" && !env.DATABASE_URL && notificationKey() &&
     env.CRON_SECRET && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET &&
@@ -87,19 +89,19 @@ export default class PrivateApi extends WorkerEntrypoint {
     const url = new URL(request.url);
     // The original Workers hostname is also used by the Pages service binding.
     if (url.origin !== this.env.NEXT_PUBLIC_APP_URL && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
-      return new Response(null, { status:403 });
+      return reject(403);
     if (url.pathname === legacyDatabasePath && url.origin === this.env.NEXT_PUBLIC_APP_URL) {
       return legacyDatabaseRequest(this.env,request);
     }
-    if (!ready(this.env)) return new Response(null, { status:503 });
+    if (!ready(this.env)) return reject(503);
     const route = routes.get(url.pathname);
     const method = request.method === "HEAD" ? "GET" : request.method;
     if (method === "POST" && route !== webhook && request.headers.get("origin") !== url.origin)
-      return new Response(null, { status:403 });
+      return reject(403);
     try {
-      if (!route || !["GET","POST"].includes(method) || !route[method]) return new Response(null, { status:405 });
+      if (!route || !["GET","POST"].includes(method) || !route[method]) return reject(405);
       if (this.env.DATABASE_BACKEND === "d1" && (method === "POST" || route === notifications) && !await writesEnabled(this.env)) {
-        return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+        return reject(503);
       }
       const result = await useDatabase(this.env,()=>route[method](request));
       const response = new Response(request.method === "HEAD" ? null : result.body, result);
@@ -107,7 +109,7 @@ export default class PrivateApi extends WorkerEntrypoint {
       response.headers.set("Cache-Control","private, no-store");
       response.headers.delete("Vercel-CDN-Cache-Control");
       return response;
-    } catch { return new Response(null, { status:503 }); }
+    } catch { return reject(503); }
   }
 
   async checkTelegram() {

@@ -1,5 +1,21 @@
 import { parameterized, type D1, type Statement, type Value } from "./d1.ts";
 
+export const eventPageSize = 15;
+// A close signal may have only a change. A settlement may have only a close.
+const closeEvents = "kind='close' AND json_type(event,'$.close') IS NOT NULL";
+const changeEvents = "(kind IN ('open','add','reduce','leverage') OR (kind='close' AND json_type(event,'$.change') IS NOT NULL))";
+const pageQuery = `WITH args(account,anchor) AS (VALUES(?,?))
+  SELECT (SELECT packet FROM watch_feed WHERE feed_key='job/trader-position-archive/'||args.account) AS progress`;
+function items(predicate: string) {
+  return `(SELECT json_group_array(json_object('id',CAST(archive_id AS TEXT),'event',json(event),'seen',recorded_at)) FROM (
+    SELECT archive_id,event,recorded_at FROM position_events
+    WHERE account_key=args.account AND source_event_id IS NOT NULL AND ${predicate}
+      AND (args.anchor IS NULL OR (event_at,archive_id)<(
+        SELECT event_at,archive_id FROM position_events WHERE archive_id=CAST(args.anchor AS INTEGER)
+          AND account_key=args.account AND source_event_id IS NOT NULL))
+    ORDER BY event_at DESC,archive_id DESC LIMIT ${eventPageSize + 1}))`;
+}
+
 const queries = {
   feedPacket: `SELECT packet, refresh_after > strftime('%Y-%m-%dT%H:%M:%f000Z') AS valid
       FROM watch_feed WHERE feed_key=?`,
@@ -16,17 +32,13 @@ const queries = {
       (SELECT count(*) FROM position_events e WHERE e.account_key=keys.value AND e.source_event_id IS NOT NULL
         AND json_type(e.event,'$.close') IS NOT NULL) AS closes
       FROM json_each(?) keys`,
-  eventPageProgress: `SELECT packet FROM watch_feed WHERE feed_key=?`,
-  eventPageSources: `SELECT count(DISTINCT source) AS count,min(source) AS first FROM position_events
-        WHERE ? AND account_key=? AND source_event_id IS NOT NULL AND json_type(event,'$.close') IS NOT NULL`,
-  eventPage: `SELECT CAST(archive_id AS TEXT) AS id,event,recorded_at FROM position_events
-        WHERE account_key=? AND source_event_id IS NOT NULL AND
-          CASE WHEN ? THEN json_type(event,'$.close') IS NOT NULL
-          ELSE json_type(event,'$.change') IS NOT NULL OR json_type(event,'$.leverage') IS NOT NULL END
-          AND (? IS NULL OR (event_at,archive_id)<(
-            SELECT event_at,archive_id FROM position_events WHERE archive_id=CAST(? AS INTEGER)
-              AND account_key=? AND source_event_id IS NOT NULL))
-        ORDER BY event_at DESC,archive_id DESC LIMIT ?`,
+  historyPage: `${pageQuery}, ${items(closeEvents)} AS items,
+    (SELECT CASE WHEN min(source) <> max(source) THEN '公开历史归档' ELSE min(source) END
+      FROM position_events WHERE account_key=args.account AND source_event_id IS NOT NULL AND ${closeEvents}) AS source FROM args`,
+  changesPage: `${pageQuery}, ${items(changeEvents)} AS items FROM args`,
+  overviewPage: `${pageQuery}, ${items(changeEvents)} AS items,
+    CASE WHEN ? THEN ${items(closeEvents)} END AS closes,
+    (SELECT packet FROM watch_feed WHERE feed_key='copy-trades/'||args.account) AS book FROM args`,
   lifecyclePosition: `SELECT (SELECT packet FROM watch_feed WHERE feed_key=?) AS progress,
       (SELECT packet->'snapshot' FROM watch_feed WHERE feed_key=?) AS book,
       (SELECT event->'close' FROM position_events WHERE ? AND account_key=?
@@ -73,7 +85,21 @@ export function publicStatement(name: keyof typeof queries, ...values: Value[]):
   return parameterized(queries[name],...values);
 }
 
-const restricted = new Map(Object.values(queries).map(text => [
+// Old site, collector and relay deployments still submit these exact read-only queries.
+const previousPages = [
+  `SELECT count(DISTINCT source) AS count,min(source) AS first FROM position_events
+        WHERE ? AND account_key=? AND source_event_id IS NOT NULL AND json_type(event,'$.close') IS NOT NULL`,
+  `SELECT CAST(archive_id AS TEXT) AS id,event,recorded_at FROM position_events
+        WHERE account_key=? AND source_event_id IS NOT NULL AND
+          CASE WHEN ? THEN json_type(event,'$.close') IS NOT NULL
+          ELSE json_type(event,'$.change') IS NOT NULL OR json_type(event,'$.leverage') IS NOT NULL END
+          AND (? IS NULL OR (event_at,archive_id)<(
+            SELECT event_at,archive_id FROM position_events WHERE archive_id=CAST(? AS INTEGER)
+              AND account_key=? AND source_event_id IS NOT NULL))
+        ORDER BY event_at DESC,archive_id DESC LIMIT ?`,
+];
+export const archiveSql = [...new Set([...Object.values(queries), ...previousPages])];
+const restricted = new Map(archiveSql.map(text => [
   text,
   text.replace(/\b(watch_feed|watch_daily|position_events|position_snapshots|public_statements)\b/g, "site_$1"),
 ]));

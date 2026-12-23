@@ -1,11 +1,11 @@
-import { publicStatement } from "./d1-public.ts";
+import { eventPageSize as pageSize, publicStatement } from "./d1-public.ts";
 import { marketJson } from "./market-storage.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { profiles, type Profile } from "./catalog.ts";
-import { tradeBookKey, tradeTrace, type TradeBook } from "./copy-trades.ts";
+import { tradeBookKey, tradeTrace, type BookReading, type TradeBook } from "./copy-trades.ts";
 import { databaseStorage, db } from "./db.ts";
-import { d1, d1Json, d1Timestamp, statement as st } from "./d1.ts";
+import { d1, d1Json, d1Timestamp, statement as st, type D1 } from "./d1.ts";
 import { binanceReplaySource, type ChangesPage, type Feed, type LeverageChange, type Position, type PositionChange, type Reading, type Snapshot, type Source, type State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
@@ -19,7 +19,6 @@ export function isTraderArchiveCursor(cursor: string) {
 }
 const jobKey = (key: string) => "job/trader-position-archive/" + key;
 export const closeKey = (key: string) => "consensus/close/" + key;
-const pageSize = 15;
 const savedPackets = new WeakMap<TraderArchiveProgress, string>();
 
 export type TraderArchiveProgress = {
@@ -233,26 +232,23 @@ export async function readTraderArchiveHealth() {
   return { ok: statuses.every(account => account.ready), alive: statuses.every(account => account.alive), accounts };
 }
 
+type EventItem = { id: string; seen: number | string; event: TraderArchiveEvent };
+function eventPage(items: EventItem[], progress: TraderArchiveProgress | null, source: Source | null = null) {
+  return {
+    entries: items.slice(0, pageSize).map(({ event, seen }) => event.change
+      ? { ...event, change: { ...event.change, source: event.source, recordedAt: typeof seen === "string" ? Date.parse(seen) : seen } } : event),
+    nextCursor: items.length > pageSize ? "db:" + items[pageSize - 1].id : undefined,
+    progress, source,
+  };
+}
+
 async function traderEventPage(profile: Profile, history: boolean, cursor?: string) {
   // Open tabs can still send a pre-migration cursor. Restart their pagination from the archive head.
   const anchor = cursor && isTraderArchiveCursor(cursor) ? cursor.slice(3) : null;
   const sqlite = d1();
   if (sqlite) {
-    const [progress, sources, page] = await sqlite.batch([
-      publicStatement("eventPageProgress", jobKey(profile.key)),
-      publicStatement("eventPageSources", history, profile.key),
-      publicStatement("eventPage", profile.key, history, anchor, anchor, profile.key, pageSize + 1),
-    ]);
-    const source = sources.results[0];
-    return {
-      entries: page.results.slice(0, pageSize).map(row => {
-        const event = d1Json(row.event) as TraderArchiveEvent;
-        return event.change ? { ...event, change: { ...event.change, source: event.source, recordedAt: Date.parse(row.recorded_at) } } : event;
-      }),
-      nextCursor: page.results.length > pageSize ? "db:" + page.results[pageSize - 1].id : undefined,
-      progress: d1Json(progress.results[0]?.packet) as TraderArchiveProgress | null,
-      source: (source.count > 1 ? "公开历史归档" : source.first) as Source | null,
-    };
+    const [row] = await sqlite.query(publicStatement(history ? "historyPage" : "changesPage", profile.key, anchor));
+    return eventPage(d1Json(row.items), d1Json(row.progress), row.source);
   }
   const [row] = await db()`
     WITH page AS (
@@ -272,13 +268,7 @@ async function traderEventPage(profile: Profile, history: boolean, cursor?: stri
       (SELECT count FROM sources) AS source_count, (SELECT first FROM sources) AS first_source,
       coalesce(jsonb_agg(jsonb_build_object('id', archive_id::text, 'event', event, 'seen', floor(extract(epoch FROM recorded_at)*1000)) ORDER BY event_at DESC, archive_id DESC), '[]') AS items
     FROM page`;
-  const items = row.items as { id: string; seen: number; event: TraderArchiveEvent }[];
-  const source = (row.source_count > 1 ? "公开历史归档" : row.first_source) as Source | null;
-  return {
-    entries: items.slice(0, pageSize).map(({event,seen}) => event.change ? {...event,change:{...event.change,source:event.source,recordedAt:seen}} : event),
-    nextCursor: items.length > pageSize ? "db:" + items[pageSize - 1].id : undefined,
-    progress: row.progress as TraderArchiveProgress | null, source,
-  };
+  return eventPage(row.items, row.progress, row.source_count > 1 ? "公开历史归档" : row.first_source);
 }
 
 const unavailable = { state: "unavailable", snapshot: null } as const;
@@ -292,16 +282,14 @@ function savedHistoryState(history: NonNullable<TraderArchiveProgress["history"]
   return expired(history.checkedAt ?? checkedAt) ? "stale" : history.state;
 }
 
-export async function readTraderPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
-  if (feed === "current") {
-    const progress = await traderProgress(profile);
-    if (!progress) return unavailable;
-    const current = progress.current;
-    if (!current.snapshot) return current;
-    return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
-  }
-  if (!hasHistory(profile)) return { state: "unsupported", snapshot: null };
-  const { entries, nextCursor, progress, source } = await traderEventPage(profile, true, cursor);
+function currentReading(progress?: TraderArchiveProgress | null): Reading {
+  if (!progress) return unavailable;
+  const current = progress.current;
+  if (!current.snapshot) return current;
+  return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
+}
+
+function historyReading({ entries, nextCursor, progress, source }: ReturnType<typeof eventPage>): Reading {
   if (!progress?.history) return unavailable;
   const history = progress.history;
   return {
@@ -313,8 +301,13 @@ export async function readTraderPositions(profile: Profile, feed: Feed, cursor?:
   };
 }
 
-export async function readTraderChanges(profile: Profile, cursor?: string): Promise<{ state: State; snapshot: ChangesPage } | typeof unavailable> {
-  const { entries, nextCursor, progress } = await traderEventPage(profile, false, cursor);
+export async function readTraderPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
+  if (feed === "current") return currentReading(await traderProgress(profile));
+  if (!hasHistory(profile)) return { state: "unsupported", snapshot: null };
+  return historyReading(await traderEventPage(profile, true, cursor));
+}
+
+function changesReading(profile: Profile, { entries, nextCursor, progress }: ReturnType<typeof eventPage>): { state: State; snapshot: ChangesPage } | typeof unavailable {
   if (!progress) return unavailable;
   const history = progress.history;
   const hidden = profile.source === "binance" && progress.current.state === "unsupported";
@@ -329,6 +322,20 @@ export async function readTraderChanges(profile: Profile, cursor?: string): Prom
     }
   }
   return { state, snapshot: { changes, checkedAt:Date.parse(progress.checkedAt), nextCursor, storage: databaseStorage(), incomplete: Boolean(history && (!history.ready || history.incomplete)) } };
+}
+
+export async function readTraderChanges(profile: Profile, cursor?: string) {
+  return changesReading(profile, await traderEventPage(profile, false, cursor));
+}
+
+export async function readTraderOverview(sqlite: D1, profile: Profile) {
+  const [row] = await sqlite.query(publicStatement("overviewPage", profile.key, null, Boolean(profile.okxCode)));
+  const progress: TraderArchiveProgress | null = d1Json(row.progress);
+  return {
+    current: currentReading(progress), changes: changesReading(profile, eventPage(d1Json(row.items), progress)),
+    history: row.closes ? historyReading(eventPage(d1Json(row.closes), progress)) : undefined,
+    book: d1Json(row.book) as BookReading | null,
+  };
 }
 
 // Resolve the row in the public archive first. The client never supplies quantities or time bounds.

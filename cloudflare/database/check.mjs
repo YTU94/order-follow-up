@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { archiveReader, publicStatement, restrictArchiveStatement } from "../../lib/d1-public.ts";
+import { withD1 } from "../../lib/d1.ts";
+import { GET as positions } from "../../app/api/positions/route.ts";
+import "./statements.mjs";
 import { postgresRecovery, snapshot, verify } from "./snapshot.mjs";
 
 const catalog = [{
@@ -24,4 +30,61 @@ test("preserves exact values, verifies all rows, and rejects table or content ch
   assert.match(recovery, /EXISTS \(SELECT FROM public\."example"\)/);
   assert.match(recovery, /'some''one', '9007199254740993', NULL/);
   assert.match(recovery, /setval\('public\."example_id_seq"', 9007199254740995, true\)/);
+});
+
+test("one indexed archive query serves an account switch, preserving sources, mixed close events and cursors", async t => {
+  const db = new DatabaseSync(":memory:");
+  const original = process.env;
+  process.env = { ...original, CF_ARCHIVE_READER: "1" };
+  t.after(() => { db.close(); process.env = original; });
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("./event-page-indexes.sql", import.meta.url), "utf8"));
+  let queries = 0;
+  const client = archiveReader({ async query({ text, params }) { queries++; return db.prepare(text).all(...params); } });
+  const time = new Date().toISOString(), now = Date.parse(time), source = "OKX 公开接口";
+  const row = { id: "current", instrument: "BTC-USDT-SWAP", side: "long", quantity: 0.000023, unit: "BTC", openedAt: now - 5000, entry: 100 };
+  const current = { state: "fresh", snapshot: { positions: [row], source, updatedAt: time } };
+  const progress = { checkedAt: time, current, history: { source, updatedAt: time, ready: true, state: "fresh" } };
+  const feed = db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)");
+  for (const account of ["aoying-okx", "liuyuan"]) feed.run("job/trader-position-archive/" + account, JSON.stringify(progress));
+  feed.run("copy-trades/liuyuan", JSON.stringify({ state: "fresh", snapshot: { checkedAt: now, trades: [
+    { instrument: "BTCUSDT", side: "long", unit: "BTC", quantity: 0.1, increase: true, at: now },
+  ] } }));
+  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES(?,?,?,?,?,?)");
+  for (let i = 1; i <= 34; i++) {
+    const id = String(i), at = now - 1000, kind = i === 34 ? "leverage" : "close";
+    const event = { id, source: i === 3 ? "监测平仓记录" : source, kind, at };
+    if (i % 2 && kind === "close") event.close = { ...row, id, closedAt: at };
+    if ((i % 2 === 0 || i === 33) && kind === "close") event.change = { id, kind, instrument: row.instrument, at };
+    if (kind === "leverage") event.leverage = { instrument: row.instrument, side: "long", before: 2, after: 3 };
+    insert.run("aoying-okx", event.source, id, kind, time, JSON.stringify(event));
+  }
+  const get = async (account, feed, cursor = "") => {
+    const url = "https://example.test/api/positions?" + new URLSearchParams({ account, feed, cursor });
+    return (await withD1(client, () => positions(new Request(url)))).json();
+  };
+  const overview = await get("aoying-okx", "overview");
+  assert.equal(queries, 1);
+  assert.equal(overview.current.state, "fresh");
+  assert.deepEqual(overview.current.snapshot.positions[0]._units.quantity, ["23", 6]);
+  assert.deepEqual(overview.changes.snapshot.changes.slice(0, 3).map(row => row.id), ["34", "33", "32"]);
+  assert.ok(overview.changes.snapshot.trades.some(trade => !trade.increase));
+  const binance = await get("liuyuan", "overview");
+  assert.equal(queries, 2);
+  assert.equal(binance.changes.snapshot.trades[0].instrument, "BTCUSDT");
+  const first = await get("aoying-okx", "history");
+  assert.equal(queries, 3);
+  assert.equal(first.snapshot.source, "公开历史归档");
+  const next = await get("aoying-okx", "history", first.snapshot.nextCursor);
+  assert.equal(queries, 4);
+  assert.deepEqual([...first.snapshot.positions, ...next.snapshot.positions].map(row => row.id),
+    Array.from({ length: 17 }, (_, i) => String(33 - 2 * i)));
+  assert.deepEqual((await get("liuyuan", "history", first.snapshot.nextCursor)).snapshot.positions, []);
+  assert.deepEqual((await get("aoying-okx", "changes")).snapshot, overview.changes.snapshot);
+  for (const [name, index] of [["historyPage", "history"], ["changesPage", "changes"]]) {
+    const { text, params } = restrictArchiveStatement(publicStatement(name, "aoying-okx", null));
+    const plan = db.prepare("EXPLAIN QUERY PLAN " + text).all(...params).map(row => row.detail).join("\n");
+    assert.match(plan, new RegExp("USING INDEX position_events_" + index + "_page"));
+    assert.doesNotMatch(plan, /SCAN position_events|TEMP B-TREE FOR ORDER BY/);
+  }
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import ts from "typescript";
+import { archiveSql } from "../../lib/d1-public.ts";
 
 const shared = ["lib/archive.ts","lib/trader-archive.ts","lib/trader-collector.ts","lib/statement-archive.ts","lib/production-health.ts"];
 const collector = [...shared,"cloudflare/collector/jobs.mjs","cloudflare/collector/worker.mjs"];
@@ -27,6 +28,7 @@ function hashes(files) {
 }
 
 const file = new URL("./statement-hashes.json",import.meta.url);
-const expected = JSON.stringify({ collector: hashes(collector), legacy: hashes(legacy) },null,2)+"\n";
+const archive = archiveSql.map(sql => createHash("sha256").update(sql).digest("hex")).sort();
+const expected = JSON.stringify({ archive, collector: hashes(collector), legacy: hashes(legacy) },null,2)+"\n";
 if (process.argv[2] === "--write") writeFileSync(file,expected);
 else if (readFileSync(file,"utf8") !== expected) throw Error("D1 statement authorization is out of date");

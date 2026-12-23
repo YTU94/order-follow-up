@@ -1,10 +1,12 @@
 "use client";
 
-import { DashboardHero, DashboardLayout, dashboardNav } from "./dashboard-layout";
+import { DashboardHero, DashboardLayout } from "./dashboard-layout";
+import { dashboardNav } from "./dashboard-nav";
 import { Select } from "./select";
 import { switchTrader } from "../lib/analytics/client";
 import { VisitSummary } from "./return-visit";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
 import { traderSlug } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
@@ -14,16 +16,16 @@ import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import type { Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
-import { defaultProfile, hasChanges, myFollowsPath, pageHref, pageTitle, type View } from "../lib/site";
+import { dashboardMetadata, defaultProfile, hasChanges, hasHistory, myFollowsPath, pageHref, pageTitle, siteName, siteUrl, type View } from "../lib/site";
 import { useLanguage } from "./language";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Database, History,
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
 import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
-import { useFeed } from "../lib/use-feed";
+import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges, mergeChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
@@ -86,10 +88,51 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   return { ...page, positions: [...known.values()] };
 }
 
-export default function Dashboard({ view, selected, channel, position, activity, consensus, initialQuery }: {
-  view: View; selected: Profile; channel: Channel; initialQuery: string; position?: Reading; activity?: ActivityReading; consensus?: Packet<Consensus>;
+function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile; channel: Channel }) {
+  const { title, description, canonical } = dashboardMetadata(view, profile, channel);
+  const noindex = view === "history" && !hasHistory(profile);
+  useEffect(() => {
+    // A same-page account switch keeps Next's server-rendered head mounted.
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (link) link.href = canonical;
+    for (const [selector, content] of [
+      ['meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]', description],
+      ['meta[property="og:title"],meta[name="twitter:title"]', title],
+      ['meta[property="og:url"]', canonical],
+    ]) document.querySelectorAll<HTMLMetaElement>(selector).forEach(tag => { tag.content = content; });
+  }, [canonical, description, title]);
+  const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: "Aoying Position Watch" };
+  const webpage = { "@type": view === "sources" ? "AboutPage" : "CollectionPage", url: canonical, name: title, description,
+    inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(view === "activity" ? { isBasedOn: channel.source } : {}) };
+  return <>{noindex && <meta name="robots" content="noindex, follow" />}
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@graph": [website, webpage] }).replace(/</g, "\\u003c") }} /></>;
+}
+
+function overviewLoader(account: string) {
+  type Overview = { current: Reading; changes: Packet<ChangesPage> };
+  let pending: Promise<Overview> | undefined;
+  let owner: AbortSignal;
+  function read(signal: AbortSignal) {
+    if (!pending || owner.aborted) {
+      owner = signal;
+      pending = fetchFeed<Overview>(`/api/positions?account=${account}&feed=overview`, signal)
+        .finally(() => { if (owner === signal) pending = undefined; });
+    }
+    return pending;
+  }
+  return { current: async (signal: AbortSignal) => (await read(signal)).current,
+    changes: async (signal: AbortSignal) => (await read(signal)).changes };
+}
+
+export default function Dashboard({ view, initialProfile, channel, position, initialChanges, activity, consensus }: {
+  view: View; initialProfile: Profile; channel: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
   const { t, language } = useLanguage();
+  const params = useSearchParams();
+  const accounts = params.getAll("account");
+  const selected = profiles.find(profile => accounts.length === 1 && profile.key === accounts[0]) ?? defaultProfile;
+  const symbols = params.getAll("symbol");
+  const initialQuery = symbols.length === 1 && /^[A-Z0-9_-]{2,48}$/.test(symbols[0]) ? symbols[0] : "";
   const [showAll,setShowAll] = useState(false);
   useEffect(() => {
     const active=document.querySelector<HTMLElement>('.profiles [aria-current="page"]');
@@ -102,13 +145,26 @@ export default function Dashboard({ view, selected, channel, position, activity,
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
   const [limit, setLimit] = useState(15);
+  const scope = view + "/" + selected.key + "/" + initialQuery;
+  const [filterScope, setFilterScope] = useState(scope);
+  if (filterScope !== scope) {
+    setFilterScope(scope);
+    setQuery(initialQuery);
+    setDirection("all");
+    setDays(30);
+    setLimit(15);
+  }
   const history = view === "history";
   const isPosition = view === "overview" || history;
   const feed: Feed = history ? "history" : "current";
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
-  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory, position);
+  const overview = useMemo(() => view === "overview" ? overviewLoader(selected.key) : undefined, [view, selected.key]);
+  const seeded = selected.key === initialProfile.key;
+  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
+    seeded ? position : undefined, overview?.current);
   const showChanges = view === "overview" && hasChanges(selected);
-  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000, mergeChanges);
+  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
+    mergeChanges, seeded ? initialChanges : undefined, overview?.changes);
   const summary = useFeed<Consensus>(consensus ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
   const updatedAt = snapshot?.updatedAt ?? null;
@@ -182,10 +238,11 @@ export default function Dashboard({ view, selected, channel, position, activity,
     }} />}
   </>}>
     <title>{pageTitle(view, selected, channel, t)}</title>
+    <DashboardSeo view={view} profile={selected} channel={channel} />
     {summary.reading?.snapshot ? <div className="overview-intro">{hero}
       <ConsensusCard data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
     </div> : hero}
-    {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView channel={channel} account={selected.key} initial={activity} /> : <>
+    {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel.key} channel={channel} account={selected.key} initial={activity} /> : <>
       <section className="profile-section" aria-labelledby="profile-title">
         <div className="section-heading compact profile-heading">
           <h2 id="profile-title">{t("关注账户")}</h2>
@@ -197,7 +254,13 @@ export default function Dashboard({ view, selected, channel, position, activity,
           </Link>
         </div>
         <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
-          {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={() => { if (profile.key !== selected.key) switchTrader(profile.key); }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
+          {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={event => {
+            event.preventDefault();
+            const href = pageHref(view, profile.key);
+            if (href === location.pathname + location.search + location.hash) return;
+            if (profile.key !== selected.key) switchTrader(profile.key);
+            window.history.pushState(null, "", href);
+          }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
             <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
             <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
             {profile.key === selected.key && <Check size={15} className="profile-check" />}
@@ -232,7 +295,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
       </div>}
 
       <div className="workspace">
-        <section className="panel positions-panel" aria-labelledby="positions-title">
+        <section className="panel positions-panel" aria-labelledby="positions-title" data-account={selected.key} data-feed-state={reading?.state}>
           {showChanges && process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <VisitSummary key={selected.key} profile={selected}
             page={changes.reading?.refreshFailed ? null : changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError}/>}
           <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
@@ -248,7 +311,7 @@ export default function Dashboard({ view, selected, channel, position, activity,
               <option value="all">{t("全部方向")}</option><option value="long">{t("做多")}</option><option value="short">{t("做空")}</option>
             </Select>
           </div>}
-          {snapshot && filtered.length > 0 ? <PositionsTable rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
+          {snapshot && filtered.length > 0 ? <PositionsTable key={view + selected.key} rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
               {!hiddenCurrent && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}

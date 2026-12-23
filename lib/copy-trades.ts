@@ -7,6 +7,7 @@ type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & 
   openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
 };
 export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
+export type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
 function rows(payload: unknown) {
   const body = payload as { code?: string; data?: { list?: unknown } } | null;

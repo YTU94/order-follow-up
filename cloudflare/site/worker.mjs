@@ -4,6 +4,7 @@ import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
 import { GET as timeline } from "../../app/api/trader-timeline/route.ts";
 import { GET as activity } from "../../app/api/activity/route.ts";
 import { legacyDatabasePath, withD1 } from "../../lib/d1.ts";
+import { getBotType } from "next/dist/shared/lib/router/utils/is-bot.js";
 
 const archive = new Map([
   ["/api/consensus", consensus], ["/api/positions", positions], ["/api/positions/lifecycle", lifecycle],
@@ -15,8 +16,30 @@ const forms = new Set([
   "/api/position-follows", "/api/trader-requests",
 ]);
 
+const noStore = "private, no-store";
+const revalidate = "public, max-age=0, must-revalidate, no-transform";
+const publicPages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|(?:trader|watch|strategy)\/[\w-]+)?$/;
+
+function publicCacheKey(request, url, read, version, backend) {
+  const headers = request.headers;
+  if ((!read && !publicPages.test(url.pathname)) || !["GET", "HEAD"].includes(request.method) ||
+      headers.has("cookie") || headers.has("authorization") || headers.has("range") ||
+      headers.has("rsc") || url.searchParams.has("_rsc") || headers.get("accept")?.includes("text/x-component") ||
+      [...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name))) return;
+  if (!read && [...url.searchParams.keys()].some(key => key !== "account" && key !== "symbol")) return;
+  const variant = read ? "json" : getBotType(headers.get("user-agent") ?? "") ?? "browser";
+  return url.origin + "/.aoying-cache/" + version + "/" + backend + "/" + variant + url.pathname + url.search;
+}
+
+function privateResponse(result, method) {
+  const response = new Response(method === "HEAD" ? null : result.body, result);
+  response.headers.set("Cache-Control", noStore);
+  for (const name of ["Vercel-CDN-Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]) response.headers.delete(name);
+  return response;
+}
+
 function reject(status) {
-  return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+  return new Response(null, { status, headers: { "Cache-Control": noStore } });
 }
 
 const pages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|notifications|my-follows|request-trader|(?:watch|trader|strategy)\/[\w-]+(?:\/(?:opengraph-image|twitter-image))?|cards\/[\w-]+\/[\w-]+|opengraph-image|twitter-image|llms\.txt|sitemap\.xml|robots\.txt|favicon\.ico)?$/;
@@ -26,7 +49,7 @@ export function site(renderer, commit) {
     const path = url.pathname;
     if (path === legacyDatabasePath) {
       if (request.method !== "POST" || !env.PRIVATE_API) return reject(404);
-      try { return await env.PRIVATE_API.fetch(request); } catch { return reject(503); }
+      try { return privateResponse(await env.PRIVATE_API.fetch(request), request.method); } catch { return reject(503); }
     }
     const read = archive.get(path);
     const post = request.method === "POST";
@@ -59,12 +82,35 @@ export function site(renderer, commit) {
               dsn.username !== "aoying_cf_public_reader" || !dsn.hostname.endsWith(".neon.tech") ||
               dsn.searchParams.get("sslmode") !== "require") return reject(503);
         }
+        const backend = native ? "d1" : "neon";
+        const key = publicCacheKey(request, url, read, env.CF_VERSION_METADATA?.id ?? commit, backend);
+        const cache = globalThis.caches?.default;
+        const hit = key && await cache?.match(key).catch(() => undefined);
+        if (hit) {
+          const response = new Response(request.method === "HEAD" ? null : hit.body, hit);
+          response.headers.set("Cache-Control", revalidate);
+          response.headers.set("X-Aoying-Cache", "HIT");
+          return response;
+        }
         const respond = () => read ? read(request) : renderer.fetch(request,
           native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
         const result = await (native ? withD1(env.D1_ARCHIVE,respond) : respond());
-        const response = new Response(request.method === "HEAD" ? null : result.body, result);
-        response.headers.set("Cache-Control", "private, no-store, no-transform");
-        response.headers.set("X-Aoying-Source", read ? native ? "d1" : "neon" : "cloudflare");
+        const response = privateResponse(result, request.method);
+        response.headers.set("X-Aoying-Source", read ? backend : "cloudflare");
+        const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("Vercel-CDN-Cache-Control") ?? "") :
+          result.headers.get("Content-Type")?.startsWith("text/html");
+        if (key && result.status === 200 && shareable && !result.headers.has("Set-Cookie") && result.headers.get("Vary") !== "*") {
+          response.headers.append("Vary", read ? "Cookie, Authorization" : "Cookie, Authorization, User-Agent, Accept, RSC");
+          response.headers.set("Cache-Control", revalidate);
+          response.headers.set("X-Aoying-Cache", "MISS");
+          if (cache && request.method === "GET") {
+            const copy = response.clone();
+            copy.headers.set("Cache-Control", "public, max-age=20, no-transform");
+            const write = cache.put(key, copy).catch(() => {});
+            if (ctx) ctx.waitUntil(write);
+            else await write;
+          }
+        }
         return response;
       } catch {
         return reject(503);
@@ -82,7 +128,7 @@ export function site(renderer, commit) {
         const polls = await env.PRIVATE_API.fetch(request);
         return Response.json({ ...await polls.json(), commit, versionId }, { status: polls.status, headers });
       }
-      return await env.PRIVATE_API.fetch(request);
+      return privateResponse(await env.PRIVATE_API.fetch(request), request.method);
     }
     catch { return reject(503); }
   } };

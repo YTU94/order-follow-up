@@ -2,20 +2,14 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Activity, Bell, ChevronDown, Clock3, History, LayoutGrid, Send, Sparkles, Wallet } from "lucide-react";
-import { myFollowsPath, pageHref } from "../lib/site";
+import { ChevronDown, Clock3, Send, Sparkles } from "lucide-react";
+import { pageHref } from "../lib/site";
 import { PrivacyButton } from "./analytics-preferences";
 import { OriginLink } from "./feed-ui";
 import { LanguageSwitch, useLanguage } from "./language";
 import { MobileNav } from "./mobile-nav";
 
-export const dashboardNav = [
-  { key: "overview", label: "仓位概览", icon: LayoutGrid },
-  { key: "history", label: "历史记录", icon: History },
-  { key: "activity", label: "公开动态", icon: Activity },
-  { key: "notifications", label: "通知渠道", icon: Bell, href: "/notifications" },
-  { key: "follows", label: "我的跟单", icon: Wallet, href: myFollowsPath },
-] as const;
+import { dashboardNav, MenuLink } from "./dashboard-nav";
 
 export function DashboardHero({ title, description, children }: {
   title: string; description: string; children?: ReactNode;
@@ -35,7 +29,7 @@ export function SiteFooter({ account }: { account?: string }) {
   return <footer className="footer">
     <span><Clock3 size={15} aria-hidden="true" /> {t("时间为北京时间")}</span>
     <div className="footer-links">
-      <Link prefetch={false} href={pageHref("sources", account)}>{t("数据来源")}</Link>
+      <MenuLink href={pageHref("sources", account)}>{t("数据来源")}</MenuLink>
       <PrivacyButton />
     </div>
   </footer>;
@@ -54,10 +48,10 @@ export function DashboardLayout({ view, account, actions, children }: {
         <span className="brand-mark"><Sparkles size={22} strokeWidth={1.8} /></span><span>{t("仓位观察")}<small>{t("交易员监控台")}</small></span>
       </Link>
       <nav className="navigation" aria-label={t("主导航")}>
-        {dashboardNav.map(item => <Link prefetch={false} key={item.key}
-          href={"href" in item ? item.href : pageHref(item.key, account)} aria-current={view === item.key ? "page" : undefined}>
+        {dashboardNav.map(item => <MenuLink key={item.key} warm={!("href" in item) && item.key !== view}
+          href={"href" in item ? item.href : pageHref(item.key, account)} current={view === item.key}>
           <item.icon size={19} strokeWidth={1.85} aria-hidden="true" />{t(item.label)}
-        </Link>)}
+        </MenuLink>)}
       </nav>
       <nav className="owner-links" aria-label={t("站长联系方式")}>
         <OriginLink href="https://x.com/y_jianking"><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("关注我的 X")}<small>@y_jianking</small></span></OriginLink>
@@ -69,7 +63,7 @@ export function DashboardLayout({ view, account, actions, children }: {
       <header className="top-bar">
         <details className="mobile-more"><summary>{language === "en" ? "Menu" : "更多"} <ChevronDown size={14} /></summary>
           <nav>
-            <Link prefetch={false} href="/notifications" aria-current={view === "notifications" ? "page" : undefined}>{t("通知渠道")}</Link>
+            <MenuLink href="/notifications" current={view === "notifications"} warm={false}>{t("通知渠道")}</MenuLink>
             <OriginLink href="https://x.com/y_jianking">{t("关注我的 X")}</OriginLink>
             <OriginLink href="https://t.me/linyi017">{t("Telegram 联系我")}</OriginLink>
           </nav>

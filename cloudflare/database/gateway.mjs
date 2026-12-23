@@ -30,7 +30,7 @@ export function scopedDatabase(binding, scope) {
 export async function legacyDatabaseRequest(env, request) {
   const key = env.D1_RELAY_KEY;
   const match = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("authorization") ?? "");
-  const headers = { "Cache-Control":"no-store" };
+  const headers = { "Cache-Control":"private, no-store" };
   if (request.method !== "POST" || !match || !/^[0-9a-f]{64}$/.test(key ?? "") ||
       !timingSafeEqual(Buffer.from(match[1]),Buffer.from(key))) return new Response(null,{status:401,headers});
   if (!env.D1_DB || env.DATABASE_BACKEND !== "d1" || !await writesEnabled(env)) return new Response(null,{status:503,headers});

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { site } from "./worker.mjs";
+import { getCache } from "./cache.mjs";
 
 const worker = site({ fetch() { throw Error("unexpected render"); } });
 const host = "https://linyi798.xyz";
@@ -92,8 +93,10 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   const packet = await (await read("/api/activity?channel=x")).json();
   assert.equal(packet.state, "stale");
   assert.equal(packet.snapshot.items[0].id, "saved");
+  assert.equal(origin.mock.callCount(), 0);
+  assert.deepEqual(await (await read("/api/activity?channel=x&refresh=1")).json(), packet);
   assert.deepEqual(origin.mock.calls.map(c => new URL(c.arguments[0]).hostname), ["qwer22.com", "www.qwer22.com"]);
-  assert.equal(queries.length, 3);
+  assert.equal(queries.length, 4);
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
 });
 
@@ -153,6 +156,7 @@ test("forms, verification challenges and counts stay on the private Worker even 
       const call = fetch => send("/api/" + path, init, fetch ? { PRIVATE_API:{fetch} } : {});
       const result = await call(service);
       assert.equal(await result.text(), "private");
+      assert.equal(result.headers.get("Cache-Control"), "private, no-store");
       assert.match(result.headers.get("Set-Cookie"), /Max-Age=0/);
       assert.equal((await call()).status, 503);
       assert.equal((await call(() => { throw Error("interrupted"); })).status, 503);
@@ -160,4 +164,88 @@ test("forms, verification challenges and counts stay on the private Worker even 
   }
   assert.equal(service.mock.callCount(), 15);
   assert.equal(external.mock.callCount(), 0);
+});
+
+test("snapshot cache isolates returned values and expires current and closing snapshots at their own TTL", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  const cache = getCache();
+  for (const [key, ttl] of [["positions/public-snapshots/v4", 45], ["positions/consensus-close/v1/2026-12-22", 3600]]) {
+    await cache.set(key, { rows: [0.000023] }, { ttl });
+    (await cache.get(key)).rows.pop();
+    t.mock.timers.tick(ttl * 1000 - 1);
+    assert.deepEqual(await cache.get(key), { rows: [0.000023] });
+    t.mock.timers.tick(1);
+    assert.equal(await cache.get(key), null);
+  }
+  await cache.set("simulated-follows/open-counts/v1", { counts: [] }, { ttl: 30 });
+  assert.equal(await cache.get("simulated-follows/open-counts/v1"), null);
+});
+
+test("consensus requests bypassing HTTP cache reuse current and closing D1 reads independently", async t => {
+  const original = process.env;
+  process.env = { ...original, CF_ARCHIVE_READER: "1" };
+  t.after(() => { process.env = original; });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-23T04:00:00Z") });
+  const reads = { current: 0, closes: 0 };
+  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { async query({ text }) {
+    if (text.includes("watch_daily")) { reads.closes++; return []; }
+    reads.current++;
+    const now = new Date().toISOString();
+    return [{ feed_key: "job/trader-position-archive/liuyuan", packet: { checkedAt: now,
+      current: { state: "fresh", snapshot: { source: "公开监测快照", positions: [], updatedAt: now } } } }];
+  } } };
+  const read = () => send("/api/consensus", { headers: { Cookie: "session=fixture" } }, env);
+  assert.equal((await (await read()).json()).state, "fresh");
+  await read();
+  assert.deepEqual(reads, { current: 1, closes: 1 });
+  t.mock.timers.tick(45_000);
+  await read();
+  assert.deepEqual(reads, { current: 2, closes: 1 });
+  t.mock.timers.tick(3_600_000);
+  await read();
+  assert.deepEqual(reads, { current: 3, closes: 2 });
+});
+
+test("only anonymous public HTML and successful public API reads reuse the edge cache", async t => {
+  const original = process.env;
+  process.env = { ...original, CF_ARCHIVE_READER: "1" };
+  const entries = new Map();
+  const cache = { match: async key => entries.get(key)?.clone(), put: async (key, res) => entries.set(key, res) };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: cache } });
+  t.after(() => { process.env = original; if (descriptor) Object.defineProperty(globalThis, "caches", descriptor); else delete globalThis.caches; });
+  let renders = 0, queries = 0;
+  const env = { DATABASE_BACKEND: "d1", BOT_INBOUND: "on", PRIVATE_API: { fetch: () => new Response("private") },
+    D1_ARCHIVE: { async query() {
+      queries++;
+      return [{ packet: { state: "fresh", snapshot: { items: [] } }, valid: 1 }];
+    } } };
+  const app = site({ async fetch(req) {
+    const path = new URL(req.url);
+    const headers = new Headers({ "Content-Type": "text/html" });
+    if (path.searchParams.get("symbol") === "COOKIE") headers.set("Set-Cookie", "session=test");
+    if (req.headers.has("RSC")) headers.set("Content-Type", "text/x-component");
+    return new Response("render " + ++renders, { headers });
+  } }, "build");
+  const get = (path, init) => app.fetch(new Request(host + path, init), env);
+  const path = "/history?account=liuyuan";
+  const first = await get(path), second = await get(path);
+  assert.equal(first.headers.get("X-Aoying-Cache"), "MISS");
+  assert.equal(second.headers.get("X-Aoying-Cache"), "HIT");
+  assert.equal(await first.text(), "render 1");
+  assert.equal(await second.text(), "render 1");
+  assert.equal(await (await get(path, { method: "HEAD" })).text(), "");
+  assert.equal(await (await get("/history?account=sky")).text(), "render 2");
+  assert.equal(await (await get(path, { headers: { "User-Agent": "Twitterbot" } })).text(), "render 3");
+  for (const headers of [{ Cookie: "user=a" }, { Authorization: "Bearer fixture" }, { RSC: "1" }, { "Next-Router-Prefetch": "1" }]) {
+    assert.equal((await get(path, { headers })).headers.get("Cache-Control"), "private, no-store");
+  }
+  for (const route of ["/?_rsc=1", "/?symbol=COOKIE", "/my-follows", "/notifications", "/api/activity?channel=invalid", "/api/database/legacy", "/api/telegram/webhook"]) {
+    assert.equal((await get(route)).headers.get("Cache-Control"), "private, no-store", route);
+  }
+  assert.equal((await get("/api/database/legacy", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
+  assert.equal((await get("/api/telegram/webhook", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
+  for (let i = 0; i < 2; i++) assert.match((await get("/api/activity?channel=x")).headers.get("Cache-Control"), /^public/);
+  assert.equal(queries, 1);
+  assert.equal(entries.size, 4);
 });

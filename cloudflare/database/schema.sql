@@ -26,6 +26,10 @@ CREATE TABLE position_events (
 ) STRICT;
 CREATE INDEX position_events_archive_page ON position_events(account_key,event_at DESC,archive_id DESC)
   WHERE source_event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS position_events_history_page ON position_events(account_key,event_at DESC,archive_id DESC,source)
+  WHERE source_event_id IS NOT NULL AND kind='close' AND json_type(event,'$.close') IS NOT NULL;
+CREATE INDEX IF NOT EXISTS position_events_changes_page ON position_events(account_key,event_at DESC,archive_id DESC)
+  WHERE source_event_id IS NOT NULL AND (kind IN ('open','add','reduce','leverage') OR (kind='close' AND json_type(event,'$.change') IS NOT NULL));
 CREATE TABLE position_snapshots (
   account_key TEXT NOT NULL, source TEXT NOT NULL, observed_at TEXT NOT NULL,
   captured_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z')),

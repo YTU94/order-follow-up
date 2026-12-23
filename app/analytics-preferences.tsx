@@ -30,23 +30,39 @@ function Visits() {
       if(manual) record("trader_switch",page,{account,entry:manual});
       if(page==="follows" && editor && position && document.querySelector(".follow-editor .follow-primary:enabled"))record("follow_start","follows",{account:editor});
       if(channel) record("activity",page,{channel});
-      if(page==="history") record("history",page,{account,entry:document.querySelector("table tbody tr")?"available":
-        document.querySelector(".empty a")?"unsupported":"empty"});
     }
     view();
     document.addEventListener("visibilitychange",view);
-    const rows=document.querySelectorAll('.follow-trigger[data-eligible="true"]');
     const exposed=new Set<string>();
-    const observer=rows.length?new IntersectionObserver(entries=>{
+    const eligible = '.follow-trigger[data-eligible="true"]';
+    const existing = document.querySelectorAll(eligible);
+    const observer=page==="overview" || existing.length?new IntersectionObserver(entries=>{
       for(const entry of entries) {
         const key=entry.target.getAttribute("data-account");
-        if(!entry.isIntersecting || document.hidden || !key || exposed.has(key))continue;
+        if(!entry.isIntersecting || document.hidden || !key || (positions && key!==account) || exposed.has(key))continue;
         exposed.add(key);
         record("follow_visible",page,{account:key});
       }
     }):null;
-    rows.forEach(a=>observer?.observe(a));
-    return ()=>{ document.removeEventListener("visibilitychange",view);observer?.disconnect(); };
+    existing.forEach(a => observer?.observe(a));
+    const panel = positions ? document.querySelector<HTMLElement>(".positions-panel") : null;
+    let countedHistory = false;
+    function observeRows() {
+      if (document.hidden || panel?.dataset.account !== account || !panel.dataset.feedState) return;
+      if (page === "history" && !countedHistory) {
+        countedHistory = true;
+        record("history", page, { account, entry: panel.querySelector("table tbody tr") ? "available" :
+          panel.querySelector(".empty a") ? "unsupported" : "empty" });
+      }
+      if (observer) panel.querySelectorAll(eligible).forEach(a => observer.observe(a));
+    }
+    // A cold account mounts the rows after the URL change.
+    const updates = panel && new MutationObserver(observeRows);
+    if (panel) updates?.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-feed-state", "data-eligible"] });
+    observeRows();
+    document.addEventListener("visibilitychange", observeRows);
+    return ()=>{ document.removeEventListener("visibilitychange",view);document.removeEventListener("visibilitychange",observeRows);
+      observer?.disconnect();updates?.disconnect(); };
   },[path,account,defaultLanding,editor,position]);
   return null;
 }
