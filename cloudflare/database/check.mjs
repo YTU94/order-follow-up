@@ -81,10 +81,13 @@ test("one indexed archive query serves an account switch, preserving sources, mi
     Array.from({ length: 17 }, (_, i) => String(33 - 2 * i)));
   assert.deepEqual((await get("liuyuan", "history", first.snapshot.nextCursor)).snapshot.positions, []);
   assert.deepEqual((await get("aoying-okx", "changes")).snapshot, overview.changes.snapshot);
-  for (const [name, index] of [["historyPage", "history"], ["changesPage", "changes"]]) {
-    const { text, params } = restrictArchiveStatement(publicStatement(name, "aoying-okx", null));
+  for (const [name, index, args] of [["historyPage", "settlement", []], ["changesPage", "changes", []], ["overviewPage", "settlement", [true]]]) {
+    const { text, params } = restrictArchiveStatement(publicStatement(name, "aoying-okx", null, ...args));
     const plan = db.prepare("EXPLAIN QUERY PLAN " + text).all(...params).map(row => row.detail).join("\n");
     assert.match(plan, new RegExp("USING INDEX position_events_" + index + "_page"));
     assert.doesNotMatch(plan, /SCAN position_events|TEMP B-TREE FOR ORDER BY/);
+    assert.ok(db.prepare("EXPLAIN " + text).all(...params).every(op => !String(op.p4).startsWith("json_type(")), name);
   }
+  const byKind = db.prepare("EXPLAIN QUERY PLAN SELECT archive_id FROM site_position_events WHERE account_key=? AND kind=? AND source_event_id IS NOT NULL ORDER BY event_at DESC,archive_id DESC").all("aoying-okx", "close");
+  assert.match(byKind.map(row => row.detail).join("\n"), /USING INDEX position_events_archive_kind/);
 });

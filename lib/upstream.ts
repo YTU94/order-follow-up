@@ -12,7 +12,7 @@ import { readStored, storedFeed } from "./archive.ts";
 import { binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
-import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
+import { starChannel, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import { binanceReplaySource, type ActivityReading, type ChangesPage, type Feed, type Performance, type Reading, type PositionChange, type Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
@@ -50,11 +50,11 @@ class UpstreamHttpError extends Error {
   }
 }
 
-const json = cache(async (url: string, seconds: number, timeout = 7000): Promise<unknown> => {
+const json = cache(async (url: string, seconds: number, timeout: number | AbortSignal = 7000): Promise<unknown> => {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     redirect: "manual",
-    signal: AbortSignal.timeout(timeout),
+    signal: typeof timeout === "number" ? AbortSignal.timeout(timeout) : timeout,
     next: { revalidate: seconds },
   });
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
@@ -331,16 +331,17 @@ export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
   return cursor ? load() : storedFeed(feedKeys.position(profile, feed), feed === "current" ? 55 : 120, load);
 }
 
-async function collectActivity(channel: ActivitySource, offset: number): Promise<ActivityReading> {
+async function collectActivity(channel: ActivitySource, offset: number, signal?: AbortSignal): Promise<ActivityReading> {
   const key = channel.key;
+  if (key === "btc7875") return collectStarPosts(undefined, signal);
   const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
     const url = key === "x" ? `${xPosts}?limit=30&offset=${offset}` : original + resource;
     const revalidate = key === "x" && offset === 0 ? 0 : 90;
-    const payload = await json(url, revalidate).catch(error => {
+    const payload = await json(url, revalidate, signal).catch(error => {
       if (!(error instanceof UpstreamHttpError) || error.status < 500) throw error;
-      if (key === "position") return json(original + messagesPath(key, offset, 1), 90);
-      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, revalidate);
+      if (key === "position") return json(original + messagesPath(key, offset, 1), 90, signal);
+      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, revalidate, signal);
       throw error;
     });
     return qwerActivity(payload, channel, offset);
@@ -393,32 +394,35 @@ export async function refreshXActivity() {
   } });
 }
 
+async function collectStarPosts(previous?: ActivityReading, signal = AbortSignal.timeout(6000)): Promise<ActivityReading> {
+  try {
+    const response = await fetch(starChannel.source, { cache: "no-store", redirect: "error", headers: { Accept: "text/html" }, signal });
+    if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("X HTTP " + response.status);
+    return starPosts(await response.text(), previous);
+  } catch {
+    return { state: "unavailable", snapshot: null };
+  }
+}
+
 export function archiveActivity(channel: ActivitySource) {
-  if (channel.key === "btc7875") return storedFeed<ActivityReading>(feedKeys.activity(channel), 110, async previous => {
-    try {
-      const response = await fetch(channel.source, { cache: "no-store", redirect: "error",
-        headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6000) });
-      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("X HTTP " + response.status);
-      return starPosts(await response.text(), previous);
-    } catch {
-      return { state: "unavailable", snapshot: null };
-    }
-  },{onSaved:(current,last)=>storeStatements(channel.key,current,last)});
+  if (channel.key === "btc7875") return storedFeed(feedKeys.activity(channel), 110, collectStarPosts,
+    { onSaved: (current, last) => storeStatements(channel.key, current, last) });
   return channel.key === "x" ? refreshXActivity() :
     storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {
       onSaved:channel.key==="statements" ? (current,last)=>storeStatements(channel.key,current,last) : undefined,
     });
 }
 
-export async function activityFeed(channel: ActivitySource, offset: number, refresh = false) {
-  if (offset || channel.key === "position") return collectActivity(channel, offset);
+export async function activityFeed(channel: ActivitySource, offset: number) {
   if (process.env.CF_ARCHIVE_READER === "1") {
-    const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
-    // First paint uses the archive. The visible channel can refresh after hydration.
-    if (!refresh || saved.state === "fresh" || channel.key === "btc7875") return saved;
-    const latest = channel.key === "x" ? await loadXActivity(saved) : await collectActivity(channel, 0);
-    return latest.snapshot ? latest : saved;
+    if (!offset) {
+      const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
+      if (saved.snapshot) return saved;
+    }
+    // Both origin hosts share the same deadline on an archive miss.
+    return collectActivity(channel, offset, AbortSignal.timeout(3000));
   }
+  if (offset || channel.key === "position") return collectActivity(channel, offset);
   if (channel.key === "x") {
     const cached = await cachedXActivity();
     if (cached) return cached;

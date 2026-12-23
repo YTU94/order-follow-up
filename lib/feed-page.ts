@@ -3,6 +3,14 @@ import type { Reading } from "./model.ts";
 type Page = { nextCursor?: string; storage?: "neon" | "d1"; incomplete?: boolean };
 export type Packet<T> = { state: Reading["state"]; snapshot: (T & Page) | null; paged?: boolean; refreshFailed?: boolean };
 
+export function rememberFeed<T>(previous: Map<string, T>, url: string, entry: T) {
+  const next = new Map(previous);
+  next.delete(url);
+  next.set(url, entry);
+  if (next.size > 20) next.delete(next.keys().next().value!);
+  return next;
+}
+
 export function applyFeedPage<T extends object>(
   previous: Packet<T> | undefined, incoming: Packet<T>, cursor?: string,
   merge?: (previous: T, page: T, refresh: boolean) => T,

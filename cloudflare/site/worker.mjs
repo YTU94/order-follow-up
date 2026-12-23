@@ -18,6 +18,9 @@ const forms = new Set([
 
 const noStore = "private, no-store";
 const revalidate = "public, max-age=0, must-revalidate, no-transform";
+const freshSeconds = 20, staleSeconds = 60;
+const publicApi = `public, max-age=10, s-maxage=${freshSeconds}, stale-while-revalidate=${staleSeconds}, no-transform`;
+const storedAt = "X-Aoying-Cached-At";
 const publicPages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|(?:trader|watch|strategy)\/[\w-]+)?$/;
 
 function publicCacheKey(request, url, read, version, backend) {
@@ -85,33 +88,44 @@ export function site(renderer, commit) {
         const backend = native ? "d1" : "neon";
         const key = publicCacheKey(request, url, read, env.CF_VERSION_METADATA?.id ?? commit, backend);
         const cache = globalThis.caches?.default;
-        const hit = key && await cache?.match(key).catch(() => undefined);
-        if (hit) {
-          const response = new Response(request.method === "HEAD" ? null : hit.body, hit);
-          response.headers.set("Cache-Control", revalidate);
-          response.headers.set("X-Aoying-Cache", "HIT");
-          return response;
-        }
-        const respond = () => read ? read(request) : renderer.fetch(request,
-          native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
-        const result = await (native ? withD1(env.D1_ARCHIVE,respond) : respond());
-        const response = privateResponse(result, request.method);
-        response.headers.set("X-Aoying-Source", read ? backend : "cloudflare");
-        const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("Vercel-CDN-Cache-Control") ?? "") :
-          result.headers.get("Content-Type")?.startsWith("text/html");
-        if (key && result.status === 200 && shareable && !result.headers.has("Set-Cookie") && result.headers.get("Vary") !== "*") {
+        const policy = read ? publicApi : revalidate;
+        async function fromOrigin(background = false) {
+          const respond = () => read ? read(request) : renderer.fetch(request,
+            native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
+          const result = await (native ? withD1(env.D1_ARCHIVE, respond) : respond());
+          const response = privateResponse(result, request.method);
+          response.headers.set("X-Aoying-Source", read ? backend : "cloudflare");
+          const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("Vercel-CDN-Cache-Control") ?? "") :
+            result.headers.get("Content-Type")?.startsWith("text/html");
+          if (!key || result.status !== 200 || !shareable || result.headers.has("Set-Cookie") || result.headers.get("Vary")?.split(/,\s*/).includes("*")) return response;
           response.headers.append("Vary", read ? "Cookie, Authorization" : "Cookie, Authorization, User-Agent, Accept, RSC");
-          response.headers.set("Cache-Control", revalidate);
+          response.headers.set("Cache-Control", policy);
           response.headers.set("X-Aoying-Cache", "MISS");
           if (cache && request.method === "GET") {
             const copy = response.clone();
-            copy.headers.set("Cache-Control", "public, max-age=20, no-transform");
+            copy.headers.set(storedAt, String(Date.now()));
+            copy.headers.set("Cache-Control", "public, max-age=" + (freshSeconds + (read ? staleSeconds : 0)));
             const write = cache.put(key, copy).catch(() => {});
-            if (ctx) ctx.waitUntil(write);
+            if (ctx && !background) ctx.waitUntil(write);
             else await write;
           }
+          return response;
         }
-        return response;
+        const hit = key && await cache?.match(key).catch(() => undefined);
+        if (hit && hit.headers.has(storedAt)) {
+          const age = Math.max(0, Math.floor((Date.now() - Number(hit.headers.get(storedAt))) / 1000));
+          const fresh = age < freshSeconds;
+          if (fresh || (read && age < freshSeconds + staleSeconds && ctx)) {
+            if (!fresh && request.method === "GET") ctx.waitUntil(fromOrigin(true).catch(() => {}));
+            const response = new Response(request.method === "HEAD" ? null : hit.body, hit);
+            response.headers.delete(storedAt);
+            response.headers.set("Age", String(age));
+            response.headers.set("Cache-Control", policy);
+            response.headers.set("X-Aoying-Cache", fresh ? "HIT" : "STALE");
+            return response;
+          }
+        }
+        return await fromOrigin();
       } catch {
         return reject(503);
       }

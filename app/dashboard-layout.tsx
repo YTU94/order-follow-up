@@ -29,7 +29,7 @@ export function SiteFooter({ account }: { account?: string }) {
   return <footer className="footer">
     <span><Clock3 size={15} aria-hidden="true" /> {t("时间为北京时间")}</span>
     <div className="footer-links">
-      <MenuLink href={pageHref("sources", account)}>{t("数据来源")}</MenuLink>
+      <MenuLink auto href={pageHref("sources", account)}>{t("数据来源")}</MenuLink>
       <PrivacyButton />
     </div>
   </footer>;
@@ -48,7 +48,7 @@ export function DashboardLayout({ view, account, actions, children }: {
         <span className="brand-mark"><Sparkles size={22} strokeWidth={1.8} /></span><span>{t("仓位观察")}<small>{t("交易员监控台")}</small></span>
       </Link>
       <nav className="navigation" aria-label={t("主导航")}>
-        {dashboardNav.map(item => <MenuLink key={item.key} warm={!("href" in item) && item.key !== view}
+        {dashboardNav.map(item => <MenuLink key={item.key} auto={item.key === "notifications"}
           href={"href" in item ? item.href : pageHref(item.key, account)} current={view === item.key}>
           <item.icon size={19} strokeWidth={1.85} aria-hidden="true" />{t(item.label)}
         </MenuLink>)}
@@ -63,7 +63,7 @@ export function DashboardLayout({ view, account, actions, children }: {
       <header className="top-bar">
         <details className="mobile-more"><summary>{language === "en" ? "Menu" : "更多"} <ChevronDown size={14} /></summary>
           <nav>
-            <MenuLink href="/notifications" current={view === "notifications"} warm={false}>{t("通知渠道")}</MenuLink>
+            <MenuLink auto href="/notifications" current={view === "notifications"}>{t("通知渠道")}</MenuLink>
             <OriginLink href="https://x.com/y_jianking">{t("关注我的 X")}</OriginLink>
             <OriginLink href="https://t.me/linyi017">{t("Telegram 联系我")}</OriginLink>
           </nav>

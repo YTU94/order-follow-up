@@ -5,7 +5,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "minify": true,
   "placement": { "mode": "smart" },
-  "observability": { "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true },
+  "observability": {
+    "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  },
   "define": {
     "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\""

@@ -129,18 +129,31 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
 }) {
   const { t, language } = useLanguage();
   const params = useSearchParams();
-  const accounts = params.getAll("account");
-  const selected = profiles.find(profile => accounts.length === 1 && profile.key === accounts[0]) ?? defaultProfile;
+  const [activeKey, setActiveKey] = useState(initialProfile.key);
+  const selected = profiles.find(profile => profile.key === activeKey) ?? defaultProfile;
+  useEffect(() => {
+    function restoreAccount() {
+      const accounts = new URLSearchParams(window.location.search).getAll("account");
+      const account = accounts.length === 1 ? accounts[0] : undefined;
+      setActiveKey(profiles.find(profile => profile.key === account)?.key ?? defaultProfile.key);
+    }
+    restoreAccount();
+    window.addEventListener("popstate", restoreAccount);
+    return () => window.removeEventListener("popstate", restoreAccount);
+  }, [initialProfile.key, params]);
   const symbols = params.getAll("symbol");
   const initialQuery = symbols.length === 1 && /^[A-Z0-9_-]{2,48}$/.test(symbols[0]) ? symbols[0] : "";
   const [showAll,setShowAll] = useState(false);
   useEffect(() => {
-    const active=document.querySelector<HTMLElement>('.profiles [aria-current="page"]');
-    const list=active?.parentElement;
-    if(active && list && matchMedia("(max-width:635px)").matches) {
-      list.scrollLeft += active.getBoundingClientRect().left-list.getBoundingClientRect().left-(list.clientWidth-active.offsetWidth)/2;
-    }
-  },[selected.key,showAll]);
+    if (showAll || !matchMedia("(max-width:635px)").matches) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.querySelector<HTMLElement>('.profiles [aria-current="page"]');
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      const options = { inline: "center", block: "nearest", container: "nearest", behavior } as const;
+      active?.scrollIntoView(options);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected.key, showAll, view]);
   const [query, setQuery] = useState(initialQuery);
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
@@ -160,7 +173,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
   const overview = useMemo(() => view === "overview" ? overviewLoader(selected.key) : undefined, [view, selected.key]);
   const seeded = selected.key === initialProfile.key;
-  const { reading, busy, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
+  const { reading, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
     seeded ? position : undefined, overview?.current);
   const showChanges = view === "overview" && hasChanges(selected);
   const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
@@ -231,7 +244,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
 
   return <DashboardLayout view={view} account={selected.key} actions={isPosition && <>
     <div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
-    {(!unsupported || consensus) && <Refresh busy={busy || changes.busy || summary.busy} onClick={() => {
+    {(!unsupported || consensus) && <Refresh busy={refreshing || changes.refreshing || summary.refreshing} onClick={() => {
       void load();
       if (showChanges) void changes.load();
       if (consensus) void summary.load();
@@ -249,7 +262,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
           <button className="mobile-toggle" type="button" aria-label={language==="en"?"All accounts":undefined} aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
             {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
           </button>
-          <Link prefetch={false} href="/request-trader" className="profile-request-link">
+          <Link href="/request-trader" className="profile-request-link">
             <Plus size={15} aria-hidden="true" />{language==="en"?"Request trader":t("申请追踪交易员")}
           </Link>
         </div>
@@ -260,6 +273,8 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
             if (href === location.pathname + location.search + location.hash) return;
             if (profile.key !== selected.key) switchTrader(profile.key);
             window.history.pushState(null, "", href);
+            setActiveKey(profile.key);
+            document.title = pageTitle(view, profile, channel, t);
           }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
             <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
             <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>

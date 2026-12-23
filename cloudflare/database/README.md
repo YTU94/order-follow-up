@@ -76,7 +76,7 @@ PGDATABASE=isolated_restore psql -X --set=ON_ERROR_STOP=1 --file=/path/to/recove
 
 ### 正式发布步骤
 
-现有 D1 使用 `event-page-indexes.sql` 补齐平仓、变动分页索引。执行 `npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/event-page-indexes.sql` 后，先发布兼容旧查询的私有 Worker，再发布依赖新查询的网页 Worker。新库的 `schema.sql` 已包含这两个索引。
+现有 D1 使用 `event-page-indexes.sql` 补齐事件类型、平仓及变动分页索引。执行 `npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/event-page-indexes.sql` 后，先发布兼容旧查询的私有 Worker，再发布依赖新查询的网页 Worker。新库的 `schema.sql` 已包含这些索引。
 
 网页读权限由 `ArchiveReader` 和限定范围的 D1 视图共同控制。采集器通过 `CollectorStore` 执行有限的 SQL。Vercel 保留现有币安采样和旧域名账户入口，通过加密的 `D1_RELAY_KEY` 调用正式站的数据库服务。服务按各调用方的语句清单授权。使用 `node cloudflare/database/statements.mjs` 检查清单与源码一致，用 `node --test cloudflare/database/check-runtime.mjs` 检查 D1 批事务及访问范围。
 

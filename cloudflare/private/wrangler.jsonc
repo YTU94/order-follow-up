@@ -7,7 +7,10 @@
   "preview_urls": false,
   "minify": true,
   "placement": { "mode": "smart" },
-  "observability": { "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true },
+  "observability": {
+    "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  },
   "d1_databases": [{"binding":"D1_DB","database_name":"aoying-position-watch-d1","database_id":"dc5c1d5b-526f-449a-bcf0-c63706750b37"}],
   "alias": { "@vercel/functions": "./runtime.mjs", "@vercel/queue": "../collector/runtime.mjs" },
   "define": {

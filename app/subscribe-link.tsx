@@ -9,7 +9,7 @@ export function SubscribeLink({ targetId }: { targetId: string }) {
   const { language } = useLanguage();
   const href = deepLink(targetId);
   return <div className="subscribe-actions">
-    <Link className="subscribe-link" prefetch={false} href={`/notifications?target=${encodeURIComponent(targetId)}`}
+    <Link className="subscribe-link" href={`/notifications?target=${encodeURIComponent(targetId)}`}
       title={language === "en" ? "Feishu, DingTalk, WeChat, Discord, Bark" : "飞书、钉钉、微信、Discord、Bark"}>
       <Bell size={16} aria-hidden="true" />{language === "en" ? "Subscribe" : "订阅异动"}
     </Link>

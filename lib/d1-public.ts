@@ -2,7 +2,8 @@ import { parameterized, type D1, type Statement, type Value } from "./d1.ts";
 
 export const eventPageSize = 15;
 // A close signal may have only a change. A settlement may have only a close.
-const closeEvents = "kind='close' AND json_type(event,'$.close') IS NOT NULL";
+// Equality lets SQLite seek the settlement flag stored in the expression index.
+const closeEvents = "kind='close' AND (json_type(event,'$.close') IS NOT NULL)=1";
 const changeEvents = "(kind IN ('open','add','reduce','leverage') OR (kind='close' AND json_type(event,'$.change') IS NOT NULL))";
 const pageQuery = `WITH args(account,anchor) AS (VALUES(?,?))
   SELECT (SELECT packet FROM watch_feed WHERE feed_key='job/trader-position-archive/'||args.account) AS progress`;
@@ -87,6 +88,8 @@ export function publicStatement(name: keyof typeof queries, ...values: Value[]):
 
 // Old site, collector and relay deployments still submit these exact read-only queries.
 const previousPages = [
+  ...[queries.historyPage, queries.overviewPage].map(sql =>
+    sql.replaceAll(closeEvents, "kind='close' AND json_type(event,'$.close') IS NOT NULL")),
   `SELECT count(DISTINCT source) AS count,min(source) AS first FROM position_events
         WHERE ? AND account_key=? AND source_event_id IS NOT NULL AND json_type(event,'$.close') IS NOT NULL`,
   `SELECT CAST(archive_id AS TEXT) AS id,event,recorded_at FROM position_events

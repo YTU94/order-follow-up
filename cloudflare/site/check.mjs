@@ -95,9 +95,27 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   assert.equal(packet.snapshot.items[0].id, "saved");
   assert.equal(origin.mock.callCount(), 0);
   assert.deepEqual(await (await read("/api/activity?channel=x&refresh=1")).json(), packet);
-  assert.deepEqual(origin.mock.calls.map(c => new URL(c.arguments[0]).hostname), ["qwer22.com", "www.qwer22.com"]);
+  assert.equal(origin.mock.callCount(), 0);
   assert.equal(queries.length, 4);
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
+});
+
+test("activity without a first-page snapshot shares one three-second deadline across upstream hosts", async t => {
+  const original = process.env;
+  process.env = { ...original, CF_ARCHIVE_READER: "1" };
+  t.after(() => { process.env = original; });
+  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { query: async () => [] } };
+  const deadline = t.mock.method(AbortSignal, "timeout");
+  const origin = t.mock.method(globalThis, "fetch", async url => new URL(url).hostname === "qwer22.com"
+    ? new Response(null, { status: 502 })
+    : Response.json({ status: "ok", lastSyncAt: new Date().toISOString(), posts: [] }));
+  const response = await send("/api/activity?channel=x", {}, env);
+  assert.equal((await response.json()).state, "fresh");
+  assert.deepEqual(origin.mock.calls.map(c => new URL(c.arguments[0]).hostname), ["qwer22.com", "www.qwer22.com"]);
+  assert.deepEqual(deadline.mock.calls.map(c => c.arguments), [[3000]]);
+  for (const call of origin.mock.calls) assert.equal(call.arguments[1].signal, deadline.mock.calls[0].result);
+  await send("/api/activity?channel=btc7875", {}, env);
+  assert.equal(origin.mock.calls.at(-1).arguments[0], "https://x.com/btc7875");
 });
 
 test("webhook and job health use only the private service, even on failure", async t => {
@@ -181,6 +199,38 @@ test("snapshot cache isolates returned values and expires current and closing sn
   assert.equal(await cache.get("simulated-follows/open-counts/v1"), null);
 });
 
+test("snapshot LRU promotes reads and reuses only unexpired, valid edge JSON", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  const edge = new Map();
+  const savedCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const match = t.mock.fn(async url => edge.get(url)?.clone());
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
+    match, put: async (url, response) => edge.set(url, response),
+  } } });
+  t.after(() => { if (savedCaches) Object.defineProperty(globalThis, "caches", savedCaches); else delete globalThis.caches; });
+  const cache = getCache();
+  const key = i => "positions/consensus-close/test/" + i;
+  for (let i = 0; i < 64; i++) await cache.set(key(i), { i }, { ttl: 45 });
+  await cache.get(key(0));
+  await cache.set(key(64), { i: 64 }, { ttl: 45 });
+  await cache.get(key(0));
+  assert.equal(match.mock.callCount(), 0);
+  t.mock.timers.tick(44_000);
+  assert.deepEqual(await cache.get(key(1)), { i: 1 });
+  assert.equal(match.mock.callCount(), 1);
+  const url = match.mock.calls[0].arguments[0];
+  assert.equal(edge.get(url).headers.get("Cache-Control"), "public, max-age=45");
+  t.mock.timers.tick(1000);
+  assert.equal(await cache.get(key(1)), null);
+  match.mock.mockImplementation(async () => new Response("{", { headers: { "X-Aoying-Snapshot-Expires": "55000" } }));
+  assert.equal(await cache.get(key(1)), null);
+  match.mock.mockImplementation(async () => { throw Error("edge unavailable"); });
+  assert.equal(await cache.get(key(1)), null);
+  await cache.set("private/session", {}, { ttl: 60 });
+  assert.equal(await cache.get("private/session"), null);
+  assert.equal(edge.size, 65);
+});
+
 test("consensus requests bypassing HTTP cache reuse current and closing D1 reads independently", async t => {
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
@@ -207,6 +257,7 @@ test("consensus requests bypassing HTTP cache reuse current and closing D1 reads
 });
 
 test("only anonymous public HTML and successful public API reads reuse the edge cache", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-23T12:00:00Z") });
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
   const entries = new Map();
@@ -227,7 +278,7 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
     if (req.headers.has("RSC")) headers.set("Content-Type", "text/x-component");
     return new Response("render " + ++renders, { headers });
   } }, "build");
-  const get = (path, init) => app.fetch(new Request(host + path, init), env);
+  const get = (path, init, ctx) => app.fetch(new Request(host + path, init), env, ctx);
   const path = "/history?account=liuyuan";
   const first = await get(path), second = await get(path);
   assert.equal(first.headers.get("X-Aoying-Cache"), "MISS");
@@ -245,7 +296,24 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   }
   assert.equal((await get("/api/database/legacy", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
   assert.equal((await get("/api/telegram/webhook", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
-  for (let i = 0; i < 2; i++) assert.match((await get("/api/activity?channel=x")).headers.get("Cache-Control"), /^public/);
+  const api = "/api/activity?channel=x";
+  for (const state of ["MISS", "HIT"]) {
+    const response = await get(api);
+    assert.equal(response.headers.get("X-Aoying-Cache"), state);
+    assert.equal(response.headers.get("Cache-Control"), "public, max-age=10, s-maxage=20, stale-while-revalidate=60, no-transform");
+    assert.equal(response.headers.has("X-Aoying-Cached-At"), false);
+  }
   assert.equal(queries, 1);
+  const writes = [];
+  t.mock.timers.tick(20_000);
+  const stale = await get(api, {}, { waitUntil: work => writes.push(work) });
+  assert.equal(stale.headers.get("X-Aoying-Cache"), "STALE");
+  assert.equal(stale.headers.get("Age"), "20");
+  await Promise.all(writes);
+  assert.equal((await get(api)).headers.get("Age"), "0");
+  assert.equal(queries, 2);
+  t.mock.timers.tick(80_000);
+  assert.equal((await get(api)).headers.get("X-Aoying-Cache"), "MISS");
+  assert.equal(queries, 3);
   assert.equal(entries.size, 4);
 });

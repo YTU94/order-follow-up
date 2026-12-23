@@ -107,7 +107,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
     } catch { setLast(previous => ({ ...previous, [group]: channel.key })); }
   }, [signal, channel.key]);
 
-  const { reading, busy, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}&refresh=1`, 120_000, mergeActivity, initial);
+  const { reading, busy, refreshing, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity, initial);
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {
@@ -128,7 +128,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
   return <section className="activity-view" aria-labelledby="activity-title">
     <header className="activity-titlebar">
       <h1 id="activity-title">{t("公开动态")}</h1>
-      <div className="top-actions">{!timeline && <><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={busy} onClick={() => void load()} /></>}</div>
+      <div className="top-actions">{!timeline && <><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={refreshing} onClick={() => void load()} /></>}</div>
     </header>
 
     {process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <div className="segments timeline-mode">

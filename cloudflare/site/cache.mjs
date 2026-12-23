@@ -1,18 +1,49 @@
 // Keep serialized copies: restoring market precision mutates the returned object.
 const slot = Symbol.for("aoying-position-watch/public-snapshot-cache");
 const entries = globalThis[slot] ??= new Map();
-const cache = {
-  async get(key) {
-    const entry = entries.get(key);
-    if (entry && Date.now() < entry.until) return JSON.parse(entry.json);
-    entries.delete(key);
-    return null;
-  },
-  async set(key, value, { ttl } = {}) {
-    if (!(ttl > 0) || !/^positions\/(public-snapshots|consensus-close)\//.test(key)) return;
-    entries.delete(key);
-    if (entries.size >= 64) entries.delete(entries.keys().next().value);
-    entries.set(key, { json: JSON.stringify(value), until: Date.now() + ttl * 1000 });
-  },
-};
-export const getCache = () => cache;
+const publicSnapshot = /^positions\/(public-snapshots|consensus-close)\//;
+const expiresHeader = "X-Aoying-Snapshot-Expires";
+
+function cacheUrl(key) {
+  const backend = process.env.DATABASE_BACKEND === "d1" ? "d1" : "neon";
+  return new URL("/.aoying-snapshots/" + backend + "/" + encodeURIComponent(key),
+    process.env.NEXT_PUBLIC_APP_URL || "https://linyi798.xyz").href;
+}
+
+function remember(url, entry) {
+  entries.delete(url);
+  entries.set(url, entry);
+  if (entries.size > 64) entries.delete(entries.keys().next().value);
+}
+
+async function get(key) {
+  if (!publicSnapshot.test(key)) return null;
+  try {
+    const url = cacheUrl(key);
+    let entry = entries.get(url);
+    if (!entry || entry.until <= Date.now()) {
+      entries.delete(url);
+      const hit = await globalThis.caches?.default.match(url);
+      const until = Number(hit?.headers.get(expiresHeader));
+      if (!hit || !(until > Date.now())) return null;
+      entry = { json: await hit.text(), until };
+    }
+    const value = JSON.parse(entry.json);
+    remember(url, entry);
+    return value;
+  } catch { return null; }
+}
+
+async function set(key, value, { ttl } = {}) {
+  if (!publicSnapshot.test(key) || !Number.isFinite(ttl) || ttl <= 0) return;
+  try {
+    const url = cacheUrl(key);
+    const entry = { json: JSON.stringify(value), until: Date.now() + ttl * 1000 };
+    remember(url, entry);
+    await globalThis.caches?.default.put(url, new Response(entry.json, { headers: {
+      "Content-Type": "application/json", "Cache-Control": "public, max-age=" + ttl, [expiresHeader]: String(entry.until),
+    } }));
+  } catch { /* The isolate copy remains available if the edge write fails. */ }
+}
+
+export const getCache = () => ({ get, set });

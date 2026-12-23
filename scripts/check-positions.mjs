@@ -208,7 +208,7 @@ assert.equal(partial.snapshot.positions.length,1);
 await assert.rejects(closedSignalsHistory(0, async () => { throw Error('offline'); }));
 console.log('Binance closed history, source fields, pagination and deduplication checks passed');
 
-const { applyFeedPage } = await import('../lib/feed-page.ts');
+const { applyFeedPage, rememberFeed } = await import('../lib/feed-page.ts');
 const packet = (ids, nextCursor) => ({ state: 'fresh', snapshot: { ids, nextCursor } });
 const join = (old, page) => ({ ...page, ids: [...new Set([...page.ids, ...old.ids])] });
 const loaded = applyFeedPage(packet([3, 2], 'older'), packet([1], 'oldest'), 'older', join);
@@ -219,6 +219,13 @@ assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join
 assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
 const neonPage = { state: 'fresh', snapshot: { ids: [7, 4], nextCursor: 'db:4', storage: 'neon' } };
 assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
+let feeds = new Map();
+for (let i = 0; i < 20; i++) feeds = rememberFeed(feeds, String(i), packet([i]));
+feeds = rememberFeed(feeds, '0', refreshed);
+feeds = rememberFeed(feeds, '20', neonPage);
+assert.equal(feeds.size, 20);
+assert.equal(feeds.has('1'), false);
+assert.equal(feeds.get('0'), refreshed);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");

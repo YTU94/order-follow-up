@@ -1,7 +1,8 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { Activity, Bell, History, LayoutGrid, Wallet } from "lucide-react";
 import { myFollowsPath } from "../lib/site";
 import { useLanguage } from "./language";
@@ -20,11 +21,11 @@ function Pending() {
   return pending && <span className="nav-pending" role="status">{t("正在读取")}</span>;
 }
 
-export function MenuLink({ href, current, warm = true, children }: {
-  href: string; current?: boolean; warm?: boolean; children: ReactNode;
+export function MenuLink({ href, current, auto, children }: {
+  href: string; current?: boolean; auto?: boolean; children: ReactNode;
 }) {
-  const [intent, setIntent] = useState("");
-  const prepare = warm ? () => setIntent(href) : undefined;
-  return <Link href={href} prefetch={warm && intent === href} onPointerEnter={prepare} onFocus={prepare}
+  const router = useRouter();
+  const prepare = auto || current ? undefined : () => router.prefetch(href);
+  return <Link href={href} prefetch={auto && !current ? undefined : false} onMouseEnter={prepare} onTouchStart={prepare} onFocus={prepare}
     aria-current={current ? "page" : undefined}>{children}<Pending /></Link>;
 }
