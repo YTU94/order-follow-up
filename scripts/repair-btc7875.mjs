@@ -5,11 +5,11 @@ import { statement as st, withD1 } from "../lib/d1.ts";
 import { databaseAvailable } from "../lib/db.ts";
 import { backfillStatements, storeStatements } from "../lib/statement-archive.ts";
 import { feedKeys } from "../lib/upstream.ts";
-import { starRefreshSeconds, verifiedStarPost } from "../lib/x-posts.ts";
+import { xRefreshSeconds, verifyXPost } from "../lib/x-posts.ts";
 
 export async function publicPost(input) {
   const [id, ...photos] = input.split(",");
-  const item = await verifiedStarPost(id, photos, AbortSignal.timeout(8000));
+  const item = await verifyXPost(starChannel, id, photos, AbortSignal.timeout(8000));
   for (const photo of photos) {
     const image = await fetch(photo, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(6000) });
     assert.ok(image.ok && image.headers.get("content-type")?.startsWith("image/"), "Photo unavailable");
@@ -33,7 +33,7 @@ export async function savePosts(posts) {
   let saved = await readStored(key);
   if (!containsAll(saved)) {
     assert.ok(containsAll(mergePosts(posts, saved)), "No new verified head or batch too old");
-    await storedFeed(key, starRefreshSeconds(), async previous => mergePosts(posts, previous));
+    await storedFeed(key, xRefreshSeconds, async previous => mergePosts(posts, previous));
     saved = await readStored(key);
     assert.ok(containsAll(saved), "Feed busy or write failed. Check stored IDs before retrying");
   }

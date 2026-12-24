@@ -17,7 +17,7 @@ BEGIN
   );
   ALTER TABLE public.cf_jobs ENABLE ROW LEVEL SECURITY;
   INSERT INTO public.cf_jobs(job) VALUES ('aoying-okx'),('aoying-binance'),('btc_xingchen'),('liuyuan'),
-    ('chaodi_jiedao'),('shuangfantian'),('sky'),('x'),('telegram'),('daily');
+    ('chaodi_jiedao'),('shuangfantian'),('sky'),('x'),('btc7875'),('telegram'),('daily');
   GRANT USAGE ON SCHEMA public TO aoying_cf_collector;
   GRANT SELECT, UPDATE(slot,leased_until,finished_at,state,prior_at,prior_state) ON public.cf_jobs TO aoying_cf_collector;
   CREATE POLICY collector ON public.cf_jobs TO aoying_cf_collector USING (true);

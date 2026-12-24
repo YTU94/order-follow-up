@@ -431,7 +431,7 @@ export const english: Readonly<Record<string, string>> = {
   "刷新频率": "Refresh interval",
   "约 60 秒": "Every 60 seconds",
   "约 2 分钟": "Every 2 minutes",
-  "每日尝试": "Attempted daily",
+  "最近检查": "Last checked",
   "浏览发言与交易员信号": "Browse messages and trader signals",
   "时间为北京时间": "Beijing (UTC+8)",
   "开仓": "Open",

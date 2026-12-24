@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { archiveReader, publicStatement, restrictArchiveStatement } from "../../lib/d1-public.ts";
 import { withD1 } from "../../lib/d1.ts";
 import { listTraderRequests } from "../../lib/trader-request-store.ts";
+import { GET as activity } from "../../app/api/activity/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import "./statements.mjs";
 import { postgresRecovery, snapshot, verify } from "./snapshot.mjs";
@@ -152,4 +153,47 @@ test("history prices use the full fresh book on both pages and never substitute 
   assert.deepEqual((await get("changes")).snapshot, head);
   save(now - 600000);
   assert.equal((await get("overview")).changes.snapshot.changes[0].executionPrice, undefined);
+});
+
+test("X keeps verified media, strips legacy URLs and pages only the selected account in one read", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  let calls = 0;
+  const client = archiveReader({ async query({ text, params }) { calls++; return db.prepare(text).all(...params); } });
+  const get = async (channel, cursor = 0) => (await withD1(client, () => activity(new Request(
+    "https://example.test/api/activity?" + new URLSearchParams({channel,cursor}))))).json();
+  const insert = db.prepare("INSERT INTO public_statements(channel,post_id,trader,author,body,excerpt,linkable,url,posted_at) VALUES(?,?,?,?,?,0,1,?,?)");
+  const now = Date.now(), updatedAt = new Date(now).toISOString();
+  for (const [channel,trader,author] of [["x","aoying","thankUcrypto"],["btc7875","btc_xingchen","btc7875"]]) {
+    const url = "https://x.com/" + author + "/status/";
+    const items = [{ id:"100000000",postedAt:now,url:url+"100000000",author:"@"+author,
+      images:[channel === "x" ? "https://www.qwer22.com/old" : "https://pbs.twimg.com/media/good.jpg"] }];
+    db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)").run("activity/"+channel, JSON.stringify({
+      state:"fresh",poll:{checkedAt:updatedAt},snapshot:{items,updatedAt,nextCursor:"70"} }));
+    for (let i = 0; i < 33; i++) {
+      const id = String(100000000+i);
+      insert.run(channel,id,trader,"@"+author,author+" body",url+id,new Date(now-i*1000).toISOString());
+    }
+  }
+  for (const channel of ["x","btc7875"]) {
+    const head = (await get(channel)).snapshot;
+    assert.equal(head.items.length,30);
+    assert.equal(head.checkedAt,updatedAt);
+    assert.equal(head.items[0].images.length,channel === "x" ? 0 : 1);
+    assert.ok(!JSON.stringify(head).includes("qwer22"));
+    const next = (await get(channel,head.nextCursor)).snapshot;
+    const all = [...head.items,...next.items];
+    assert.equal(next.nextCursor,undefined);
+    assert.equal(all.length,33);
+    assert.equal(new Set(all.map(i=>i.id)).size,33);
+    assert.ok(all.every(i=>i.author===head.items[0].author));
+  }
+  assert.equal(calls,4);
+  db.exec("INSERT INTO cf_jobs(job,owner) VALUES('x','cloudflare'); UPDATE d1_cutover SET accepting_writes=1");
+  const enable = readFileSync(new URL("../collector/enable-x.sql",import.meta.url),"utf8");
+  db.exec(enable);
+  db.exec(enable);
+  assert.equal(db.prepare("SELECT owner FROM cf_jobs WHERE job='btc7875'").get().owner,"cloudflare");
 });

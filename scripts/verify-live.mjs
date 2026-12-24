@@ -139,7 +139,7 @@ for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/histo
   assert.ok(graph.some(page => page.name === title && page.url === canonical), path);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
-for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '每日尝试'], ['/activity', '刷新频率', '约 2 分钟']]) {
+for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '约 2 分钟'], ['/activity', '采集频率', '约 2 分钟']]) {
   const response = await get(path);
   assert.equal(response.status, 200, path);
   assert.ok((await response.text()).includes(`<dt>${label}</dt><dd>${interval}</dd>`), path);
@@ -185,12 +185,13 @@ for (let i=0;i<checks.length;i+=4) {
       assert.ok(Number.isFinite(Date.parse(data.snapshot.updatedAt)));
       if (group==='activity') {
         assert.ok(rows.every(item=>typeof item.postedAt==='number' && !/QQ群|二维码|邀请码|扫码|返佣|转发来源|免费订阅|q\s*w\s*e\s*r\s*2\s*[23]/iu.test(item.preview)));
-        const imageUrl = key === 'btc7875'
+        const post = channels.find(c => c.key === key && c.kind === 'post');
+        const imageUrl = post
           ? /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.(?:png|jpe?g|webp)$/i
-          : /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:x-media\?|media\?|trader-signal-media\/)/;
+          : /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:media\?|trader-signal-media\/)/;
         assert.ok(rows.every(item => (item.images ?? []).every(url => imageUrl.test(url))));
-        if (key === 'btc7875') {
-          assert.ok(rows.every(item => item.author === '@btc7875' && item.url === 'https://x.com/btc7875/status/' + item.id));
+        if (post) {
+          assert.ok(rows.every(item => item.author === '@' + post.handle && item.url === post.source + '/status/' + item.id));
         }
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));

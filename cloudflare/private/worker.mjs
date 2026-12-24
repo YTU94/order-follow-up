@@ -48,17 +48,30 @@ async function health(url) {
   if (check !== "polls") return Response.json({ ok:false }, { status:400 });
   const sqlite = d1();
   const rows = sqlite ? await sqlite.query(st`SELECT job,state,prior_state,
+    packet->'$.poll' AS poll, packet->>'$.snapshot.updatedAt' AS updated,
+    packet->>'$.snapshot.items[0].postedAt' AS posted,
+    (SELECT first_seen_at FROM public_statements WHERE channel=job AND post_id=(packet->>'$.snapshot.items[0].id')) AS seen,
     finished_at>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-160 seconds') AND
       unixepoch(finished_at,'subsec')-unixepoch(prior_at,'subsec') BETWEEN 70 AND 165 AS consecutive
-      FROM cf_jobs WHERE owner='cloudflare' AND job IN ('x','telegram')`) :
+      FROM cf_jobs LEFT JOIN watch_feed ON feed_key='activity/'||job
+      WHERE owner='cloudflare' AND job IN ('x','btc7875','telegram')`) :
     await db()`SELECT job,state,prior_state,finished_at>now()-interval '160 seconds'
     AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
     FROM cf_jobs WHERE owner='cloudflare' AND job IN ('x','telegram')`;
-  const ok = rows.length === 2 && rows.every(row => {
-    const valid = row.job === "x" ? ["fresh","stale"] : ["active","idle"];
+  const sources = {};
+  if (sqlite) for (const row of rows) {
+    if (row.job === "telegram") continue;
+    const poll = JSON.parse(row.poll ?? "{}");
+    const firstSeenAt = row.seen ?? poll.firstSeenAt;
+    sources[row.job] = { checkedAt: poll.checkedAt, lastSuccessAt: row.updated, failures: poll.failures,
+      source: poll.source, postedAt: row.posted, firstSeenAt,
+      delayMs: firstSeenAt && row.posted ? Date.parse(firstSeenAt) - row.posted : null };
+  }
+  const ok = rows.length === (sqlite ? 3 : 2) && rows.every(row => {
+    const valid = row.job === "telegram" ? ["active","idle"] : ["fresh"];
     return row.consecutive && valid.includes(row.state) && valid.includes(row.prior_state);
   });
-  return Response.json({ ok, ...Object.fromEntries(rows.map(r=>[r.job,r.state])) }, { status: ok ? 200 : 503 });
+  return Response.json({ ok, sources, ...Object.fromEntries(rows.map(r=>[r.job,r.state])) }, { status: ok ? 200 : 503 });
 }
 
 export class ArchiveReader extends WorkerEntrypoint {

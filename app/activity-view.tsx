@@ -107,7 +107,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
     } catch { setLast(previous => ({ ...previous, [group]: channel.key })); }
   }, [signal, channel.key]);
 
-  const { reading, busy, refreshing, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, 120_000, mergeActivity, initial);
+  const { reading, busy, refreshing, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, channel.kind === "post" ? 60_000 : 120_000, mergeActivity, initial);
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {
@@ -191,9 +191,8 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
         <section className="source-note"><h2><Radio size={17} />{t("频道来源")}</h2>
           <dl>
             <div><dt>{t("所属分类")}</dt><dd>{t(groupName)}</dd></div>
-            {channel.key === "btc7875"
-              ? <div><dt>{t("采集频率")}</dt><dd>{t("每日尝试")}</dd></div>
-              : <div><dt>{t("刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div>}
+            <div><dt>{t(channel.kind === "post" ? "采集频率" : "刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div>
+            {snapshot?.checkedAt && <div><dt>{t("最近检查")}</dt><dd>{timeText(snapshot.checkedAt, language)}</dd></div>}
             <div><dt>{t("来源同步")}</dt><dd>{snapshot ? timeText(snapshot.updatedAt, language) : "—"}</dd></div>
           </dl>
           <OriginLink href={channel.source}>{channel.kind === "post" ? t("打开 X 主页") : t("打开原栏目")}<ArrowUpRight size={15} /></OriginLink>

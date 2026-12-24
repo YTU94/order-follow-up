@@ -18,11 +18,13 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
     assert.equal(retryDay, slot >= 100 && slot % 20 === 0 ? "1970-01-01" : undefined);
     assert.deepEqual(initial, slot > 91 && slot < 1439 ? ["preflight","daily"] : ["preflight"]);
     assert.notEqual(due.includes("x"), due.includes("telegram"));
+    assert.equal(due.includes("btc7875"), slot % 2 === 1);
     if (due.includes("daily")) assert.equal(slot, 91);
     for (const key of due) counts[key] = (counts[key] ?? 0) + 1;
   }
   for (const p of profiles) assert.equal(counts[p.key], 1440);
   assert.equal(counts.x, 720);
+  assert.equal(counts.btc7875, 720);
   assert.equal(counts.telegram, 720);
   assert.equal(counts.daily, 1);
 });

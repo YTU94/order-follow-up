@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { channels, profiles } from "../../lib/catalog.ts";
+import { channels, profiles, starChannel, xChannel } from "../../lib/catalog.ts";
 import { db } from "../../lib/db.ts";
 import { d1, statement as st } from "../../lib/d1.ts";
 import { hasChanges, hasHistory } from "../../lib/site.ts";
@@ -33,7 +33,7 @@ export class Collector extends WorkerEntrypoint {
         if (current.state !== "fresh") return "okx_current_failed";
         return history.state === "fresh" ? "fresh" : "okx_history_failed";
       }
-      if (job === "x") return (await refreshXActivity()).state;
+      if (job === "x" || job === "btc7875") return (await refreshXActivity(job === "x" ? xChannel : starChannel)).state;
       if (job === "trader-recovery") return recoverTraders(this.env.TRADER_RECOVERY_SECRET);
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);
       if (job === "daily") {

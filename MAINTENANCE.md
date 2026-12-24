@@ -81,7 +81,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 | --- | --- |
 | [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
 | [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
-| [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对 X 与 Telegram 最近连续两轮的状态和间隔。X 的 `stale` 表示仍有可读旧快照，Telegram 的 `idle` 表示当前无活跃投递任务。 |
+| [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
 
 HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。
@@ -106,9 +106,11 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 
 ## 补录公开动态
 
-btc7875 每天 UTC 01:31 读取公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss)和[公开列表](https://nitter.ip6arpa.uk/btc7875)获取候选 ID，再由 X oEmbed 验证作者、原文和链接。任一索引标记为回复、转发或引用的帖子都排除。只有一处可读取时，已核验的正文可以展示，配图标为待同步，后续采集核对一致后补齐。
+熬鹰（@thankUcrypto）在偶数分钟、星辰（@btc7875）在奇数分钟采集，沿用每分钟一次的 Cron。两者独立使用 D1 租约。生产首次启用时，发布采集器后在目标 D1 执行 [enable-x.sql](cloudflare/collector/enable-x.sql)，确认两次连续写入。网页依赖新增只读查询，先发布保留旧查询的私有 Worker 再合并网页改动。回退采集器时将新增的 btc7875 任务置为 hold，保留快照和历史记录。
 
-索引可能漏帖。没有新增时需在索引中找到原有最新帖并重新通过 X 验证。成功后快照有效至下一次日归档前，帖子时间保留原值。一次超过 8 条新候选时需人工核对。
+优先读取 X 公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss)和[公开列表](https://nitter.ip6arpa.uk/btc7875)发现候选 ID，由 X oEmbed 核对作者、原文和链接。排除回复、转发和引用。仅一个索引提供配图时先保留已核验的正文，两处核对一致后补图。网页只读 D1，较早的归档以短摘录和原帖链接展示。
+
+公开索引可能滞后或漏帖。没有新帖时需在索引中找到已知最新帖，避免重复请求 oEmbed。每轮最多核验 8 条，保留最近几条的重叠检查。连续失败 3 次暂停 5 分钟，5 次暂停 15 分钟，随后在下一个调度时段重试。遇到 429 时单独遵守该来源的 Retry-After。发布到入库的时间差只针对有首次记录的原帖。
 
 核验失败会保留旧快照并标为延迟，不计为当天新采集。当日归档报告不完整时，Cloudflare 采集器每 20 分钟通过原有 daily 租约补跑，不重复清理。恢复后核对当天的 `watch_daily`、`job/daily-archive` 和正式域名的归档健康检查。
 

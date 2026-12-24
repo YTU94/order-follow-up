@@ -56,7 +56,7 @@ npm run dev
 | OKX 带单 | 优先读取[公开带单仓位与历史](https://www.okx.com/docs-v5/en/#order-book-trading-copy-trading)。有监测来源的账户可补充公开快照，合约被隐藏时不推断标的。 |
 | 币安组合 | 仅在公开组合开启 `positionShow` 时读取官方持仓。开仓时间优先取仓位历史，通过成交量回溯的时间标为推算。组合收益率优先采用官网 30 天 ROI。快照后的成交单列，不改写快照数量。 |
 | 平仓与异动 | [熬鹰币安](https://www.binance.com/en/copy-trading/lead-details/5075281354358777856) 的平仓优先采用公开信号。监测平仓使用检测时间、平仓前的标记价和浮盈，交易所结算结果另行标注。 |
-| 公开动态 | 按[频道目录](lib/catalog.ts)读取原帖或[公开索引](https://qwer22.com/ao-ying)。[btc星辰](https://x.com/btc7875) 的主页缺少原创时间线时，通过公开索引发现帖子 ID 并向 X 核验原文。失败时保留存档，可按[原帖 ID 补录](MAINTENANCE.md#补录公开动态)。 |
+| 公开动态 | [熬鹰](https://x.com/thankUcrypto)和[btc星辰](https://x.com/btc7875)各约两分钟检查一次。优先读取公开原创时间线，也可通过免费索引发现候选 ID，向 X 核验后存入 D1。群消息及交易信号继续使用[原站公开栏目](https://qwer22.com/ao-ying)。见[采集和补录](MAINTENANCE.md#补录公开动态)。 |
 
 ### 如何读懂指标
 

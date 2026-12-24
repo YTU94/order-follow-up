@@ -119,8 +119,6 @@ export function qwerPerformance(payload: unknown, key: string): Performance | un
 }
 
 const promotions = /(?:\b(?:qq|wechat|whatsapp)\b|[QqＱｑ]{2}|二维码|二維碼|掃碼|扫码|邀请码|邀請碼|群号|群號|加群|进群|微信群|返佣|开户链接|注册返|首充|代理开户|广告|廣告|推广链接|qwer2[23]\.com|免费订阅|免費訂閱|查看更多热门KOL|飞书群|轉發來源|转发来源)/iu;
-const xPost = /^https:\/\/(?:www\.)?x\.com\/thankUcrypto\/status\/(\d{8,24})(?:[?#].*)?$/i;
-
 function plain(value: unknown) {
   return typeof value === "string" ? value.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim() : "";
 }
@@ -140,20 +138,9 @@ const mediaOrigin = "https://www.qwer22.com";
 const sourcePrefix = /^https:\/\/(?:www\.)?qwer22\.com(?=\/)/i;
 const signalImage = /^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/;
 
-function activityImages(row: Record<string, unknown>, channel: ActivitySource, id: string) {
+function activityImages(row: Record<string, unknown>, channel: ActivitySource) {
   const result = new Set<string>();
-  if (channel.kind === "post") {
-    for (const media of Array.isArray(row.media) ? row.media : []) {
-      for (const value of [media?.url, media?.previewUrl]) {
-        if (typeof value !== "string") continue;
-        const path = value.replace(sourcePrefix, "");
-        const match = /^\/api\/ao-ying\/x-media\?postId=(\d{8,24})&index=([0-3])$/.exec(path);
-        if (match?.[1] !== id) continue;
-        result.add(mediaOrigin + path);
-        break;
-      }
-    }
-  } else if (channel.kind === "signal") {
+  if (channel.kind === "signal") {
     for (const file of Array.isArray(row.media) ? row.media : []) {
       if (typeof file === "string" && signalImage.test(file)) result.add(mediaOrigin + "/api/ao-ying/trader-signal-media/" + file);
     }
@@ -190,9 +177,9 @@ export function qwerActivity(payload: unknown, channel: ActivitySource, offset =
   const body = object(payload);
   const key = channel.key;
   const messages = key === "statements" || key === "mute" || key === "position";
-  const posts = key === "x";
-  const field = posts ? "posts" : key === "statements" ? "messages" : key === "mute" ? "muteMessages" : key === "position" ? "positions" : "items";
-  if (!messages && !posts && body.channel !== key) throw new Error("Mismatched signal channel");
+  if (channel.kind === "post") throw new Error("Unexpected X channel");
+  const field = key === "statements" ? "messages" : key === "mute" ? "muteMessages" : key === "position" ? "positions" : "items";
+  if (!messages && body.channel !== key) throw new Error("Mismatched signal channel");
   if (body.status !== "ok" && body.status !== "delayed" && body.status !== "stale") throw new Error("Activity source unavailable");
   const observedAt = body.lastSyncAt ?? body.observedAt ?? body.checkedAt;
   const updatedAt = isoTime(observedAt);
@@ -200,26 +187,24 @@ export function qwerActivity(payload: unknown, channel: ActivitySource, offset =
   const usedIds = new Set<string>();
   const rows = list(body[field]).map(object);
   for (const row of rows) {
-    const href = posts && typeof row.url === "string" ? xPost.exec(row.url) : null;
     const postedAt = timeMs(row.postedAt ?? row.at);
-    const id = href?.[1] ?? row.id;
-    if (postedAt === null || postedAt > Date.now() + 60_000 || (posts && !href) ||
+    const id = row.id;
+    if (postedAt === null || postedAt > Date.now() + 60_000 ||
         (typeof id !== "string" && typeof id !== "number") || String(id).length > 100 || usedIds.has(String(id))) continue;
     const caption = withoutAttribution(row.text);
-    const text = [...activityText(caption, posts)];
-    const images = activityImages(row, channel, String(id));
+    const text = [...activityText(caption, false)];
+    const images = activityImages(row, channel);
     const count = channel.kind === "signal" && typeof row.imageCount === "number" && Number.isSafeInteger(row.imageCount) ? row.imageCount : 0;
     const pendingImages = Math.max(0, count - images.length);
-    if (!text.length && ((!href && !images.length && !pendingImages) || promotions.test(caption.replace(/[\s\p{Cf}]/gu, "")))) continue;
-    const max = posts ? 88 : 68;
+    if (!text.length && ((!images.length && !pendingImages) || promotions.test(caption.replace(/[\s\p{Cf}]/gu, "")))) continue;
+    const max = 68;
     const preview = text.slice(0, max).join("") + (text.length > max ? "…" : "");
     const claimedAuthor = plain(row.senderName ?? row.author);
-    const author = posts ? "@thankUcrypto" : claimedAuthor && !promotions.test(claimedAuthor) ? claimedAuthor.slice(0, 40) : channel.name;
-    const url = href ? `https://x.com/thankUcrypto/status/${href[1]}` : channel.source;
-    items.push({ id: String(id), author, preview, postedAt, url, images: images.length ? images : undefined,
+    const author = claimedAuthor && !promotions.test(claimedAuthor) ? claimedAuthor.slice(0, 40) : channel.name;
+    items.push({ id: String(id), author, preview, postedAt, url: channel.source, images: images.length ? images : undefined,
       pendingImages: pendingImages || undefined, context: key === "statements" ? statementContext(row.context) : undefined,
       bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
-    if(key==="x" || key==="statements") {
+    if(key==="statements") {
       const raw=String(row.text??"");
       rememberStatement(items.at(-1)!,activityText(raw,true),Boolean(row.forwarded || row.forwardFrom || row.isRetweet || row.quotedTweet));
     }
