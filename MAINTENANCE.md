@@ -106,6 +106,10 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 
 ## 补录公开动态
 
+btc7875 每天 UTC 01:31 读取公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss) 获取候选 ID，与[另一份公开列表](https://nitter.ip6arpa.uk/btc7875)核对帖子类型和配图，再由 X oEmbed 验证作者、原文和链接。索引可能漏帖。没有新增时需在索引中找到原有最新帖并重新通过 X 验证。成功后快照有效至下一次日归档前，帖子时间保留原值。一次超过 8 条新候选时需人工核对。
+
+核验失败会保留旧快照并标为延迟，不计为当天新采集。当日归档报告不完整时，Cloudflare 采集器每 20 分钟通过原有 daily 租约补跑，不重复清理。恢复后核对当天的 `watch_daily`、`job/daily-archive` 和正式域名的归档健康检查。
+
 1. 在 [@btc7875](https://x.com/btc7875) 逐条核对从最新存档至今的原创帖，排除引用、回复和转发。每帖一个参数，按逗号附上原图 URL，例如 `帖子ID,原图URL,原图URL`。每批最多 30 帖。
 2. 用 `node scripts/repair-btc7875.mjs 帖子ID,原图URL 帖子ID` 预览。X oEmbed 只能验证已知帖的作者、链接和正文，需人工核对原图与帖子是否对应。
 3. 确认后设置 `CLOUDFLARE_ACCOUNT_ID`、有 D1 写入权限的 `CLOUDFLARE_API_TOKEN` 和目标 `D1_DATABASE_ID`，在脚本名后、首个帖子参数前加 `--apply`。脚本按 ID 合并，更新首屏、当天快照和发言记录，保留历史日期，不触发清理或通知。[D1 Query API](https://developers.cloudflare.com/api/d1/methods/query/)

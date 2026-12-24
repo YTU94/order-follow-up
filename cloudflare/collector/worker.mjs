@@ -39,7 +39,7 @@ export class Collector extends WorkerEntrypoint {
       if (job === "daily") {
         const day = new Date(slot * 60000).toISOString().slice(0, 10);
         const scheduled = jobs(slot * 60000).due.includes("daily");
-        // The first handover may repair today's incomplete report, never repeat the retention sweep.
+        // A retry or first handover may repair today's report, never repeat the retention sweep.
         if (!scheduled && (await readArchiveReport(day))?.ok !== false) return "skipped";
         const rows = (await Promise.all([...profiles, ...channels].map(item =>
           this.ctx.exports.Collector.archive(item.key)))).flat();
@@ -87,8 +87,13 @@ export class Collector extends WorkerEntrypoint {
 export default {
   async scheduled({ scheduledTime, cron }, env, ctx) {
     if (cron !== "* * * * *" || !enabled(env)) throw Error("Invalid schedule or binding");
-    const { slot, due, initial } = jobs(scheduledTime);
-    const tasks = await useDatabase(env,()=> {
+    const { slot, due, initial, retryDay } = jobs(scheduledTime);
+    const tasks = await useDatabase(env,async () => {
+      if (retryDay) {
+        // An archive read failure must not block the minute's trader and polling jobs.
+        const report = await readArchiveReport(retryDay).catch(() => console.warn("Daily retry check failed"));
+        if (report?.ok === false) due.push("daily");
+      }
       const sqlite = d1();
       return sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (
         job IN (SELECT value FROM json_each(${JSON.stringify(due)})) OR (slot=-1 AND job IN (SELECT value FROM json_each(${JSON.stringify(initial)})))

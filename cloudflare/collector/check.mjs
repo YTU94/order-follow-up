@@ -14,7 +14,8 @@ test("Workers can reject redirects before sending bot credentials or following u
 test("UTC minutes cover every profile, stagger X and notifications, and archive once", () => {
   const counts = {};
   for (let slot = 0; slot < 1440; slot++) {
-    const { due, initial } = jobs(slot * 60000);
+    const { due, initial, retryDay } = jobs(slot * 60000);
+    assert.equal(retryDay, slot >= 100 && slot % 20 === 0 ? "1970-01-01" : undefined);
     assert.deepEqual(initial, slot > 91 && slot < 1439 ? ["preflight","daily"] : ["preflight"]);
     assert.notEqual(due.includes("x"), due.includes("telegram"));
     if (due.includes("daily")) assert.equal(slot, 91);
