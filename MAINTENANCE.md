@@ -73,6 +73,12 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 归档测试覆盖延迟快照替换、并发读取及 X 首屏回退。Telegram 测试使用模拟发送器覆盖订阅、阈值、冷却、并发、停推和补投。
 
+## 当前部署与退役条件
+
+- [网页](cloudflare/site/README.md#发布与采集交接)随 PR 合并自动发布。私有服务、采集器与 Pages 独立发布。Telegram 回调、订阅投递、两路 X 和每日归档已在 Cloudflare 运行。
+- 旧站仍执行四个币安补充任务（`binance/aoying-binance`、`binance/btc_xingchen`、`binance/liuyuan`、`binance/chaodi_jiedao`）及两个主任务（`shuangfantian`、`sky`），并核验币安交易员申请。以正式 D1 的 `cf_jobs.owner` 为准。未验证等价来源前保留旧队列、核验接口、中继与恢复密钥。
+- 只有新端能调度并完成对应任务时才可[逐项交接和回退](cloudflare/site/README.md#交接与回退)。最后一项通过连续两轮写入验收后，保留旧实例一个自然月。确认旧端核验、读写、重试与旧域名订阅管理均已妥善迁移，再撤销专用凭据。保留 ALTCHA、通知、跟单和 Telegram 所需密钥。
+
 ## 生产健康检查
 
 [Production health](.github/workflows/production-health.yml) 在 `main` 推送后等待正式域名从目标提交返回健康轮询和运行时版本 ID。每小时第 08、23、38、53 分钟检查币安采集，每天北京时间 10:17 检查当天归档。GitHub 定时运行可能延迟。失败会标红对应的 Actions 作业，告警接收使用仓库 Actions 通知设置。三项均可在 `main` 手动复查。发布另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)确认版本的流量比例。
@@ -86,7 +92,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。
 
-Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接时，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
+Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
 
 ## 采集与数据精度
 
@@ -95,11 +101,12 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 | 交易员仓位 | Cloudflare 每分钟检查已分配账户，Vercel 队列按 57 至 63 秒安排下一轮。原端首次采集导入已有样本和可读取的历史，移交给 Cloudflare 前需要已保存的基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
 | 币安官方补充数据 | 由原端按 `binance/<账户键>` 采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的实时仓位如未公开，沿用 Sky 的成交推算口径。两户的近 30 天平仓胜率按币安仓位 ID 去重，以完整平仓中平仓盈亏大于零的笔数除以完整平仓数，持平计入分母。历史缺页或样本盈亏缺失时显示缺失标记，币安业绩栏的胜率另列。 |
 | Sky株式会社 | `sky` 由 Vercel 主任务读取[公域组合](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)。币安隐藏实时仓位时，按公开订单和仓位历史推算。数量须从开仓成交或已知平仓点回放并对账，开仓前的成交已超出公开窗口时保留缺失值。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
-| X 和订阅 | 熬鹰 X 与通知任务各约每 2 分钟运行一次，交错执行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
+| X 和订阅 | 熬鹰 X 在偶数分钟运行，星辰 X 与通知任务在奇数分钟运行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
 | 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
 | 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |
 
-- Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 D1 存档。
+- 正式网页的[公共缓存](cloudflare/site/worker.mjs)按版本隔离，保鲜 20 秒，允许过期 60 秒内返回旧数据并刷新。带 Cookie、鉴权和 RSC 的请求跳过此缓存。排障使用健康接口核对 D1 时间。
+- 旧站 Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 D1 存档。
 - 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
 - 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。

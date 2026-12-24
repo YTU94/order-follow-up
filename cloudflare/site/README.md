@@ -7,9 +7,9 @@
 ## 当前交接范围
 
 - 网页、RSC、脚本、样式、站点地图和分享图片来自 Cloudflare。12 张分享图在构建时生成。在线生成专题图片曾触发错误 1102。公开页面不缓存浏览器隐私数据。
-- 仓位、历史、持仓过程、共识、交易员时间线从 D1 只读视图读取。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。btc7875 只展示最近保存的结果。
-- OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
-- btc7875 在 UTC 01:31 日归档时读取 X 公开原创时间线，缺失时按[公开索引与原帖核验规则](../../MAINTENANCE.md#补录公开动态)采集。失败保留上次快照。当日报告不完整时，每 20 分钟检查并补跑，清理只在 01:31 执行。
+- 仓位、历史、持仓过程、共识、交易员时间线从 D1 只读视图读取。动态优先读取存档，支持的分页和过期动态由原有公开来源读取，失败保留可用存档。两个 X 账号均从 D1 读取。
+- [独立采集器](../collector/jobs.mjs)每分钟调度账户，按 `cf_jobs` 归属执行。熬鹰 X 在偶数分钟，星辰 X 和订阅在奇数分钟。交易历史约每四分钟刷新，存在游标或失败时继续补采。
+- 两路 X 按[公开索引与原帖核验规则](../../MAINTENANCE.md#补录公开动态)采集，失败保留上次快照。UTC 01:31 执行日归档与清理，当日报告不完整时每 20 分钟检查并补跑归档。
 - 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。
 - 申请追踪时，币安的名称搜索与详情核验由现有 Vercel 币安采集服务的 `POST /api/trader-requests/verify` 执行。私有 Worker 先校验并消费验证码，仅发送公开名称或 ID 与时间戳，用双方已有的 `D1_RELAY_KEY` 生成用途独立的签名，有效期 30 秒。OKX 核验和所有申请写入仍在私有 Worker。首次发布先启用 Vercel 核验接口，再发布私有 Worker。历史页经 `ArchiveReader` 读取公开申请摘要。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
@@ -54,7 +54,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 
 | 发布对象 | 触发方式和核对项 |
 | --- | --- |
-| 网页 `aoying-position-watch` | `origin/main` 推送触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
+| 网页 `aoying-position-watch` | Workers Builds 的 PR 预览默认执行 `npm run build`，检测到 `WORKERS_CI_BRANCH` 后进入 `build:cf` 生成 OpenNext 入口。预览仅核对构建与静态资源，不绑定生产服务，不接收 Telegram 回调。依赖 D1 或私有服务的页面和接口会返回 503。合并到 `origin/main` 触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
 | 私有服务 `aoying-position-watch-private` | 独立使用 `cloudflare/private/wrangler.jsonc` 发布。关闭公网入口，通过 `PRIVATE_API` 调用；改动接口时先发布兼容现有调用方的服务。 |
 | 采集器 `aoying-position-watch-collector` | 独立使用 `cloudflare/collector/wrangler.jsonc` 发布。关闭公网入口，每分钟 Cron；核对任务归属、两轮连续写入和历史进度。 |
 | Pages `aywatch` | 独立上传 Pages 入口与静态图，`SITE` 绑定生产网页 Worker。网页更新自动通过绑定生效，Pages 自身改动按[入口发布步骤](#aywatchpagesdev)验收。 |
@@ -63,9 +63,11 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 2. `main` 推送的 Actions 作业携带期望的 SHA 请求正式域名。只有返回该 SHA、有效的运行时版本 ID 和健康轮询才会通过。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
 3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
-[vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。所有币安任务由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、币安停更告警、在途请求及重试队列，确认旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
+[vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。所有币安任务由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、币安停更告警、在途请求及重试队列，确认币安申请核验已迁走、旧域名订阅管理已有安排且旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 
-按 cf_jobs 的实际 owner 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的监测仓位与可用历史可逐户交接。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天和 Sky株式会社的主任务由原端采集，遵循币安公域可见范围。
+按 `cf_jobs.owner` 判定归属。熬鹰币安、btc星辰、鎏渊、Eth孙满仓的主任务已交给 Cloudflare。原端只为已显式分配的 `binance/<账户键>` 保存公开成交簿及官方组合数据，不计算仓位事件。新端读取成交簿和 90 秒内的组合补充数据，监测仓位由新端独立读取。爽翻天和 Sky株式会社的主任务由原端采集，遵循币安公域可见范围。
+
+以下三步仅适用于上述四户主任务的交接与回退。剩余六个任务须先验证公开数据源，四个带 `binance/` 前缀的任务还须接入新调度器，单改归属会停采。
 
 1. 核对主线已上线、双方使用同一 D1，探针与原端仓位、历史一致。确认补充任务存在并分配给原端，主任务还在原端时不会重复获取。
 2. 在原采集完成后，把该账户从 vercel 改为 hold。等旧请求结束，核对上轮快照未变、原端已跳过、成交簿和补充数据可读。确认没有活跃租约后把主任务改为 cloudflare。连续核对两轮、历史刷新、持仓过程与消息积压。
@@ -82,7 +84,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 SELECT job, owner, slot, leased_until > strftime('%Y-%m-%dT%H:%M:%f000Z') AS busy, finished_at, state, prior_at, prior_state
 FROM cf_jobs ORDER BY job;
 SELECT feed_key, collected_at, packet->'current'->>'state', packet->'history'->>'state', packet->>'state'
-FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key='activity/x';
+FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key IN ('activity/x','activity/btc7875');
 ```
 
 [免费版限制](https://developers.cloudflare.com/workers/platform/limits/) 按账户和单次调用计算。短窗口回归不能证明 CPU P99、全天余量或连续 72 小时稳定性。保留故障响应和源状态，不得据此声称已完全脱离 Vercel。
