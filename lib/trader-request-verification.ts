@@ -25,6 +25,19 @@ export function parseBinanceTraderName(input: unknown) {
   return name.length > 0 && name.length <= 80 && !/\p{Cc}/u.test(name) ? name : null;
 }
 
+export function parseTraderTarget(input: Record<string, unknown> | null) {
+  if (input?.traderName === undefined) return parseTraderRequestIdentity(input?.platform, input?.traderId);
+  const name = input.platform === "binance" ? parseBinanceTraderName(input.traderName) : null;
+  return name ? { platform: "binance" as const, name } : null;
+}
+
+export type TraderTarget = NonNullable<ReturnType<typeof parseTraderTarget>>;
+
+export async function verifyPublicTrader(target: TraderTarget) {
+  if ("name" in target) return verifyBinanceTraderName(target.name);
+  return { ...await verifyTraderRequest(target), traderId: target.traderId };
+}
+
 function verificationUrl({ platform, traderId }: TraderRequestIdentity) {
   if (platform === "binance") {
     const url = new URL("https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/detail");

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { archiveReader, publicStatement, restrictArchiveStatement } from "../../lib/d1-public.ts";
 import { withD1 } from "../../lib/d1.ts";
+import { listTraderRequests } from "../../lib/trader-request-store.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import "./statements.mjs";
 import { postgresRecovery, snapshot, verify } from "./snapshot.mjs";
@@ -30,6 +31,26 @@ test("preserves exact values, verifies all rows, and rejects table or content ch
   assert.match(recovery, /EXISTS \(SELECT FROM public\."example"\)/);
   assert.match(recovery, /'some''one', '9007199254740993', NULL/);
   assert.match(recovery, /setval\('public\."example_id_seq"', 9007199254740995, true\)/);
+});
+
+test("request history reads only the public nomination summary through the site's archive binding", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  const reader = archiveReader({ async query({ text, params }) { return db.prepare(text).all(...params); } });
+  const list = () => withD1(reader, listTraderRequests);
+  assert.deepEqual(await list(), []);
+  const first = "2026-12-15T06:32:43.305Z", latest = "2026-12-16T10:30:00.000Z";
+  const insert = db.prepare("INSERT INTO trader_tracking_requests VALUES (?,?,?,?,?,?)");
+  insert.run("okx", "10D55B51A3A16F9D", null, first, 1, null);
+  insert.run("binance", "5346049371556180737", "先及格", first, 2, latest);
+  assert.deepEqual(await list(), [
+    { platform: "binance", traderId: "5346049371556180737", name: "先及格", submissionCount: 2, lastSubmittedAt: latest },
+    { platform: "okx", traderId: "10D55B51A3A16F9D", name: null, submissionCount: 1, lastSubmittedAt: first },
+  ]);
+  for (const text of ["SELECT * FROM trader_tracking_requests", "SELECT signature FROM trader_request_challenges"]) {
+    assert.throws(() => reader.query({ text, params: [] }), /Invalid archive read/);
+  }
 });
 
 test("one indexed archive query serves an account switch, preserving sources, mixed close events and cursors", async t => {

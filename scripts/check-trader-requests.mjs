@@ -4,7 +4,57 @@ import { neonConfig } from "@neondatabase/serverless";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/trader-requests/route.ts";
+import { POST as lookup } from "../app/api/trader-requests/verify/route.ts";
+import { verifySubmittedTrader } from "../lib/trader-request-relay.ts";
 import { listTraderRequests } from "../lib/trader-request-store.ts";
+
+test("the private Worker delegates only the signed Binance lookup and validates the result", async t => {
+  const key = "37".repeat(32), name = "先及格", traderId = "5346049371556180737";
+  const target = { platform: "binance", name };
+  t.mock.property(process, "env", { ...process.env, CF_PRIVATE_SERVICE: "1", VERCEL_ENV: "production", D1_RELAY_KEY: key });
+  let sent, override;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const path = new URL(url);
+    calls.push(path.hostname);
+    if (path.hostname === "aoying-position-watch.vercel.app") {
+      sent = new Request(url, options);
+      return override ?? lookup(sent.clone());
+    }
+    const row = { nickname: name, leadPortfolioId: traderId, portfolioType: "PUBLIC" };
+    const data = options.method === "POST" ? { total: 1, list: [row] } : row;
+    return Response.json({ code: "000000", success: true, data });
+  });
+  const verified = { state: "verified", traderId, name };
+  assert.deepEqual(await verifySubmittedTrader(target), verified);
+  assert.deepEqual(calls, ["aoying-position-watch.vercel.app", "www.binance.com", "www.binance.com"]);
+  assert.equal(sent.redirect, "error");
+  assert.equal(sent.cache, "no-store");
+  assert.deepEqual([...sent.headers.keys()].sort(), ["authorization", "content-type"]);
+  assert.ok(!sent.headers.get("authorization").includes(key));
+  const body = await sent.json();
+  assert.deepEqual(body, { platform: "binance", traderName: name, at: body.at });
+  for (const patch of [{ traderName: "其他" }, { at: body.at - 60000 }, { platform: "okx" }]) {
+    const res = await lookup(new Request(sent.url, { method: "POST", headers: sent.headers, body: JSON.stringify({ ...body, ...patch }) }));
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+  }
+  assert.equal(calls.length, 3);
+  const byId = { platform: "binance", traderId };
+  assert.deepEqual(await verifySubmittedTrader(byId), verified);
+  for (const state of ["ambiguous", "not_found"]) {
+    override = Response.json({ state });
+    assert.deepEqual(await verifySubmittedTrader(target), { state });
+  }
+  for (const bad of [{ ...verified, name: "其他" }, { ...verified, traderId: "invalid" }, { state: "unexpected" }]) {
+    override = Response.json(bad);
+    assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
+  }
+  override = Response.json({ ...verified, traderId: "42" });
+  assert.deepEqual(await verifySubmittedTrader(byId), { state: "unavailable" });
+  override = new Response(null, { status: 503 });
+  assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
+});
 
 test("tracking requests count verified submissions by account and reject replayed proofs", async t => {
   const oldFetch = neonConfig.fetchFunction;
@@ -78,14 +128,14 @@ test("tracking requests count verified submissions by account and reject replaye
   }));
   const reply = async (response, status, body) => {
     assert.equal(response.status, status);
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.deepEqual(await response.json(), body);
   };
   const submission = { platform: "binance", traderName: ` ${trader.nickname} ` };
   async function prove() {
     const response = await GET();
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
     const challenge = await response.json();
     const solution = await solveChallenge({ challenge, deriveKey });
     assert.ok(solution);

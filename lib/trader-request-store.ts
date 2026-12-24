@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { db } from "./db.ts";
 import { d1, d1Timestamp, statement as st } from "./d1.ts";
+import { publicStatement } from "./d1-public.ts";
 import type { TraderRequestPlatform } from "./trader-request-verification.ts";
 
 let schema: Promise<void> | undefined;
@@ -76,15 +77,13 @@ export type TraderRequestSummary = {
 
 export async function listTraderRequests(): Promise<TraderRequestSummary[]> {
   const sqlite = d1();
-  const query = `SELECT platform, trader_id, trader_name, submission_count, COALESCE(last_submitted_at, verified_at) AS submitted_at
-    FROM trader_tracking_requests
-    ORDER BY submission_count DESC, submitted_at DESC, platform, trader_id`;
+  const query = publicStatement("traderRequests");
   let rows;
-  if (sqlite) rows = await sqlite.query({ text: query, params: [] });
+  if (sqlite) rows = await sqlite.query(query);
   else {
     const sql = db();
     await prepare(sql);
-    rows = await sql.query(query);
+    rows = await sql.query(query.text);
   }
   return rows.map(row => ({
     platform: row.platform,

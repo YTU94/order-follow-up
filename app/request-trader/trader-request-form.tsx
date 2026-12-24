@@ -167,7 +167,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
         <h2 id="request-history-title">{t("历史申请记录")}</h2>
         <Refresh busy={refreshing} onClick={refresh} />
       </header>
-      <table aria-labelledby="request-history-title">
+      <table className="positions-table" aria-labelledby="request-history-title">
         <thead><tr>
           <th scope="col" className="request-platform">{t("交易平台")}</th>
           <th scope="col">{t("交易员")}</th>
@@ -185,7 +185,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
                 {row.name && <small className="request-trader-id">{row.traderId}</small>}
               </th>
               <td><time dateTime={row.lastSubmittedAt}>{submissionTime.format(new Date(row.lastSubmittedAt))}</time></td>
-              <td className="request-count">{row.submissionCount}</td>
+              <td className="request-count numeric-cell">{row.submissionCount}</td>
             </tr>;
           }) : <tr><td className="request-history-message" colSpan={4}>
             <span role="status">{t(requests ? "暂无申请记录。" : "暂时无法读取申请记录，请刷新重试。")}</span>
