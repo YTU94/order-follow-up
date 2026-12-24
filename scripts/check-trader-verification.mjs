@@ -82,6 +82,12 @@ for (const detail of [similar, { ...trader, nickname: similar.nickname }, { ...t
   assert.deepEqual(requests, ["search", "detail"]);
 }
 
+// A truncated response cannot establish absence or uniqueness.
+for (const data of [{ total: 2, list: [trader] }, { total: 61, list: Array(20).fill(similar) }]) {
+  const result = await verifyBinanceTraderName(trader.nickname, async () => Response.json(binanceResponse(data)));
+  assert.deepEqual(result, { state: "unavailable" });
+}
+
 const stats = { winRatio: "0", profitDays: "0", lossDays: "0" };
 assert.deepEqual(await verifyTraderRequest(okx, fixture({ code: "0", data: [stats] })), { state: "verified" });
 assert.deepEqual(await verifyTraderRequest(okx, fixture({ code: "59269", data: [] })), { state: "not_found" });

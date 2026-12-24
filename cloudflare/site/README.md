@@ -108,6 +108,12 @@ node scripts/verify-live.mjs https://aywatch.pages.dev d1
 
 以下版本号、检查结果和回退方案对应当时的部署。当前操作请参考上方的[发布与采集交接](#发布与采集交接)和[交接与回退](#交接与回退)。
 
+### 2026-12-24 币安来源复核
+
+隔离 Worker 只读检查了[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617)的公开组合。用[申请核验代码](../../lib/trader-request-verification.ts)按名称搜索、按 ID 请求详情，另按[采集器口径](../../lib/upstream.ts)查看首份成交、仓位历史和 30 天业绩。这五项均返回 HTTP 403，核验结果为 `unavailable`。未绑定生产数据库或通知渠道，未创建申请，探针已移除。
+
+因此保留签名核验和六项原端采集。复验时先在隔离 Worker 确认同一公开名称、ID、可见范围，再比对成交时间、数量精度、方向、去重、历史分页、收益率、保证金和快照时效。任一拒绝、缺页或数据不符都停止切换。运行 `node --test scripts/check-trader-verification.mjs scripts/check-trader-requests.mjs scripts/check-copy-trades.mjs` 核对失败展示、验证码与计数。测试数据不能证明线上来源等价。
+
 ### 2026-12-21 Pages 入口
 
 上线版本 `cb5512c3`，对应网页 Worker `c8a12610`。6 个账户、5 个历史入口和 8 个动态频道回归通过，11 张分享图与构建结果一致。登录初始化返回 200，异域 POST 返回 403。归档为 24/24。

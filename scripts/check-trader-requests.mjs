@@ -17,6 +17,7 @@ test("the private Worker delegates only the signed Binance lookup and validates 
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const path = new URL(url);
     calls.push(path.hostname);
+    if (path.hostname === "www.okx.com") return Response.json({ code: "0", data: [{ winRatio: "0", profitDays: "0", lossDays: "0" }] });
     if (path.hostname === "aoying-position-watch.vercel.app") {
       sent = new Request(url, options);
       return override ?? lookup(sent.clone());
@@ -52,11 +53,19 @@ test("the private Worker delegates only the signed Binance lookup and validates 
   }
   override = Response.json({ ...verified, traderId: "42" });
   assert.deepEqual(await verifySubmittedTrader(byId), { state: "unavailable" });
-  override = new Response(null, { status: 503 });
-  assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
+  for (const status of [403, 503]) {
+    override = new Response(null, { status });
+    assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
+  }
+  const okx = { platform: "okx", traderId: "10D55B51A3A16F9D" };
+  const start = calls.length;
+  assert.deepEqual(await verifySubmittedTrader(okx), { state: "verified", traderId: okx.traderId });
+  assert.deepEqual(calls.slice(start), ["www.okx.com"]);
 });
 
-test("tracking requests count verified submissions by account and reject replayed proofs", async t => {
+for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups count verified submissions once and reject replayed proofs`, async t => {
+  t.mock.property(process, "env", { ...process.env, CF_PRIVATE_SERVICE: relay ? "1" : "0",
+    VERCEL_ENV: "production", D1_RELAY_KEY: "37".repeat(32) });
   const oldFetch = neonConfig.fetchFunction;
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.CRON_SECRET = "trader-request-fixture";
@@ -103,9 +112,12 @@ test("tracking requests count verified submissions by account and reject replaye
     requests.set(identity, { platform, id, name, count });
     return sqlResult("submission_count", 23, [[String(count)]]);
   };
+  let blocked = false;
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
+    if (relay && url.hostname === "aoying-position-watch.vercel.app") return lookup(new Request(input, options));
     assert.equal(url.hostname, "www.binance.com");
+    if (blocked) return new Response("Forbidden", { status: 403 });
     if (url.pathname.endsWith("/home-page/query-list")) {
       assert.equal(options.method, "POST");
       const { nickname } = JSON.parse(options.body);
@@ -176,6 +188,12 @@ test("tracking requests count verified submissions by account and reject replaye
     { id: trader.leadPortfolioId, proofCount: 2 }, { nickname: "爽翻", proofCount: 3 }, { nickname: "同名交易员", proofCount: 4 },
     { id: similar.leadPortfolioId, proofCount: 5 },
   ]);
+  blocked = true;
+  for (const target of [{ traderName: trader.nickname }, { traderId: trader.leadPortfolioId }]) {
+    const attempt = { platform: "binance", ...target, captcha: base64(await prove()) };
+    await reply(await submit(attempt), 503, { error: "platform_unavailable" });
+    await reply(await submit(attempt), 409, { error: "captcha_reused" });
+  }
   assert.deepEqual(await listTraderRequests(), [{
     platform: "binance", traderId: trader.leadPortfolioId, name: trader.nickname,
     submissionCount: 2, lastSubmittedAt: "2026-12-16T14:00:00.000Z",
