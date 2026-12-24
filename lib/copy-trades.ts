@@ -108,12 +108,17 @@ export function enrichOpenings(snapshot: Snapshot, book: TradeBook) {
 
 export function okxTrades(current?: Snapshot | null, history?: Snapshot | null): CopyTrade[] {
   const trades: CopyTrade[] = [];
+  // The same subposition can appear in both snapshots while a close is syncing.
+  const opened = new Set<string>();
   for (const snapshot of [current, history]) {
     if (!snapshot) continue;
     for (const p of snapshot.positions) {
       if ((p.source ?? snapshot.source) !== "OKX 公开接口" || !p.side || !p.quantity || p.quantity <= 0) continue;
       const { instrument, side, unit, quantity } = p;
-      if (p.openedAt) trades.push({ instrument, side, unit, quantity, increase: true, at: p.openedAt, price: p.entry });
+      if (p.openedAt && !opened.has(p.id)) {
+        opened.add(p.id);
+        trades.push({ instrument, side, unit, quantity, increase: true, at: p.openedAt, price: p.entry });
+      }
       if (p.closedAt) trades.push({ instrument, side, unit, quantity, increase: false, at: p.closedAt, price: p.price });
     }
   }

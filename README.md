@@ -11,7 +11,7 @@
 | 入口 | 可以做什么 |
 | --- | --- |
 | [仓位概览](https://linyi798.xyz/) | 切换账户，按合约和方向筛选持仓，查看资金占比、多空共识和持仓过程，生成战报。 |
-| [历史记录](https://linyi798.xyz/history) | 分页查看平仓记录，对照交易所成交、公开信号和监测时间。 |
+| [交易历史](https://linyi798.xyz/history) | 在平仓记录、[最近交易](https://linyi798.xyz/history?tab=trades)和[仓位变动](https://linyi798.xyz/history?tab=changes)之间切换，按合约和方向筛选。 |
 | [公开动态](https://linyi798.xyz/activity) | 浏览 X 原帖、群消息和交易员信号，按时间轴核对发言与仓位变化。 |
 | [通知渠道](https://linyi798.xyz/notifications) | 选择多位交易员或一个标的，设置仓位数量变动阈值，发送测试通知。 |
 | [我的跟单](https://linyi798.xyz/my-follows) | 从持仓行点击「我跟了」，保存模拟仓位、跟踪盈亏或开启逃顶提醒。 |
@@ -20,7 +20,7 @@
 
 ### 搜索入口
 
-可按[标的](https://linyi798.xyz/watch/btc)、[交易员](https://linyi798.xyz/trader/aoying)或[仓位方向](https://linyi798.xyz/strategy/short)进入专题。专题展示各账户最近一页历史。要继续翻页，可通过 `?account=` 进入指定账户的看板，例如[熬鹰的 OKX 历史记录](https://linyi798.xyz/history?account=aoying-okx)。
+可按[标的](https://linyi798.xyz/watch/btc)、[交易员](https://linyi798.xyz/trader/aoying)或[仓位方向](https://linyi798.xyz/strategy/short)进入专题。专题展示各账户最近一页历史。要继续翻页，可通过 `?account=` 进入指定账户的看板，例如[熬鹰的 OKX 交易历史](https://linyi798.xyz/history?account=aoying-okx)。
 
 公开页面提供服务端 HTML、规范网址和分享摘要。[站点地图](https://linyi798.xyz/sitemap.xml) 列出公开页面，[llms.txt](https://linyi798.xyz/llms.txt) 汇总栏目与口径，[robots.txt](https://linyi798.xyz/robots.txt) 声明抓取规则。
 

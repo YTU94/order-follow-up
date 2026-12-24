@@ -44,6 +44,7 @@ if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
 }
 assert.match(homeHtml, /熬鹰仓位观察/);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
+assert.doesNotMatch(homeHtml, /class="position-changes"/);
 const consensus = await get('/api/consensus');
 assert.equal(consensus.status, 200);
 if(expectedArchive) assert.equal(consensus.headers.get('x-aoying-source'),expectedArchive);
@@ -99,7 +100,8 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/history?account=aoying-okx']) {
+for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/history?account=aoying-okx',
+  '/history?account=aoying-okx&tab=trades', '/history?account=liuyuan&tab=changes']) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
@@ -108,9 +110,16 @@ for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/histo
     assert.doesNotMatch(html, /t\.me\/s\/|Telegram @/);
   }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-  assert.equal(canonical, siteUrl + path);
   const url = new URL(path, base);
+  const tab = url.searchParams.get('tab');
+  url.searchParams.delete('tab');
+  assert.equal(canonical, siteUrl + url.pathname + url.search);
   const { view, channel } = resolveSection(url.pathname.split('/').filter(Boolean));
+  if (view === 'history') {
+    const label = tab === 'trades' ? '最近交易' : tab === 'changes' ? '仓位变动' : '平仓记录';
+    assert.equal(html.match(/<a [^>]*aria-current="location"[^>]*>([^<]+)<\/a>/)?.[1], label, path);
+    assert.equal(html.includes('class="position-changes"'), Boolean(tab), path);
+  }
   const profile = profiles.find(p => p.key === url.searchParams.get('account')) ?? defaultProfile;
   const title = pageTitle(view, profile, channel);
   assert.ok(html.includes('<title>' + title + '</title>'), path);

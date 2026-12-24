@@ -15,7 +15,7 @@ import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import { mergeChanges, type Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
-import { dashboardMetadata, defaultProfile, hasChanges, hasHistory, myFollowsPath, pageHref, pageTitle, siteName, siteUrl, type View } from "../lib/site";
+import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, siteName, siteUrl, type View } from "../lib/site";
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -23,7 +23,7 @@ import {
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
+import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges } from "./position-changes";
@@ -86,6 +86,12 @@ function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   for (const row of page.positions) known.set(key(row), row);
   return { ...page, positions: [...known.values()] };
 }
+
+const historyTabs = [
+  { key: "closed", label: "平仓记录" },
+  { key: "trades", label: "最近交易" },
+  { key: "changes", label: "仓位变动" },
+] as const;
 
 function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile; channel: Channel }) {
   const { title, description, canonical } = dashboardMetadata(view, profile, channel);
@@ -168,18 +174,26 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   }
   const history = view === "history";
   const isPosition = view === "overview" || history;
-  const feed: Feed = history ? "history" : "current";
-  const url = isPosition ? `/api/positions?account=${selected.key}&feed=${feed}` : null;
-  const overview = useMemo(() => view === "overview" ? overviewLoader(selected.key) : undefined, [view, selected.key]);
+  const tabs = params.getAll("tab");
+  const requestedTab = tabs.length === 1 ? tabs[0] : undefined;
+  const tab = history ? historyTab(selected, requestedTab) : undefined;
+  const details = tab === "trades" || tab === "changes";
+  const url = isPosition && !details ? `/api/positions?account=${selected.key}&feed=${history ? "history" : "current"}` : null;
+  // The bell and both event views share the same account snapshot and one archive read.
+  const overview = useMemo(() => view === "overview" || details ? overviewLoader(selected.key) : undefined, [view, details, selected.key]);
   const seeded = selected.key === initialProfile.key;
   const { reading, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
     seeded ? position : undefined, overview?.current);
-  const showChanges = view === "overview" && hasChanges(selected);
-  const changes = useFeed<ChangesPage>(showChanges ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
+  const changes = useFeed<ChangesPage>(overview ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
     mergeChanges, seeded ? initialChanges : undefined, overview?.changes);
   const summary = useFeed<Consensus>(consensus ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
-  const updatedAt = snapshot?.updatedAt ?? null;
+  const events = changes.reading?.snapshot;
+  const trades = tab === "trades";
+  const activeState = trades && events?.tradesStale ? "stale" : details ? changes.reading?.state : reading?.state;
+  const updatedAt = trades ? events?.trades?.[0]?.at : details ? events?.checkedAt : snapshot?.updatedAt;
+  const source = trades ? selected.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录" :
+    details && events ? events.source ?? "公开仓位与交易信号" : snapshot?.source;
   const rows = snapshot?.positions ?? [];
   const performance = snapshot?.performance;
   const closed30d = snapshot?.closed30d;
@@ -197,6 +211,10 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
       localStorage.removeItem("pw.watch.last");
     } catch {}
     function openLegacyLink() {
+      if (view === "overview" && window.location.hash === "#changes") {
+        window.location.replace(historyHref(selected.key, "changes", initialQuery) + "#changes");
+        return;
+      }
       if (window.location.hash === "#my-follows") {
         window.location.replace(myFollowsPath);
         return;
@@ -212,15 +230,16 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     openLegacyLink();
     window.addEventListener("hashchange", openLegacyLink);
     return () => window.removeEventListener("hashchange", openLegacyLink);
-  }, [selected.key]);
+  }, [selected.key, view, initialQuery]);
 
   const signalHistory = history && selected.key === "aoying-binance";
   const periods = selected.reconstructPositions ? [7, 30, 90, 0] : !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
   const period = periods.includes(days) ? days : 30;
   const daysAgo = period === 0 ? 0 : Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
-  const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) &&
-    (direction === "all" || row.side === direction) && (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term)))
+  const matches = (row: Pick<Position, "instrument" | "side">) => (direction === "all" || row.side === direction) &&
+    (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term));
+  const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) && matches(row))
     .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? 0));
   const margin = sumOf(rows, "margin");
   const share = rows.every(row => row.margin !== null && row.margin > 0)
@@ -234,18 +253,19 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const moreVisible = filtered.length > limit;
 
   const hero = view !== "activity" && <DashboardHero
-    title={view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("已平仓记录")}` :
+    title={view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
       selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
-    description={t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : view === "overview" && selected.key === defaultProfile.key ?
+    description={t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
+      "按合约和方向核对交易时间、仓位变化与平仓结果。" : selected.key === defaultProfile.key ?
       "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
   </DashboardHero>;
 
-  return <DashboardLayout view={view} account={selected.key} visitFeed={showChanges ? changes : undefined} actions={isPosition && <>
-    <div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
+  return <DashboardLayout view={view} account={selected.key} visitFeed={overview ? changes : undefined} actions={isPosition && <>
+    <div className="top-status" aria-live="polite"><Status {...statusOf(activeState)} /></div>
     {(!unsupported || consensus) && <Refresh busy={refreshing || changes.refreshing || summary.refreshing} onClick={() => {
-      void load();
-      if (showChanges) void changes.load();
+      if (!details) void load();
+      if (overview) void changes.load();
       if (consensus) void summary.load();
     }} />}
   </>}>
@@ -266,19 +286,21 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
           </Link>
         </div>
         <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
-          {profiles.map(profile => <Link prefetch={false} key={profile.key} href={pageHref(view, profile.key)} scroll={false} onNavigate={event => {
-            event.preventDefault();
-            const href = pageHref(view, profile.key);
-            if (href === location.pathname + location.search + location.hash) return;
-            if (profile.key !== selected.key) switchTrader(profile.key);
-            window.history.pushState(null, "", href);
-            setActiveKey(profile.key);
-            document.title = pageTitle(view, profile, channel, t);
-          }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
-            <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
-            <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
-            {profile.key === selected.key && <Check size={15} className="profile-check" />}
-          </Link>)}
+          {profiles.map(profile => {
+            const href = tab && tab === requestedTab ? historyHref(profile.key, tab) : pageHref(view, profile.key);
+            return <Link prefetch={false} key={profile.key} href={href} scroll={false} onNavigate={event => {
+              event.preventDefault();
+              if (href === location.pathname + location.search + location.hash) return;
+              if (profile.key !== selected.key) switchTrader(profile.key);
+              window.history.pushState(null, "", href);
+              setActiveKey(profile.key);
+              document.title = pageTitle(view, profile, channel, t);
+            }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
+              <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
+              <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
+              {profile.key === selected.key && <Check size={15} className="profile-check" />}
+            </Link>;
+          })}
         </div>
       </section>
 
@@ -309,13 +331,27 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
       </div>}
 
       <div className="workspace">
-        <section className="panel positions-panel" aria-labelledby="positions-title" data-account={selected.key} data-feed-state={reading?.state}>
-          <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
+        <section className="panel positions-panel" id={tab === "changes" ? "changes" : undefined}
+          aria-labelledby={history ? "active-history-tab" : "positions-title"} data-account={selected.key} data-feed-state={activeState}>
+          {tab && <nav id="positions-title" className="history-tabs" aria-label={t("交易历史")}>
+            {historyTabs.map(item => {
+              if (item.key === "closed" && !hasHistory(selected)) return null;
+              const active = tab === item.key;
+              const href = historyHref(selected.key, item.key, initialQuery);
+              return <Link key={item.key} href={href} prefetch={false} scroll={false}
+                id={active ? "active-history-tab" : undefined} aria-current={active ? "location" : undefined}
+                onNavigate={event => {
+                  event.preventDefault();
+                  if (!active) window.history.pushState(null, "", href);
+                }}>{t(item.label)}</Link>;
+            })}
+          </nav>}
+          {!details && <div className="panel-heading"><div>{!history && <h2 id="positions-title">{t("当前仓位")}</h2>}
             <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
-            {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>
+            {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>}
           {reconstructed && <p className="stale-note">{t("币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。")}</p>}
           {!unsupported && <div className="filters">
-            {history && <div className="segments" role="group" aria-label={t("平仓时间范围")}>{periods.map(day =>
+            {tab === "closed" && <div className="segments" role="group" aria-label={t("平仓时间范围")}>{periods.map(day =>
               <button type="button" key={day} aria-pressed={period === day} onClick={() => { setDays(day); setLimit(15); }}>{day ? `${day} ${t("天")}` : t("全部")}</button>
             )}</div>}
             <label className="search"><Search size={17} /><input value={query} onChange={event => { setQuery(event.target.value); setLimit(15); }} placeholder={t("搜索合约")} aria-label={t("搜索合约")} /></label>
@@ -323,7 +359,8 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
               <option value="all">{t("全部方向")}</option><option value="long">{t("做多")}</option><option value="short">{t("做空")}</option>
             </Select>
           </div>}
-          {snapshot && filtered.length > 0 ? <PositionsTable key={view + selected.key} rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
+          {details ? <PositionChanges profile={selected} tab={tab} matches={matches} feed={changes} /> :
+          snapshot && filtered.length > 0 ? <PositionsTable key={view + selected.key} rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
               {!hiddenCurrent && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
@@ -337,18 +374,19 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
           }}>{moreVisible ? t("加载更多") : t("加载更早记录")}</button></div>}
           {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
           {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
-          {showChanges && <PositionChanges key={selected.key} profile={selected}
-            refreshFailed={changes.reading?.refreshFailed}
-            page={changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError} term={term} direction={direction} />}
+          {!history && !hiddenCurrent && <div className="panel-bottom">
+            <Link className="history-link" prefetch={false} href={historyHref(selected.key, "changes")}>
+              <History size={16} aria-hidden="true" />{t("查看仓位变动")}
+            </Link>
+          </div>}
         </section>
 
         <aside className="companion" aria-label={t("同步信息和公开动态")}>
           <section className="panel companion-card">
             <div className="companion-heading"><span className="icon-tile violet"><Database size={17} /></span><h2>{t("同步信息")}</h2></div>
-            <dl><div><dt>{t("数据渠道")}</dt><dd>{t(snapshot?.source ?? (unsupported ? "原页查看" : "等待数据"))}</dd></div>
-              {!!changes.reading?.snapshot?.trades?.length && <div><dt>{t("最新交易记录")}</dt>
-                <dd>{t(selected.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录")}</dd></div>}
-              <div><dt>{t("最后成功读取")}</dt><dd><time dateTime={updatedAt ?? undefined}>{timeText(updatedAt, language)}</time></dd></div>
+            <dl><div><dt>{t("数据渠道")}</dt><dd>{t(source ?? (unsupported ? "原页查看" : "等待数据"))}</dd></div>
+              <div><dt>{t(trades ? "最近交易时间" : "最后成功读取")}</dt>
+                <dd><time dateTime={typeof updatedAt === "number" ? new Date(updatedAt).toISOString() : updatedAt}>{timeText(updatedAt ?? null, language)}</time></dd></div>
               {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
             </dl>
             <div className="source-links">

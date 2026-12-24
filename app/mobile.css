@@ -56,7 +56,10 @@
   .mobile-ui .metric .report-trigger { position:absolute; top:0; right:0; width:44px; height:44px; font-size:0; justify-content:center; gap:0 }
   .mobile-ui .metric .report-trigger svg { width:17px; height:17px }
   .mobile-ui .metrics:not(.with-performance) .metric:has(.metric-number span:not(:empty)):nth-child(n+2) { flex-basis:40% }
-  .mobile-ui .positions-panel:has(.position-changes) .panel-heading p { display:none }
+  .mobile-ui .positions-panel:has(h2#positions-title) .panel-heading p { display:none }
+  .mobile-ui .history-tabs + .filters { padding-top: 10px }
+  .mobile-ui .history-link, .mobile-ui .position-changes :is(.report-trigger, .button) { min-height:44px }
+  .mobile-ui .panel-bottom:has(.history-link) { padding-block: 0 }
   .mobile-ui .profile-heading .profile-request-link { gap:2px }
   .mobile-ui .overview-intro .hero { border-radius:0 }
   .mobile-ui .consensus { padding:0 10px; border-top:1px solid var(--line) }

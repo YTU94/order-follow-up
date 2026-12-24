@@ -10,7 +10,7 @@ export function GET() {
     "> A read-only index of public crypto-trader positions, closed trades and activity. The HTML pages include source links, observation times and data availability. Display times are in Asia/Shanghai.", "",
     "## Positions and provenance", "",
     `- [仓位概览 · Current positions](${siteUrl}/): Use account links to inspect individual traders.`,
-    `- [已平仓记录 · Closed trades](${siteUrl}/history): Aoying Binance reports explicit close signals. Monitored snapshots can show a pre-close mark and unrealized P&L. Check the labels before citing figures.`,
+    `- [交易历史 · Trade history](${siteUrl}/history) includes closed positions, [recent trades](${siteUrl}/history?tab=trades) and [position changes](${siteUrl}/history?tab=changes). Monitored closes show pre-close marks and unrealized P&L. Check the source labels before citing figures.`,
     `- [数据来源 · Methods and sources](${siteUrl}/sources): Exchange records, monitored snapshots and estimates.`, "",
     "## Position topics", "",
     ...topics.map(topic => `- [${topic.name}](${siteUrl}${topicPath(topic)})`), "",
