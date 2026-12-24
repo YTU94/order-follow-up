@@ -58,16 +58,23 @@ export function visitPage(page: ChangesPage, visit: Visit, previous: Boundary) {
   const rows = afterVisit(changes, since);
   const unread = new Set(afterVisit(rows, visit.read));
   const readIds = new Set(visit.readIds);
+  const older = pageMissing(page, since) && (rows.length > 0 || page.changes.some(c => c.at > since.at));
   return {
     rows: rows.map(change => ({ change, id: changeKey(change), unread: unread.has(change) && !aliases(change).some(id => readIds.has(id)) })),
     latest: boundary(page, changes), recent: afterVisit(rows, previous).length,
-    moreUnread: pageMissing(page, visit.read), moreRecent: pageMissing(page, previous), older: pageMissing(page, since),
+    moreUnread: older && pageMissing(page, visit.read), moreRecent: older && pageMissing(page, previous), older,
   };
 }
 
 export function inboxRows(groups: { profile: Profile; data?: ReturnType<typeof visitPage> | null }[]) {
   return groups.flatMap(({ profile, data }) => (data?.rows ?? []).map(row => ({ ...row, profile })))
     .sort((a, b) => b.change.at - a.change.at || a.profile.key.localeCompare(b.profile.key) || a.id.localeCompare(b.id));
+}
+
+// Clear through the latest known snapshot, even if this tab is showing a stale or partial page.
+export function clearMessages(visit: Visit, latest = visit.last): Visit {
+  const end = advance(visit.last, { ...latest, seen: Math.max(visit.last.seen, latest.seen) });
+  return { last: end, read: end, since: end };
 }
 
 // A partial page can acknowledge individual events, but cannot move the account's read boundary.
