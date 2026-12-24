@@ -51,7 +51,7 @@ Telegram 请求超时、发送结果无法写回，或进程在实际发送前�
 
 - **P1 发布**　2026-12-09，`npm run build` 通过。生产域名切换到 `ada3816516e7566a7c870fa85918ce078425c1b8`，Vercel 部署为 `READY`，部署日志出现 Telegram 轮询完成记录。[P1 生产部署](https://vercel.com/ytu94s-projects/aoying-position-watch/By6Bsjh1ECaREe4GvAX9nUcv7JNG)
 - **P2 发布**　2026-12-09，`npm run build` 和隔离 PostgreSQL 回归通过。生产域名切换到 `e6143710af5175fc02ba7a269662005336720713`，Vercel 部署为 `READY`。北京时间 22:26，GitHub Production health 验收通过，X 和 Telegram 各完成连续两轮。验收结果为 X `fresh`、Telegram `active`。[P2 生产部署](https://vercel.com/ytu94s-projects/aoying-position-watch/HteiPEP4U1By2yDPryHZYHCvUPCk) · [生产验收记录](https://github.com/YTU94/order-follow-up/actions/runs/48322962283/job/148370240532)
-- **验证范围**　推送验收检查实际生产轮询。日归档的生产检查按日程执行。本复盘中的故障注入使用隔离 PostgreSQL、模拟上游响应和模拟 Telegram 发送器。[生产检查配置](.github/workflows/production-health.yml#L25-L61)
+- **验证范围**　推送验收检查实际生产轮询。日归档的生产检查按日程执行。本复盘中的故障注入使用隔离 PostgreSQL、模拟上游响应和模拟 Telegram 发送器。[当时的生产检查配置](https://github.com/YTU94/order-follow-up/blob/e6143710af5175fc02ba7a269662005336720713/.github/workflows/production-health.yml#L25-L61)
 
 ## 依赖告警核对
 

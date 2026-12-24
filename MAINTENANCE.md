@@ -7,7 +7,7 @@
 ## 环境变量与数据库
 
 - 本地 Next.js 自动读取根目录的 `.env.local`。从 [空值模板](.env.example) 按需配置，使用独立的测试库和测试机器人。执行 `git config --local core.hooksPath .githooks` 启用提交检查。
-- 生产密钥分别保存在对应 Worker 的 Secrets 和旧站的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或 Actions 日志。
+- 生产密钥分别保存在对应 Worker 的 Secrets 和旧站的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或构建日志。
 - 在 Cloudflare 控制台分别管理私有服务的机器人、通知和签名密钥，以及采集器的 `TRADER_RECOVERY_SECRET`。跨平台的 `D1_RELAY_KEY` 和 `TRADER_RECOVERY_SECRET` 各自需要与旧站对应值一致。仓库可见性变更无需重置这些值。
 
 本地开发可以从无配置的 `npm run dev` 开始。接入数据库后，仓位接口改为读取采集存档，空库需要先有采集数据才能显示仓位与共识。
@@ -85,7 +85,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发信域为 `health.linyi798.xyz`。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
 
-并行期间 [Production health](.github/workflows/production-health.yml) 在 `main` 推送后等待正式域名从目标提交返回健康轮询和运行时版本 ID。每小时第 08、23、38、53 分钟检查币安采集，每天北京时间 10:17 检查当天归档。GitHub 定时运行可能延迟。失败会标红对应的 Actions 作业，告警接收使用仓库 Actions 通知设置。三项均可在 `main` 手动复查。发布另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)确认版本的流量比例。
+网页发布由 Workers Builds 使用[部署脚本](scripts/deploy-site.sh)核对构建提交、版本、流量和正式域名。失败时查看构建日志，定时巡检故障通过独立运维邮箱告警。若需临时恢复双跑，通过 PR 恢复[原工作流](https://github.com/YTU94/order-follow-up/blob/8037833e83ca7c5ffce4c4610bbe6eeb84e3cb0c/.github/workflows/production-health.yml)，无需改动采集归属。
 
 | 检查 | 如何判断 |
 | --- | --- |

@@ -121,6 +121,19 @@ test("all Binance public portfolios use their own copy trades even when position
   assert.deepEqual(requests,traders.flatMap(p=>["order-history","position-history"].map(k=>[p.url.split("/").at(-1),k])));
 });
 
+test("blocked Binance portfolios never produce an empty position snapshot or trade book", async t => {
+  t.mock.property(process, "env", { ...process.env, DATABASE_URL: "" });
+  t.mock.method(globalThis, "fetch", async () => new Response("Forbidden", { status: 403 }));
+  const unavailable = { state: "unavailable", snapshot: null };
+  for (const profile of profiles.filter(p => p.platform === "币安")) {
+    assert.deepEqual(await copyTradeFeed(profile), unavailable);
+    if (profile.source === "binance") {
+      assert.deepEqual(await collectPositions(profile, "current"), unavailable);
+      assert.deepEqual(await collectPositions(profile, "history"), unavailable);
+    }
+  }
+});
+
 test("30-day win counts use unique fully closed positions and signed realized PnL", () => {
   const at = new Date(now).toISOString(), start = now - 30 * 86400000;
   const close = (id, closed, pnl) => ({ ...period, positionId: id, closed, closingPnl: pnl, status: "All Closed" });
