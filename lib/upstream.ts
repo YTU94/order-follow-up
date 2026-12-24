@@ -3,8 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type BookReading } from "./copy-trades.ts";
 import { priceChanges } from "./order-evidence.ts";
-import { indexedStarPosts, starPosts, starRefreshSeconds } from "./x-posts.ts";
-import { getCache } from "@vercel/functions";
+import { collectXPosts, publicXItems, xRefreshSeconds, type XChannel, type XReading } from "./x-posts.ts";
 import { databaseAvailable, databaseStorage, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
 import { storeStatements } from "./statement-archive.ts";
@@ -13,7 +12,7 @@ import { readStored, storedFeed } from "./archive.ts";
 import { binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
-import { starChannel, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
+import { xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import { binanceReplaySource, type ActivityReading, type ChangesPage, type Feed, type Performance, type Reading, type PositionChange, type Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
@@ -21,8 +20,6 @@ import { readTraderChanges, readTraderOverview, readTraderPositions, traderCheck
 import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
-const xPosts = "https://qwer22.com/api/ao-ying/x-posts";
-const xActivityCacheKey = "aoying-position-watch/activity/x";
 // A source change must not seed the collector with a different provider's cached data.
 const versionSuffix = (profile: Profile) => profile.feedVersion ? "/" + profile.feedVersion : "";
 export const feedKeys = {
@@ -334,15 +331,12 @@ export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
 
 async function collectActivity(channel: ActivitySource, offset: number, signal?: AbortSignal): Promise<ActivityReading> {
   const key = channel.key;
-  if (key === "btc7875") return collectStarPosts(undefined, signal);
+  if (channel.kind === "post") return collectXPosts(channel);
   const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
-    const url = key === "x" ? `${xPosts}?limit=30&offset=${offset}` : original + resource;
-    const revalidate = key === "x" && offset === 0 ? 0 : 90;
-    const payload = await json(url, revalidate, signal).catch(error => {
+    const payload = await json(original + resource, 90, signal).catch(error => {
       if (!(error instanceof UpstreamHttpError) || error.status < 500) throw error;
       if (key === "position") return json(original + messagesPath(key, offset, 1), 90, signal);
-      if (key === "x") return json(`${original}x-posts?limit=30&offset=${offset}`, revalidate, signal);
       throw error;
     });
     return qwerActivity(payload, channel, offset);
@@ -352,79 +346,51 @@ async function collectActivity(channel: ActivitySource, offset: number, signal?:
   }
 }
 
-async function cachedXActivity() {
-  try {
-    return await getCache().get(xActivityCacheKey) as ActivityReading | null;
-  } catch {
-    return null;
-  }
+export async function refreshXActivity(channel: XChannel = xChannel) {
+  const key = feedKeys.activity(channel);
+  if ((await delegatedJobs()).has(channel.key)) return readStored<XReading>(key);
+  return storedFeed<XReading>(key, xRefreshSeconds, previous => collectXPosts(channel, previous), {
+    onSaved: (current, last) => storeStatements(channel.key, current, last),
+  });
 }
 
-async function loadXActivity(previous?: ActivityReading): Promise<ActivityReading> {
-  const incoming = await collectActivity(xChannel, 0);
-  const cached = await cachedXActivity();
-  if (cached?.snapshot && (!previous?.snapshot || cached.snapshot.updatedAt > previous.snapshot.updatedAt)) {
-    previous = cached;
-  }
-  if (!previous?.snapshot) return incoming;
-  if (incoming.state !== "fresh" || incoming.snapshot.updatedAt < previous.snapshot.updatedAt) {
-    return { snapshot: previous.snapshot, state: "stale" };
-  }
-  if (incoming.snapshot.updatedAt === previous.snapshot.updatedAt) {
-    return { snapshot: previous.snapshot, state: "fresh" };
-  }
-  return incoming;
+export function archiveActivity(channel: ActivitySource) {
+  if (channel.kind === "post") return refreshXActivity(channel);
+  return storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {
+    onSaved: channel.key === "statements" ? (current, last) => storeStatements(channel.key, current, last) : undefined,
+  });
 }
 
-async function cacheSavedXActivity(reading: ActivityReading) {
-  if (!reading.snapshot) return;
+// Keep photos on the live head and use short, text-only excerpts for the older archive.
+async function xPage(channel: XChannel, cursor: number): Promise<ActivityReading> {
+  const sqlite = d1();
+  const key = feedKeys.activity(channel);
   try {
-    const cached = await cachedXActivity();
-    if (!cached?.snapshot || reading.snapshot.updatedAt >= cached.snapshot.updatedAt) {
-      await getCache().set(xActivityCacheKey, reading, { ttl: 180 });
+    const [row] = sqlite ? await sqlite.query(publicStatement("xPage", key,
+      channel.key === "x" ? "aoying" : "btc_xingchen", channel.key, Math.max(0, cursor - 1))) : [];
+    const saved: XReading = sqlite ? d1Json(row?.packet) : await readStored<XReading>(key);
+    if (!saved?.snapshot) return { state: "unavailable", snapshot: null };
+    const { updatedAt } = saved.snapshot;
+    const state = saved.state === "fresh" && Date.now() - Date.parse(updatedAt) <= 165000 ? "fresh" : "stale";
+    const items = cursor ? [] : publicXItems(saved.snapshot.items);
+    const older: { id: string; preview: string; at: string }[] = d1Json(row?.older) ?? [];
+    const count = Math.max(0, 30 - items.length);
+    for (const post of older.slice(0, count)) {
+      const text = [...post.preview];
+      items.push({ id: post.id, author: "@" + channel.handle, postedAt: Date.parse(post.at),
+        url: channel.source + "/status/" + post.id, preview: text.slice(0, 88).join("") + (text.length > 88 ? "…" : "") });
     }
+    const next = (cursor || 1) + count;
+    const nextCursor = older.length > count && next <= 600 ? String(next) : undefined;
+    return { state, snapshot: { items: items.sort((a, b) => b.postedAt - a.postedAt), updatedAt, checkedAt: saved.poll?.checkedAt, nextCursor } };
   } catch {
-    console.warn("Could not cache the saved X activity");
-  }
-}
-
-export async function refreshXActivity() {
-  if ((await delegatedJobs()).has("x")) return readStored<ActivityReading>(feedKeys.activity(xChannel));
-  return storedFeed(feedKeys.activity(xChannel), 110, loadXActivity, { onSaved: async (current,last) => {
-    await Promise.all([cacheSavedXActivity(current),storeStatements("x",current,last)]);
-  } });
-}
-
-async function collectStarPosts(previous?: ActivityReading, signal?: AbortSignal): Promise<ActivityReading> {
-  try {
-    const response = await fetch(starChannel.source, { cache: "no-store", redirect: "error", headers: { Accept: "text/html" },
-      signal: signal ?? AbortSignal.timeout(6000) });
-    if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("X HTTP " + response.status);
-    const result = starPosts(await response.text(), previous);
-    if (!result.refreshFailed) return result;
-  } catch (error) {
-    console.warn("btc7875 profile unavailable", error instanceof Error ? error.message : "read failed");
-  }
-  // Only the collector may wait for individual posts to be verified.
-  if (process.env.CF_ARCHIVE_READER === "1") return { state: "unavailable", snapshot: null };
-  try {
-    return await indexedStarPosts(previous, signal);
-  } catch (error) {
-    console.warn("btc7875 verification failed", error instanceof Error ? error.message : "read failed");
+    console.warn("X archive read unavailable", channel.key);
     return { state: "unavailable", snapshot: null };
   }
 }
 
-export function archiveActivity(channel: ActivitySource) {
-  if (channel.key === "btc7875") return storedFeed(feedKeys.activity(channel), starRefreshSeconds(), collectStarPosts,
-    { onSaved: (current, last) => storeStatements(channel.key, current, last) });
-  return channel.key === "x" ? refreshXActivity() :
-    storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {
-      onSaved:channel.key==="statements" ? (current,last)=>storeStatements(channel.key,current,last) : undefined,
-    });
-}
-
 export async function activityFeed(channel: ActivitySource, offset: number) {
+  if (channel.kind === "post" && (process.env.CF_ARCHIVE_READER === "1" || databaseAvailable())) return xPage(channel, offset);
   if (process.env.CF_ARCHIVE_READER === "1") {
     if (!offset) {
       const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
@@ -434,10 +400,6 @@ export async function activityFeed(channel: ActivitySource, offset: number) {
     return collectActivity(channel, offset, AbortSignal.timeout(3000));
   }
   if (offset || channel.key === "position") return collectActivity(channel, offset);
-  if (channel.key === "x") {
-    const cached = await cachedXActivity();
-    if (cached) return cached;
-  }
   return archiveActivity(channel);
 }
 

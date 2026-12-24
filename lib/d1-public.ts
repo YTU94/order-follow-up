@@ -72,6 +72,11 @@ const queries = {
       FROM position_events WHERE account_key IN (SELECT value FROM json_each(?))
         AND source_event_id IS NOT NULL AND event_at>=? AND kind!='leverage'
       ORDER BY event_at DESC,archive_id DESC LIMIT 501`,
+  xPage: `WITH head AS (SELECT packet FROM watch_feed WHERE feed_key=?)
+    SELECT packet, (SELECT json_group_array(json_object('id',post_id,'preview',substr(body,1,89),'at',posted_at))
+      FROM (SELECT post_id,body,posted_at FROM public_statements
+        WHERE trader=? AND channel=? AND post_id NOT IN (SELECT value->>'id' FROM json_each(head.packet,'$.snapshot.items'))
+        ORDER BY posted_at DESC,post_id DESC LIMIT 31 OFFSET ?)) AS older FROM head`,
   timelinePosts: `SELECT channel,post_id,author,body,excerpt,url,linkable,posted_at,first_seen_at FROM public_statements
       WHERE trader=? AND posted_at>=? ORDER BY posted_at DESC,channel,post_id LIMIT 501`,
   traderTopicSamples: `SELECT account_key AS accountKey,source,event->'close' AS closed,event->'change' AS change

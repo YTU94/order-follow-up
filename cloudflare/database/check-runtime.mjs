@@ -5,7 +5,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { d1Client, d1Timestamp, statement as st, withD1 } from "../../lib/d1.ts";
 import { archiveReader, publicStatement } from "../../lib/d1-public.ts";
 import { storedFeed } from "../../lib/archive.ts";
-import { profiles } from "../../lib/catalog.ts";
+import { profiles, starChannel } from "../../lib/catalog.ts";
 import { activeFollowAccount, authorizeFollowBinding, createFollowAccount, prepareFollowConfirmation, startFollowBinding } from "../../lib/follows/identity.ts";
 import { createSimulatedFollow, followOverview } from "../../lib/follows/store.ts";
 import { encryptCredentials } from "../../lib/notifications/credentials.ts";
@@ -16,7 +16,7 @@ import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.t
 import { processUpdate } from "../../lib/telegram/webhook.ts";
 import { readTraderPositions, saveTraderArchive, traderProgress } from "../../lib/trader-archive.ts";
 import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-request-store.ts";
-import { starPost } from "../../lib/x-posts.ts";
+import { xPost } from "../../lib/x-posts.ts";
 import { savePosts, withWritableArchive } from "../../scripts/repair-btc7875.mjs";
 import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
 
@@ -93,7 +93,7 @@ test("manual repair writes the D1 feed, daily archive and public statement once"
     const {batch}=JSON.parse(init.body);
     return Response.json({success:true,result:await binding.batch(batch.map(({sql,params})=>binding.prepare(sql).bind(...params)))});
   });
-  const post=starPost("1234567890123456789",Date.now()-1000,"Test post",[],false);
+  const post=xPost(starChannel, "1234567890123456789",Date.now()-1000,"Test post",[],false);
   assert.ok(post);
   await client.query(st`UPDATE d1_cutover SET accepting_writes=0`);
   await assert.rejects(withWritableArchive(()=>savePosts([post])),/writes are closed/);

@@ -48,16 +48,23 @@ await test("X schedules its next tick first and reads only the X feed", async t 
       queued.push({ message: JSON.parse(Buffer.from(body).toString()), key: headers.get("Vqs-Idempotency-Key") });
       return new Response(null, { status: 202 });
     }
-    if (url.hostname === "qwer22.com") {
+    if (url.href === "https://x.com/thankUcrypto") {
       assert.equal(queued.length, 1, "Schedule the next tick before collecting X");
       sources.push("x");
-      return Response.json({ status: "ok", lastSyncAt: Date.now(), posts: [] });
+      const entry = { content: { itemContent: { tweet_results: { result: {
+        rest_id: "123456789", core: { user_results: { result: { core: { screen_name: "thankUcrypto" } } } },
+        details: { created_at_ms: Date.now(), full_text: "Verified post" },
+      } } } } };
+      const timeline = { instructions: [{ entries: [entry] }] };
+      const page = { data: { user_result_by_screen_name: { result: { profile_user_originals_timeline: { timeline } } } } };
+      return new Response("value:" + JSON.stringify(JSON.stringify(page)), { headers: { "content-type": "text/html" } });
     }
     assert.equal(url.hostname, "api.invalid");
     const { query } = JSON.parse(body);
     if (query.includes("FROM cf_jobs")) return Response.json({ fields: [{ name: "job", dataTypeID: 25 }], rows: [] });
     if (query.startsWith("SELECT refresh_after")) return response("scheduled", 16, "t");
     if (query.trimStart().startsWith("WITH claim AS")) return response("owner", 16, "t");
+    if (query.startsWith("INSERT INTO public_statements")) return response("saved", 23, "1");
     assert.ok(query.trimStart().startsWith("WITH saved AS"));
     return response("saved", 23, "1");
   });

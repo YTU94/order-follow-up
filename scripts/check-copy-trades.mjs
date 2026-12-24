@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
-import { profiles, starChannel } from "../lib/catalog.ts";
+import { profiles, starChannel, xChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { priceChanges } from "../lib/order-evidence.ts";
 import { binanceClosed30d, binancePositions } from "../lib/binance.ts";
@@ -9,7 +9,7 @@ import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { quantities } from "../lib/telegram/events.ts";
 import { followTarget } from "../lib/position-follow.ts";
-import { indexedStarPosts, starPosts, starRefreshSeconds } from "../lib/x-posts.ts";
+import { indexedXPosts, parseXPosts, collectXPosts } from "../lib/x-posts.ts";
 import { mergePosts, publicPost } from "./repair-btc7875.mjs";
 import { pageTitle } from "../lib/site.ts";
 
@@ -232,13 +232,13 @@ test("X originals retain only the named author's public, dated posts and trusted
   const earlier = entry("123456789",now-1000), latest=entry("123456790",now);
   const quote = entry("123456792",now);
   quote.content.itemContent.tweet_results.result.quoted_status_result = {};
-  const reading = starPosts(page([earlier,latest,latest,quote,entry("123456791",now,"thankUcrypto")]));
+  const reading = parseXPosts(starChannel, page([earlier,latest,latest,quote,entry("123456791",now,"thankUcrypto")]));
   assert.deepEqual(reading.snapshot.items.map(i=>i.id),["123456790","123456789"]);
   assert.equal(reading.snapshot.items[0].url,"https://x.com/btc7875/status/123456790");
   assert.deepEqual(reading.snapshot.items[0].images,["https://pbs.twimg.com/media/abc.png"]);
-  assert.equal(starPosts(page([earlier]),reading).snapshot,reading.snapshot);
-  assert.equal(starPosts(page([earlier]),reading).refreshFailed,true);
-  assert.throws(()=>starPosts("<html>Unavailable</html>"));
+  assert.equal(parseXPosts(starChannel, page([earlier]),reading).snapshot,reading.snapshot);
+  assert.equal(parseXPosts(starChannel, page([earlier]),reading).refreshFailed,true);
+  assert.throws(()=>parseXPosts(starChannel, "<html>Unavailable</html>"));
   assert.ok(!pageTitle("activity",profiles[2],starChannel).startsWith("熬鹰 ·"));
 });
 
@@ -264,45 +264,76 @@ test("btc7875 verifies indexed originals with X, keeps history and refuses stale
     return new Response(listing,{status:listing ? 200 : 403,headers:{"content-type":"text/html"}});
   });
   const old = { state: "stale", snapshot: { items: [{id:prior, postedAt:1}] } };
-  const saved = await indexedStarPosts(old);
+  const saved = await indexedXPosts(starChannel, old);
   assert.equal(saved.state, "fresh");
   assert.deepEqual(saved.snapshot.items.map(row => row.id), [id,prior]);
   assert.equal(saved.snapshot.items[0].preview, "Verified text");
   assert.deepEqual(saved.snapshot.items[0].images, [photo]);
-  assert.deepEqual((await indexedStarPosts(saved)).snapshot.items, saved.snapshot.items);
-  assert.equal(checks, 2);
+  assert.deepEqual((await indexedXPosts(starChannel, saved)).snapshot.items, saved.snapshot.items);
+  assert.equal(checks, 1); // No repeated embed request for an unchanged, known head.
   const complete = listing;
   listing = "";
-  const partial = await indexedStarPosts(old);
+  const partial = await indexedXPosts(starChannel, old);
   assert.equal(partial.snapshot.items[0].pendingImages, 1);
   assert.equal(partial.snapshot.items[0].preview, "Verified text");
   assert.ok(!JSON.stringify(partial).includes(photo));
   listing = complete;
-  assert.deepEqual((await indexedStarPosts(partial)).snapshot.items, saved.snapshot.items);
+  assert.deepEqual((await indexedXPosts(starChannel, partial)).snapshot.items, saved.snapshot.items);
   index = "";
-  assert.deepEqual((await indexedStarPosts(saved)).snapshot.items,saved.snapshot.items);
+  assert.deepEqual((await indexedXPosts(starChannel, saved)).snapshot.items,saved.snapshot.items);
   listing = "";
-  await assert.rejects(indexedStarPosts(saved), /Missing current X post/);
+  await assert.rejects(indexedXPosts(starChannel, saved), /Missing current X post/);
   listing = complete;
   embed.author_url = "https://x.com/impostor";
-  await assert.rejects(indexedStarPosts(saved));
+  await assert.rejects(indexedXPosts(starChannel, old));
   embed.author_url = starChannel.source;
   index = entry(prior);
   listing = "";
-  await assert.rejects(indexedStarPosts(saved));
+  await assert.rejects(indexedXPosts(starChannel, saved), /Missing current X post/);
   index = entry(id);
   listing = complete.replace("original.jpg", "wrong.jpg");
-  await assert.rejects(indexedStarPosts(old), /Inconsistent X photos/);
+  await assert.rejects(indexedXPosts(starChannel, old), /Inconsistent X photos/);
   listing += '<div class="replying-to"></div>';
-  await assert.rejects(indexedStarPosts(old), /Missing current X post/);
+  await assert.rejects(indexedXPosts(starChannel, old), /Missing current X post/);
 });
 
-test("btc7875 expires before the next daily run even after late recovery", () => {
-  const start = Date.UTC(2026, 11, 24, 1, 31);
-  for (const at of [start, start + 120000, start + 19 * 3600000]) {
-    assert.equal(at + starRefreshSeconds(at) * 1000, start + 86400000 - 60000);
+test("both X accounts keep separate author checks, recover legacy images and back off after failures", async t => {
+  const id = "2134150330602647966", photo = "https://pbs.twimg.com/media/a.png";
+  const old = { state:"fresh", snapshot:{ items:[{ id, author:"@thankUcrypto", images:["https://www.qwer22.com/old"] }] } };
+  const calls = [];
+  let down = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(url);
+    if (down) return new Response(null, {status:429, headers:{"Retry-After":"400"}});
+    if (url === xChannel.source) return new Response("<html/>", {headers:{"content-type":"text/html"}});
+    if (url.endsWith("/thankUcrypto/rss")) return new Response('<channel><item><dc:creator>@thankUcrypto</dc:creator>' +
+      '<guid>'+id+'</guid><link>https://example.org/thankUcrypto/status/'+id+'</link><img src="'+photo+'"/></item></channel>',
+      {headers:{"content-type":"application/rss+xml"}});
+    if (url.endsWith("/thankUcrypto")) return new Response('<div class="timeline-item "><a class="tweet-link" href="/thankUcrypto/status/'+id+
+      '#m"></a><a class="still-image" href="'+photo+'?name=orig"></a></div>', {headers:{"content-type":"text/html"}});
+    return Response.json({author_url:xChannel.source,url:xChannel.source+"/status/"+id,html:"<p>Verified <a>pic.twitter.com/abc</a></p>"});
+  });
+  const saved = await collectXPosts(xChannel, old);
+  assert.equal(saved.state,"fresh");
+  assert.deepEqual(saved.snapshot.items[0].images,[photo]);
+  assert.equal(saved.snapshot.items[0].author,"@thankUcrypto");
+  assert.equal(saved.poll.firstSeenAt,undefined);
+  assert.ok(calls.every(url=>!url.includes("qwer22")));
+  await assert.rejects(indexedXPosts(starChannel, old));
+  down = true;
+  let reading = await collectXPosts(xChannel, saved);
+  const count = calls.length;
+  for (const retry of [15,300,300,900]) {
+    reading = await collectXPosts(xChannel, reading);
+    assert.equal(reading.retrySeconds,retry);
+    assert.equal(reading.snapshot,saved.snapshot);
+    assert.equal(reading.state,"stale");
   }
-  assert.equal(starRefreshSeconds(start - 120000), 60);
+  assert.equal(calls.length,count);
+  down = false;
+  const recovered = await collectXPosts(xChannel, {...reading,poll:{...reading.poll,limits:{}}});
+  assert.equal(recovered.poll.failures,0);
+  assert.equal(recovered.state,"fresh");
 });
 
 test("a verified X embed repairs a missing head without dropping older posts or counting repeats as fresh", async t => {

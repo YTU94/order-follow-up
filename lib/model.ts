@@ -56,7 +56,7 @@ export type Activity = {
   context?: { author: string; text: string }[];
   bulletin?: Bulletin;
 };
-export type ActivitySnapshot = { items: Activity[]; updatedAt: string; nextCursor?: string };
+export type ActivitySnapshot = { items: Activity[]; updatedAt: string; checkedAt?: string; nextCursor?: string };
 export type ActivityReading = { state: State; snapshot: ActivitySnapshot } | { state: "unavailable"; snapshot: null };
 
 export function decimal(value: unknown) {

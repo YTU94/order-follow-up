@@ -64,7 +64,7 @@ await test("a concurrent cold reader waits for the lease holder instead of fetch
   assert.deepEqual(await storedFeed(key, 60, () => assert.fail("The lease holder's snapshot was not cached")), packet);
 });
 
-await test("X keeps the latest durable head after an older response and Runtime Cache eviction", {
+await test("X keeps the latest durable head after older responses and a total source outage", {
   skip: !testDatabase && "Supply an isolated migrated ARCHIVE_TEST_DATABASE_URL to test the fixed X feed key",
 }, async t => {
   const key = feedKeys.activity(xChannel);
@@ -75,25 +75,17 @@ await test("X keeps the latest durable head after an older response and Runtime 
   assert.equal(existing.present, false, "Use an isolated database with no X snapshots");
   t.after(() => clean(key));
 
-  const cache = new Map();
-  const context = Symbol.for("@vercel/request-context");
-  const previousContext = globalThis[context];
-  globalThis[context] = { get: () => ({ cache: {
-    get: async key => cache.get(key) ?? null,
-    set: async (key, value) => { cache.set(key, value); },
-  } }) };
-  t.after(() => {
-    if (previousContext === undefined) delete globalThis[context];
-    else globalThis[context] = previousContext;
-  });
-  const source = (id, timestamp, status = "ok") => ({
-    status, lastSyncAt: timestamp,
-    posts: [{ url: "https://x.com/thankUcrypto/status/" + id, postedAt: timestamp, text: "test post" }],
-  });
+  const source = (rest_id, created_at_ms) => {
+    const entry = {content:{itemContent:{tweet_results:{result:{rest_id,core:{user_results:{result:{core:{screen_name:"thankUcrypto"}}}},
+      details:{created_at_ms,full_text:"test post"}}}}}};
+    return "value:" + JSON.stringify(JSON.stringify({data:{user_result_by_screen_name:{result:{
+      profile_user_originals_timeline:{timeline:{instructions:[{entries:[entry]}]}}}}}}));
+  };
   const older = source("123456780", Date.now() - 120_000);
   const latest = source("123456789", Date.now());
   let input = older;
-  t.mock.method(globalThis, "fetch", async () => input ? Response.json(input) : new Response(null, { status: 503 }));
+  t.mock.method(globalThis, "fetch", async url => input && url === xChannel.source
+    ? new Response(input,{headers:{"content-type":"text/html"}}) : new Response(null, { status: 503 }));
 
   await archiveActivity(xChannel);
   await expire(key);
@@ -103,23 +95,12 @@ await test("X keeps the latest durable head after an older response and Runtime 
   const [saved] = await sql`SELECT packet FROM watch_feed WHERE feed_key = ${key}`;
   assert.equal(saved.packet.snapshot.items[0].id, "123456789");
 
-  for (const status of ["delayed", "ok"]) {
+  for (const result of [older, null]) {
     await expire(key);
-    input = { ...older, status };
-    const reading = await refreshXActivity();
-    assert.equal(reading.state, "stale");
-    assert.equal(reading.snapshot.items[0].id, "123456789");
-    assert.equal((await activityFeed(xChannel, 0)).snapshot.items[0].id, "123456789");
+    input = result;
+    assert.equal((await refreshXActivity()).state, "stale");
+    const fallback = await activityFeed(xChannel, 0);
+    assert.equal(fallback.state, "stale");
+    assert.equal(fallback.snapshot.items[0].id, "123456789");
   }
-
-  await expire(key);
-  input = { ...older, lastSyncAt: latest.lastSyncAt };
-  assert.equal((await refreshXActivity()).snapshot.items[0].id, "123456789");
-
-  cache.clear();
-  await expire(key);
-  input = null;
-  const fallback = await activityFeed(xChannel, 0);
-  assert.equal(fallback.state, "stale");
-  assert.equal(fallback.snapshot.items[0].id, "123456789");
 });

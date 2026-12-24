@@ -54,14 +54,11 @@ assert.equal(archived.snapshot.source, '监测平仓记录');
 assert.equal(archived.snapshot.nextCursor, '123456');
 assert.equal(archived.snapshot.positions[0].pnl, null);
 assert.equal(qwerPerformance({leaders:{liuyuan:{status:'ok',rate:6.1,periodDays:30,updatedAt:now}}}, 'liuyuan').rate, .061);
-const x = qwerActivity({ status:'delayed', lastSyncAt:now, posts:[
-  { id:'1', postedAt:now, url:'https://x.com/thankUcrypto/status/123456789', text:'行情观察。' },
-  { id:'2', postedAt:now, url:'https://x.com/thankUcrypto/status/123456788', text:'QQ群二维码和邀请码' },
-  { id:'3', postedAt:now, url:'https://unrelated.test/status/123456788', text:'另一条信息' },
-] }, channels[0]);
-assert.equal(x.state, 'stale');
-assert.equal(x.snapshot.items.length, 1);
-assert.equal(x.snapshot.items[0].url, 'https://x.com/thankUcrypto/status/123456789');
+assert.throws(() => qwerActivity({status:"ok",posts:[]},channels[0]), /Unexpected X channel/);
+const { xPost } = await import("../lib/x-posts.ts");
+const post = xPost(channels[0], "123456789", Date.parse(now), "行情观察。", [], false);
+assert.equal(post.url, "https://x.com/thankUcrypto/status/123456789");
+assert.equal(xPost(channels[0], "123456780", Date.parse(now), "QQ群二维码和邀请码", [], false), undefined);
 console.log('qwer22 source and filtering checks passed');
 const signal = qwerActivity({ status:'ok', channel:'sanma', observedAt:Date.now(), items:[
   { id:'signal1', at:Date.now(), author:'交易员', text:'BTC 合约笔记【转发来源 q w e r 2 3 . com，免费订阅】\n确认成交记录' },
@@ -79,10 +76,8 @@ assert.deepEqual(bulletin('持仓数量：2\n1. 币种：BTCUSDT 永续 | 全仓
 assert.deepEqual(bulletin('持仓数量：0').bulletin, { count: 0, margin: null, pnl: null, holdings: [] });
 assert.equal(bulletin('仓位调整通知').bulletin, undefined);
 assert.equal(bulletin('QQ群二维码'), undefined);
-const paragraphs = qwerActivity({ status: 'ok', lastSyncAt: now, posts: [
-  { postedAt: now, url: 'https://x.com/thankUcrypto/status/123456789', text: '首段\n\n次段\nQQ群二维码' }
-] }, channels[0]);
-assert.equal(paragraphs.snapshot.items[0].preview, '首段\n\n次段');
+const paragraphs = xPost(channels[0], "123456789", Date.parse(now), "首段\n\n次段\nQQ群二维码", [], false);
+assert.equal(paragraphs.preview, "首段\n\n次段");
 
 const mediaBase = 'https://www.qwer22.com/api/ao-ying/';
 const photoFile = 'a'.repeat(64) + '.jpg';
@@ -101,13 +96,9 @@ const [withContext] = readItems('statements', 'messages', [{ ...photoRow, contex
   { senderName: '甲', text: '先看成交量' }, { senderName: '乙', text: '扫码加群' },
 ] }]);
 assert.deepEqual(withContext.context, [{ author: '甲', text: '先看成交量' }]);
-const xUrl = 'https://x.com/thankUcrypto/status/123456789';
-const xPath = '/api/ao-ying/x-media?postId=123456789&index=';
-const [multi] = readItems('x', 'posts', [{ postedAt: now, url: xUrl, media: [
-  { url: xPath + '0' }, { url: 'invalid', previewUrl: xPath + '1' }, { url: xPath + '0' },
-  { url: '/api/ao-ying/x-media?postId=222222222&index=0' }, { url: 'https://unrelated.test' + xPath + '2' },
-] }]);
-assert.deepEqual(multi.images, [0, 1].map(i => mediaBase + 'x-media?postId=123456789&index=' + i));
+const image = "https://pbs.twimg.com/media/abc.jpg";
+const multi = xPost(channels[0], "123456789", Date.parse(now), "", [image, "https://unrelated.test/media/img.png", image.replace("abc", "xyz")], false);
+assert.deepEqual(multi.images, [image, image.replace("abc", "xyz")]);
 const [photoSignal, pending] = readItems('sanma', 'items', [
   { id:'a', at:now, text:'【转发来源 q w e r 2 3 . com，免费订阅】', media:[photoFile, photoFile, '../promo.jpg'], imageCount:2 },
   { id:'b', at:now, text:'', media:[], imageCount:1 },

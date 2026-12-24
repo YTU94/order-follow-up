@@ -4,7 +4,7 @@ import { setTimeout } from "node:timers/promises";
 import { databaseAvailable, db } from "./db.ts";
 import { d1, d1Json, statement as st } from "./d1.ts";
 
-type Packet = { state: string; snapshot: unknown; refreshFailed?: boolean };
+type Packet = { state: string; snapshot: unknown; refreshFailed?: boolean; retrySeconds?: number };
 const unavailable = { state: "unavailable", snapshot: null } as const;
 
 function stale<T extends Packet>(packet: T): T {
@@ -69,6 +69,7 @@ export async function storedFeed<T extends Packet>(
   const incoming = await load(last);
   // A partial response can still show another feed while its primary read failed.
   const failed = incoming.state === "unavailable" || incoming.refreshFailed === true;
+  const ttl = failed ? incoming.retrySeconds ?? 15 : seconds;
   const result = failed && !incoming.snapshot && last?.snapshot ? stale(last) : incoming;
   try {
     const packet = marketJson(result);
@@ -81,7 +82,7 @@ export async function storedFeed<T extends Packet>(
           ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
           WHERE watch_daily.packet->>'state'='stale' AND excluded.packet->>'state'='fresh'`,
         st`UPDATE watch_feed SET packet=${packet},lease_id=NULL,lease_until='-infinity',
-          refresh_after=strftime('%Y-%m-%dT%H:%M:%f000Z','now',${`+${failed ? 15 : seconds} seconds`}),
+          refresh_after=strftime('%Y-%m-%dT%H:%M:%f000Z','now',${`+${ttl} seconds`}),
           collected_at=CASE WHEN ${failed} THEN collected_at ELSE strftime('%Y-%m-%dT%H:%M:%f000Z') END
           WHERE feed_key=${key} AND lease_id=${lease} RETURNING feed_key`,
       ]);
@@ -89,7 +90,7 @@ export async function storedFeed<T extends Packet>(
     } else [saved] = await db()`
       WITH saved AS (
         UPDATE watch_feed SET packet = ${packet}::jsonb, lease_id = NULL, lease_until = '-infinity',
-          refresh_after = now() + make_interval(secs => ${failed ? 15 : seconds}::int),
+          refresh_after = now() + make_interval(secs => ${ttl}::int),
           collected_at = CASE WHEN ${failed} THEN collected_at ELSE now() END
         WHERE feed_key = ${key} AND lease_id = ${lease} RETURNING feed_key, packet
       ), archived AS (

@@ -110,22 +110,18 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
 });
 
-test("activity without a first-page snapshot shares one three-second deadline across upstream hosts", async t => {
+test("both X channels are archive-only, including cold starts and older pages", async t => {
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
   t.after(() => { process.env = original; });
   const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { query: async () => [] } };
-  const deadline = t.mock.method(AbortSignal, "timeout");
-  const origin = t.mock.method(globalThis, "fetch", async url => new URL(url).hostname === "qwer22.com"
-    ? new Response(null, { status: 502 })
-    : Response.json({ status: "ok", lastSyncAt: new Date().toISOString(), posts: [] }));
-  const response = await send("/api/activity?channel=x", {}, env);
-  assert.equal((await response.json()).state, "fresh");
-  assert.deepEqual(origin.mock.calls.map(c => new URL(c.arguments[0]).hostname), ["qwer22.com", "www.qwer22.com"]);
-  assert.deepEqual(deadline.mock.calls.map(c => c.arguments), [[3000]]);
-  for (const call of origin.mock.calls) assert.equal(call.arguments[1].signal, deadline.mock.calls[0].result);
-  await send("/api/activity?channel=btc7875", {}, env);
-  assert.equal(origin.mock.calls.at(-1).arguments[0], "https://x.com/btc7875");
+  const origin = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected origin fetch"));
+  for (const key of ["x","btc7875"]) for (const cursor of ["","&cursor=1"]) {
+    const response = await send("/api/activity?channel=" + key + cursor, {}, env);
+    assert.equal(response.status,503);
+    assert.equal((await response.json()).state,"unavailable");
+  }
+  assert.equal(origin.mock.callCount(),0);
 });
 
 test("webhook and job health use only the private service, even on failure", async t => {
@@ -284,7 +280,7 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   const env = { DATABASE_BACKEND: "d1", BOT_INBOUND: "on", PRIVATE_API: { fetch: () => new Response("private") },
     D1_ARCHIVE: { async query() {
       queries++;
-      return [{ packet: { state: "fresh", snapshot: { items: [] } }, valid: 1 }];
+      return [{ packet: { state: "fresh", snapshot: { items: [], updatedAt: new Date().toISOString() } }, valid: 1 }];
     } } };
   const app = site({ async fetch(req) {
     const path = new URL(req.url);
