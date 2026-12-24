@@ -361,7 +361,7 @@ export function archiveActivity(channel: ActivitySource) {
   });
 }
 
-// Keep photos on the live head and use short, text-only excerpts for the older archive.
+// Archive excerpts reuse verified photos from the same channel's feed, without another D1 read.
 async function xPage(channel: XChannel, cursor: number): Promise<ActivityReading> {
   const sqlite = d1();
   const key = feedKeys.activity(channel);
@@ -372,17 +372,17 @@ async function xPage(channel: XChannel, cursor: number): Promise<ActivityReading
     if (!saved?.snapshot) return { state: "unavailable", snapshot: null };
     const { updatedAt } = saved.snapshot;
     const state = saved.state === "fresh" && Date.now() - Date.parse(updatedAt) <= 165000 ? "fresh" : "stale";
-    const items = cursor ? [] : publicXItems(saved.snapshot.items);
+    const items = cursor ? [] : [...saved.snapshot.items];
     const older: { id: string; preview: string; at: string }[] = d1Json(row?.older) ?? [];
     const count = Math.max(0, 30 - items.length);
     for (const post of older.slice(0, count)) {
       const text = [...post.preview];
-      items.push({ id: post.id, author: "@" + channel.handle, postedAt: Date.parse(post.at),
+      items.push({ id: post.id, author: "@" + channel.handle, postedAt: Date.parse(post.at), images: saved.media?.[post.id]?.images,
         url: channel.source + "/status/" + post.id, preview: text.slice(0, 88).join("") + (text.length > 88 ? "…" : "") });
     }
     const next = (cursor || 1) + count;
     const nextCursor = older.length > count && next <= 600 ? String(next) : undefined;
-    return { state, snapshot: { items: items.sort((a, b) => b.postedAt - a.postedAt), updatedAt, checkedAt: saved.poll?.checkedAt, nextCursor } };
+    return { state, snapshot: { items: publicXItems(items).sort((a, b) => b.postedAt - a.postedAt), updatedAt, checkedAt: saved.poll?.checkedAt, nextCursor } };
   } catch {
     console.warn("X archive read unavailable", channel.key);
     return { state: "unavailable", snapshot: null };

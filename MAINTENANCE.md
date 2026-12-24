@@ -108,11 +108,17 @@ Vercel 剩余队列会回调自己的 `/api/cron/collect`，所以该部署的 `
 
 熬鹰（@thankUcrypto）在偶数分钟、星辰（@btc7875）在奇数分钟采集，沿用每分钟一次的 Cron。两者独立使用 D1 租约。生产首次启用时，发布采集器后在目标 D1 执行 [enable-x.sql](cloudflare/collector/enable-x.sql)，确认两次连续写入。网页依赖新增只读查询，先发布保留旧查询的私有 Worker 再合并网页改动。回退采集器时将新增的 btc7875 任务置为 hold，保留快照和历史记录。
 
-优先读取 X 公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss)和[公开列表](https://nitter.ip6arpa.uk/btc7875)发现候选 ID，由 X oEmbed 核对作者、原文和链接。排除回复、转发和引用。仅一个索引提供配图时先保留已核验的正文，两处核对一致后补图。网页只读 D1，较早的归档以短摘录和原帖链接展示。
+优先读取 X 公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss)和[公开列表](https://nitter.ip6arpa.uk/btc7875)发现候选 ID，由 [X oEmbed](https://docs.x.com/x-for-websites/oembed-api) 核对作者、原文和链接。排除回复、转发和引用。
+
+两个索引的原图一致时直接采用。缺图或结果冲突时，采集器用帖子 ID 查询 [FxEmbed 免费公开接口](https://github.com/FxEmbed/FxEmbed/blob/main/docs/src/content/docs/api/introduction.mdx)，请求带项目名和站点地址。核对作者、原帖链接、X 图片短链、媒体 ID 和图片顺序后，只保存 `pbs.twimg.com/media/` 下的图片地址。无需付费密钥、图片存储或独立任务。
+
+单次核验失败仍展示正文，保留已确认的图片和待补数量。每轮每账号最多补 3 帖，失败后按约 2、4、8 分钟递增，最长间隔 1 小时，遇到限流遵守 Retry-After。帖子离开索引后仍可按 ID 补图。D1 的 `watch_feed.packet.media` 按账号保存重试时间和历史原图，按新到旧保留近 90 天内最多 90 条历史记录。网页沿用原有的 D1 分页读取。仅补图不会改变原文、首见时间或新增发言。
 
 公开索引可能滞后或漏帖。没有新帖时需在索引中找到已知最新帖，避免重复请求 oEmbed。每轮最多核验 8 条，保留最近几条的重叠检查。连续失败 3 次暂停 5 分钟，5 次暂停 15 分钟，随后在下一个调度时段重试。遇到 429 时单独遵守该来源的 Retry-After。发布到入库的时间差只针对有首次记录的原帖。
 
 核验失败会保留旧快照并标为延迟，不计为当天新采集。当日归档报告不完整时，Cloudflare 采集器每 20 分钟通过原有 daily 租约补跑，不重复清理。恢复后核对当天的 `watch_daily`、`job/daily-archive` 和正式域名的归档健康检查。
+
+以下旧脚本只用于恢复索引完全漏掉的星辰原帖。已入库帖子的配图由采集器自动补齐。
 
 1. 在 [@btc7875](https://x.com/btc7875) 逐条核对从最新存档至今的原创帖，排除引用、回复和转发。每帖一个参数，按逗号附上原图 URL，例如 `帖子ID,原图URL,原图URL`。每批最多 30 帖。
 2. 用 `node scripts/repair-btc7875.mjs 帖子ID,原图URL 帖子ID` 预览。X oEmbed 只能验证已知帖的作者、链接和正文，需人工核对原图与帖子是否对应。

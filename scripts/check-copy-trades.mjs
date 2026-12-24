@@ -260,6 +260,7 @@ test("btc7875 verifies indexed originals with X, keeps history and refuses stale
       return new Response("<channel>" + index + "</channel>", { headers: {"content-type":"application/rss+xml"} });
     }
     if (path.startsWith("https://publish.x.com/oembed?")) { checks++; return Response.json(embed); }
+    if (path.startsWith("https://api.fxtwitter.com/")) return new Response(null, {status:503});
     assert.equal(path, "https://nitter.ip6arpa.uk/btc7875");
     return new Response(listing,{status:listing ? 200 : 403,headers:{"content-type":"text/html"}});
   });
@@ -292,9 +293,107 @@ test("btc7875 verifies indexed originals with X, keeps history and refuses stale
   await assert.rejects(indexedXPosts(starChannel, saved), /Missing current X post/);
   index = entry(id);
   listing = complete.replace("original.jpg", "wrong.jpg");
-  await assert.rejects(indexedXPosts(starChannel, old), /Inconsistent X photos/);
+  const conflict = await indexedXPosts(starChannel, old);
+  assert.equal(conflict.snapshot.items[0].preview, "Verified text");
+  assert.equal(conflict.snapshot.items[0].pendingImages, 1);
+  assert.ok(!JSON.stringify(conflict).includes("twimg.com"));
   listing += '<div class="replying-to"></div>';
   await assert.rejects(indexedXPosts(starChannel, old), /Missing current X post/);
+});
+
+test("X repairs only original media, independently of the timeline, with persisted retries", async t => {
+  const id = "2134150330602647966", url = xChannel.source + "/status/" + id;
+  const images = ["one", "two"].map(name => "https://pbs.twimg.com/media/" + name + ".jpg");
+  const tweet = { type:"status", provider:"twitter", id, url, author:{screen_name:xChannel.handle},
+    media:{ photos: images.map((src, i) => ({ type:"photo", id:String(i+1), url:src+"?name=orig" })) },
+    raw_text:{facets:images.map((_,i)=>({type:"media",id:String(i+1),original:"https://t.co/ABC",replacement:url+"/photo/"+(i+1)}))} };
+  let live = true, data = tweet;
+  let requests = 0, embeds = 0;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (live && path.endsWith("/rss")) return new Response("<channel><item><dc:creator>@thankUcrypto</dc:creator><guid>" +
+      id + "</guid><link>" + url + '</link><img src="' + images[0] + '"/></item></channel>', {headers:{"content-type":"application/rss+xml"}});
+    if (path.startsWith("https://publish.x.com/oembed?")) {
+      embeds++;
+      return Response.json({ author_url:xChannel.source, url, html:'<p><a href="https://t.co/ABC">pic.twitter.com/ABC</a></p>' });
+    }
+    if (path === "https://api.fxtwitter.com/2/status/" + id) {
+      assert.match(options.headers["User-Agent"], /AoyingPositionWatch.*linyi798\.xyz/);
+      requests++;
+      if (requests === 1) return new Response(null,{status:429,headers:{"Retry-After":"400"}});
+      return Response.json({ code:200, status:data });
+    }
+    return new Response(null,{status:403});
+  });
+  const first = await collectXPosts(xChannel);
+  const item = first.snapshot.items[0];
+  assert.equal(first.state,"fresh");
+  assert.equal(item.preview,"");
+  assert.equal(item.pendingImages,1);
+  assert.ok(!JSON.stringify(first).includes("twimg.com"));
+  assert.ok(first.media[id].retryAt > Date.now());
+  assert.ok(first.poll.limits["api.fxtwitter.com"] > Date.now());
+  live = false;
+  const pending = await collectXPosts(xChannel, JSON.parse(JSON.stringify(first)));
+  assert.equal(pending.state,"stale");
+  assert.equal(requests,1);
+  pending.media[id].retryAt = 0;
+  await collectXPosts(xChannel, pending);
+  assert.equal(requests,1);
+  pending.poll.limits = {};
+  for (const invalid of [
+    { author:{screen_name:"btc7875"} }, {id:"2134150330602647967"}, {url:url+"1"}, {quote:{}}, {replying_to_status:"1"},
+    {raw_text:{facets:tweet.raw_text.facets.map(f=>({...f,original:"https://t.co/other"}))}},
+    {raw_text:{facets:tweet.raw_text.facets.slice(1)}},
+    {media:{photos:tweet.media.photos.map(p=>({...p,url:"https://evil.example/media/fake.jpg"}))}},
+  ]) {
+    data = {...tweet,...invalid};
+    const failed = await collectXPosts(xChannel,pending);
+    assert.equal(failed.media[id].failures,2);
+    assert.deepEqual(failed.snapshot.items,[item]);
+  }
+  data = tweet;
+  const fixed = await collectXPosts(xChannel,pending);
+  assert.equal(fixed.state,"stale");
+  assert.equal(fixed.snapshot.updatedAt,first.snapshot.updatedAt);
+  assert.equal(fixed.poll.firstSeenAt,first.poll.firstSeenAt);
+  assert.deepEqual(fixed.snapshot.items[0].images,images);
+  assert.equal(fixed.snapshot.items[0].pendingImages,undefined);
+  assert.equal(fixed.media,undefined);
+  assert.deepEqual(pending.snapshot.items[0].images,[]);
+  assert.equal(embeds,1);
+  const count = requests;
+  live = true;
+  const next = await collectXPosts(xChannel,fixed);
+  assert.equal(next.state,"fresh");
+  assert.equal(requests,count);
+  assert.deepEqual(next.snapshot.items,fixed.snapshot.items);
+});
+
+test("X backfills older photos in small batches without adding or reordering statements", async t => {
+  const stamp = Date.now() - 60000;
+  const ids = Array.from({length:5}, (_,i)=>String(BigInt(stamp-i*1000-1288834974657)<<22n));
+  const photo = id => "https://pbs.twimg.com/media/" + id + ".png";
+  const url = id => starChannel.source + "/status/" + id;
+  const items = [{id:ids[0],postedAt:stamp,preview:"Head",images:[photo(ids[0])]}];
+  let checks = 0;
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path.endsWith("/rss")) return new Response("<channel>" + ids.map(id =>
+      '<item><dc:creator>@btc7875</dc:creator><guid>'+id+'</guid><link>'+url(id)+'</link><img src="'+photo(id)+'?name=orig"/></item>'
+    ).join("") + "</channel>", {headers:{"content-type":"application/rss+xml"}});
+    if (path.endsWith("/btc7875")) return new Response(ids.map(id =>
+      '<div class="timeline-item "><a class="tweet-link" href="/btc7875/status/'+id+'#m"></a><a class="still-image" href="'+photo(id)+'"></a></div>'
+    ).join(""),{headers:{"content-type":"text/html"}});
+    checks++;
+    return Response.json({url:new URL(path).searchParams.get("url"),author_url:starChannel.source,html:"<p>Older <a>pic.twitter.com/abc</a></p>"});
+  });
+  const first = await indexedXPosts(starChannel,{state:"fresh",snapshot:{items}});
+  assert.equal(checks,3);
+  const second = await indexedXPosts(starChannel,JSON.parse(JSON.stringify(first)));
+  assert.equal(checks,4);
+  assert.deepEqual(second.snapshot.items,items);
+  for (const id of ids.slice(1)) assert.deepEqual(second.media[id].images,[photo(id)]);
+  await indexedXPosts(starChannel,second);
+  assert.equal(checks,4);
 });
 
 test("both X accounts keep separate author checks, recover legacy images and back off after failures", async t => {
@@ -347,7 +446,9 @@ test("a verified X embed repairs a missing head without dropping older posts or 
   assert.equal(item.preview, "A & B\nline 2");
   assert.deepEqual(item.images, [photo]);
   const old = { ...item, id: "1874581234567890122", postedAt: item.postedAt - 1 };
-  const result = mergePosts([item, item], { snapshot: { items: [old] } });
+  const media = { "1874581234567890121": {images:[photo]} };
+  const result = mergePosts([item, item], { media, snapshot: { items: [old] } });
+  assert.deepEqual(result.media,media);
   assert.deepEqual(result.snapshot.items, [item, old]);
   assert.equal(mergePosts([item], result).snapshot, null);
   await assert.rejects(publicPost(id + ",https://elsewhere.example/file.jpg"));
