@@ -5,10 +5,16 @@
 - 常规标题区复用 `DashboardHero`，首个内容区用 `dashboard-section` 控制间距。沿用全局内容宽度、留白、颜色变量和 `panel` 卡片样式，业务页面只定义内部布局。公开动态沿用现有紧凑标题区。
 - 移动端沿用 `app/mobile.css` 的断点和「更多」菜单、`MobileNav` 底栏。改动菜单后核对桌面和手机中英文界面，检查当前项、直达链接、页面操作以及窄屏溢出。
 
-## 提交与发布
+## 迭代开发与合并
 
-从最新 `origin/main` 开始迭代，先写清用户入口、预期结果和验收条件。涉及采集或指标时同时核对数据来源、时效、失败时的展示和统计口径。修改共享逻辑时检查调用方，为本次可能回归的行为补最小测试。交付时区分已提交、已部署和已在线验证的范围。
+采用 [GitHub Flow](https://docs.github.com/zh/get-started/using-github/github-flow)。`main` 是唯一主干，始终保持可发布。首次克隆执行 `git config --local core.hooksPath .githooks`。
 
-首次克隆执行 `git config --local core.hooksPath .githooks`。运行 `npm run build` 及受影响 Worker 的回归和 Wrangler 打包预检，暂存并提交本次改动。功能分支按需推送。合入主线前核对差异和依赖，保留并行分支历史，避免夹带尚未验收的采集交接。
+1. **每个新需求创建独立的短期分支**。先执行 `git fetch origin`，再从最新 `origin/main` 创建 `feat/<需求简述>` 分支，例如 `git switch --no-track -c feat/trader-search origin/main`。不复用上一轮分支，禁止直接在 `main` 上开发、提交或推送。
+2. **在迭代分支上开发和验证**。先写清用户入口、预期结果和验收条件。涉及采集或指标时核对数据来源、时效、失败展示和统计口径。修改共享逻辑时检查调用方并补充最小回归测试。运行 `npm run build`，涉及 Worker 时再运行对应的回归和 Wrangler 打包预检。
+3. **通过 Pull Request（PR）合入 `main`**。仅提交本次迭代的改动，推送迭代分支并发起 PR。对照最新主干核对差异和依赖，保留并行分支历史，避免夹带未验收的采集交接。验收通过且满足仓库合并要求后，合并 PR 即完成本次迭代。
 
-在 `main` 上提交后，钩子推送到 `origin/main`；快进合并后核对并推送。仅网页 Worker 自动发布。按[发布与回退手册](cloudflare/site/README.md#发布与采集交接)核对本地、GitHub 和成功构建的 SHA，以及部署日志、生产流量和正式域名返回的 Worker 版本 ID。记录各项健康检查和遗留故障。私有服务、采集器、Pages 按各自影响面发布；数据源交接另核对生产写入和任务归属。
+## 自动发布
+
+Cloudflare Workers Builds 监听 `origin/main`，合并后自动构建并发布网页 Worker。合并后无需再次推送或手动部署。禁止为触发发布追加空提交、修改代码或调整 CI 配置。
+
+交付时区分已合并、已部署和已在线验证。需要线上验收时，按[发布与回退手册](cloudflare/site/README.md#发布与采集交接)核对提交 SHA、构建日志、生产流量、正式域名返回的版本 ID 和健康检查。私有服务、采集器和 Pages 独立发布，涉及数据源交接时另核对生产写入和任务归属。
