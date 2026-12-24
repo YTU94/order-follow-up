@@ -50,7 +50,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 
 ## 发布与采集交接
 
-网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。接入发布验收时将生产部署命令由 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc` 切到 `sh scripts/deploy-site.sh`。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。回退到没有该脚本的提交前恢复原部署命令。正式域名 `linyi798.xyz` 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
+网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。生产部署命令优先执行 [`sh scripts/deploy-site.sh`](../../scripts/deploy-site.sh)。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。没有该脚本的历史版本沿用 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`，须手工验收。正式域名 `linyi798.xyz` 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
 
 | 发布对象 | 触发方式和核对项 |
 | --- | --- |
@@ -61,7 +61,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 | Pages `aywatch` | 独立上传 Pages 入口与静态图，`SITE` 绑定生产网页 Worker。网页更新自动通过绑定生效，Pages 自身改动按[入口发布步骤](#aywatchpagesdev)验收。 |
 
 1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 成功构建的完整 SHA。使用该提交的干净检出构建，`build:cf` 将 Git SHA 随入口打包。
-2. `main` 推送的 Actions 作业携带期望的 SHA 请求正式域名。只有返回该 SHA、有效的运行时版本 ID 和健康轮询才会通过。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
+2. Workers Builds 使用 `WORKERS_CI_COMMIT_SHA` 和部署日志的版本 ID 自动检查正式域名。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
 3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
 [vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。所有币安任务由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、币安停更告警、在途请求及重试队列，确认币安申请核验已迁走、旧域名订阅管理已有安排且旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
