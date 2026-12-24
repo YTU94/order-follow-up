@@ -54,7 +54,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 
 | 发布对象 | 触发方式和核对项 |
 | --- | --- |
-| 网页 `aoying-position-watch` | `origin/main` 推送触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
+| 网页 `aoying-position-watch` | PR 预览仅核对构建与静态资源，不绑定生产服务，不接收 Telegram 回调。依赖 D1 或私有服务的页面和接口会返回 503。合并到 `origin/main` 触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
 | 私有服务 `aoying-position-watch-private` | 独立使用 `cloudflare/private/wrangler.jsonc` 发布。关闭公网入口，通过 `PRIVATE_API` 调用；改动接口时先发布兼容现有调用方的服务。 |
 | 采集器 `aoying-position-watch-collector` | 独立使用 `cloudflare/collector/wrangler.jsonc` 发布。关闭公网入口，每分钟 Cron；核对任务归属、两轮连续写入和历史进度。 |
 | Pages `aywatch` | 独立上传 Pages 入口与静态图，`SITE` 绑定生产网页 Worker。网页更新自动通过绑定生效，Pages 自身改动按[入口发布步骤](#aywatchpagesdev)验收。 |
