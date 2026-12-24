@@ -50,7 +50,6 @@
   .inbox-popover { max-height: min(540px, calc(100dvh - 130px)); }
   .inbox-tools button, .inbox-notice button, .inbox-popover .inbox-close { min-height: 44px; }
   .inbox-popover .inbox-close { min-width: 44px; margin: -6px -6px 0 0; }
-  .mobile-ui .position-changes :is(.report-trigger,.button,.segments button) { min-height: 44px; }
 }
 @media (max-width: 360px) {
   .mobile-ui .top-bar .top-actions:has(.top-status) { display: grid; grid-template-columns: auto auto auto; }

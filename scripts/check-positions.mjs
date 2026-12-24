@@ -439,9 +439,27 @@ for (const opening of [statSignal("other", "open", 0, 0, 1, "other-account"), st
 assert.equal(summarizeTraderStats([], [], statsFrom, statsTo).leverage, null);
 console.log("Trader sample window, source-matched durations, asset counts, direction and leverage verified.");
 
-const { reportHref } = await import("../lib/site.ts");
+const { dashboardMetadata, historyHref, historyTab, reportHref } = await import("../lib/site.ts");
 assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/history?account=liuyuan&symbol=BTC-USDT-SWAP#positions-title");
-assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/?symbol=NVDAUSDT#changes");
+assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/history?tab=changes&symbol=NVDAUSDT#changes");
+assert.equal(reportHref("liuyuan", "SOLUSDT", "changes"), "/history?account=liuyuan&tab=changes&symbol=SOLUSDT#changes");
+assert.equal(reportHref("liuyuan", "SOLUSDT", "current"), "/?account=liuyuan&symbol=SOLUSDT#positions-title");
+for (const profile of siteProfiles) {
+  const fallback = hasHistory(profile) ? "closed" : "changes";
+  assert.equal(historyTab(profile), fallback);
+  assert.equal(historyTab(profile, "invalid"), fallback);
+  assert.equal(historyTab(profile, ["trades", "changes"]), fallback);
+  assert.equal(historyHref(profile.key, "closed"), pageHref("history", profile.key));
+  for (const tab of ["changes", "trades"]) {
+    const url = new URL(historyHref(profile.key, tab, "BTC-USDT-SWAP"), "https://example.com");
+    assert.equal(historyTab(profile, url.searchParams.get("tab")), tab);
+    assert.equal(url.searchParams.get("account") ?? "aoying-binance", profile.key);
+    assert.equal(url.searchParams.get("symbol"), "BTC-USDT-SWAP");
+  }
+  const metadata = dashboardMetadata("history", profile, siteChannels[0]);
+  assert.match(metadata.title, /交易历史/);
+  assert.equal(new URL(metadata.canonical).pathname, "/history");
+}
 
 const { binanceVisibility, binancePositions, binancePerformance } = await import("../lib/binance.ts");
 const publicBody = data => ({ code: "000000", data });

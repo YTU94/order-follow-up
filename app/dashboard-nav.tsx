@@ -9,7 +9,7 @@ import { useLanguage } from "./language";
 
 export const dashboardNav = [
   { key: "overview", label: "仓位概览", icon: LayoutGrid, mobile: ["仓位", "Positions"] },
-  { key: "history", label: "历史记录", icon: History, mobile: ["历史", "History"] },
+  { key: "history", label: "交易历史", icon: History, mobile: ["交易历史", "History"] },
   { key: "activity", label: "公开动态", icon: Activity, mobile: ["动态", "Activity"] },
   { key: "notifications", label: "通知渠道", icon: Bell, href: "/notifications" },
   { key: "follows", label: "我的跟单", icon: Wallet, href: myFollowsPath, mobile: ["我的跟单", "My follows"] },

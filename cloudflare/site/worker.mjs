@@ -29,7 +29,11 @@ function publicCacheKey(request, url, read, version, backend) {
       headers.has("cookie") || headers.has("authorization") || headers.has("range") ||
       headers.has("rsc") || url.searchParams.has("_rsc") || headers.get("accept")?.includes("text/x-component") ||
       [...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name))) return;
-  if (!read && [...url.searchParams.keys()].some(key => key !== "account" && key !== "symbol")) return;
+  if (!read) {
+    const tabs = url.searchParams.getAll("tab");
+    if (tabs.length && (url.pathname !== "/history" || tabs.length !== 1 || !["changes", "trades"].includes(tabs[0]))) return;
+    if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab"].includes(key))) return;
+  }
   const variant = read ? "json" : getBotType(headers.get("user-agent") ?? "") ?? "browser";
   return url.origin + "/.aoying-cache/" + version + "/" + backend + "/" + variant + url.pathname + url.search;
 }

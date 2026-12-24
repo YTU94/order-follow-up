@@ -303,6 +303,15 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   assert.equal(await (await get(path, { method: "HEAD" })).text(), "");
   assert.equal(await (await get("/history?account=sky")).text(), "render 2");
   assert.equal(await (await get(path, { headers: { "User-Agent": "Twitterbot" } })).text(), "render 3");
+  for (const tab of ["trades", "changes"]) {
+    const target = path + "&tab=" + tab;
+    assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "MISS");
+    assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "HIT");
+    assert.equal((await get(target, { headers: { Cookie: "user=a" } })).headers.get("Cache-Control"), "private, no-store");
+  }
+  for (const target of ["/?tab=trades", "/history?tab=unknown", "/history?tab=changes&tab=trades"]) {
+    assert.equal((await get(target)).headers.get("Cache-Control"), "private, no-store");
+  }
   for (const headers of [{ Cookie: "user=a" }, { Authorization: "Bearer fixture" }, { RSC: "1" }, { "Next-Router-Prefetch": "1" }]) {
     assert.equal((await get(path, { headers })).headers.get("Cache-Control"), "private, no-store");
   }
@@ -330,5 +339,5 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   t.mock.timers.tick(80_000);
   assert.equal((await get(api)).headers.get("X-Aoying-Cache"), "MISS");
   assert.equal(queries, 3);
-  assert.equal(entries.size, 4);
+  assert.equal(entries.size, 6);
 });

@@ -72,6 +72,14 @@ test("official openTime is honored, updateTime is not an entry, OKX only include
   assert.deepEqual(okxTrades(null,snap).map(t=>[t.increase,t.at]),[[false,now],[true,now-5000]]);
 });
 
+test("OKX counts an opening once across snapshots and keeps simultaneous subpositions", () => {
+  const row = { ...position, id: "11", openedAt: now - 5000 };
+  const current = { source: "OKX 公开接口", positions: [row, { ...row, id: "12" }] };
+  const history = { source: "OKX 公开接口", positions: [{ ...row, closedAt: now }] };
+  assert.deepEqual(okxTrades(current, history).map(t => [t.increase, t.at]),
+    [[false, now], [true, row.openedAt], [true, row.openedAt]]);
+});
+
 test("all Binance public portfolios use their own copy trades even when positionShow is off", async t => {
   delete process.env.DATABASE_URL;
   let isPublic = true;
