@@ -230,14 +230,16 @@ test("btc7875 verifies indexed originals with X, keeps history and refuses stale
   let listing = '<div class="timeline-item "><a class="tweet-link" href="/btc7875/status/' + id +
     '#m"></a><a class="still-image" href="' + photo + '?name=orig"></a></div>';
   const embed = { url, author_url: starChannel.source, html: '<p>Verified text <a>pic.twitter.com/abc</a></p>' };
-  let metadata = 0, checks = 0;
+  let checks = 0;
   t.mock.method(globalThis, "fetch", async (path, options) => {
     assert.equal(options.redirect, "error");
-    if (path.endsWith("/btc7875/rss")) return new Response("<channel>" + index + "</channel>", { headers: {"content-type":"application/rss+xml"} });
+    if (path.endsWith("/btc7875/rss")) {
+      if (!index) throw new Error("index unavailable");
+      return new Response("<channel>" + index + "</channel>", { headers: {"content-type":"application/rss+xml"} });
+    }
     if (path.startsWith("https://publish.x.com/oembed?")) { checks++; return Response.json(embed); }
     assert.equal(path, "https://nitter.ip6arpa.uk/btc7875");
-    metadata++;
-    return new Response(listing,{headers:{"content-type":"text/html"}});
+    return new Response(listing,{status:listing ? 200 : 403,headers:{"content-type":"text/html"}});
   });
   const old = { state: "stale", snapshot: { items: [{id:prior, postedAt:1}] } };
   const saved = await indexedStarPosts(old);
@@ -246,18 +248,31 @@ test("btc7875 verifies indexed originals with X, keeps history and refuses stale
   assert.equal(saved.snapshot.items[0].preview, "Verified text");
   assert.deepEqual(saved.snapshot.items[0].images, [photo]);
   assert.deepEqual((await indexedStarPosts(saved)).snapshot.items, saved.snapshot.items);
-  assert.equal(metadata, 1);
   assert.equal(checks, 2);
+  const complete = listing;
+  listing = "";
+  const partial = await indexedStarPosts(old);
+  assert.equal(partial.snapshot.items[0].pendingImages, 1);
+  assert.equal(partial.snapshot.items[0].preview, "Verified text");
+  assert.ok(!JSON.stringify(partial).includes(photo));
+  listing = complete;
+  assert.deepEqual((await indexedStarPosts(partial)).snapshot.items, saved.snapshot.items);
+  index = "";
+  assert.deepEqual((await indexedStarPosts(saved)).snapshot.items,saved.snapshot.items);
+  listing = "";
+  await assert.rejects(indexedStarPosts(saved), /Missing current X post/);
+  listing = complete;
   embed.author_url = "https://x.com/impostor";
   await assert.rejects(indexedStarPosts(saved));
   embed.author_url = starChannel.source;
   index = entry(prior);
+  listing = "";
   await assert.rejects(indexedStarPosts(saved));
   index = entry(id);
-  listing = listing.replace("original.jpg", "wrong.jpg");
+  listing = complete.replace("original.jpg", "wrong.jpg");
   await assert.rejects(indexedStarPosts(old), /Inconsistent X photos/);
   listing += '<div class="replying-to"></div>';
-  await assert.rejects(indexedStarPosts(old), /Unconfirmed original post/);
+  await assert.rejects(indexedStarPosts(old), /Missing current X post/);
 });
 
 test("btc7875 expires before the next daily run even after late recovery", () => {

@@ -52,42 +52,62 @@ function starSnapshot(posts: Iterable<Activity>, previous?: ActivityReading): Ac
     items: [...items.values()].sort((a, b) => b.postedAt - a.postedAt).slice(0, 30) } };
 }
 
+async function publicIndex(url: string, type: string) {
+  const response = await fetch(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (!response.ok || !response.headers.get("content-type")?.includes(type)) throw new Error("Index HTTP " + response.status);
+  const text = await response.text();
+  if (text.length > 1_000_000) throw new Error("Oversized post index");
+  return text;
+}
+
 // Indexes supply candidate IDs and media only. Text and authorship come from X.
 export async function indexedStarPosts(previous?: ActivityReading, signal = AbortSignal.timeout(18000)): Promise<ActivityReading> {
-  const response = await fetch("https://ruf.st/btc7875/rss", { redirect: "error", cache: "no-store", signal });
-  if (!response.ok || !response.headers.get("content-type")?.includes("application/rss+xml")) {
-    throw new Error("Post index HTTP " + response.status);
-  }
-  const xml = await response.text();
-  if (xml.length > 1_000_000 || !xml.includes("</channel>")) throw new Error("Invalid post index");
-  const candidates = new Map<string, string[]>();
+  const [rss, listing] = await Promise.allSettled([
+    publicIndex("https://ruf.st/btc7875/rss", "application/rss+xml"),
+    publicIndex("https://nitter.ip6arpa.uk/btc7875", "text/html"),
+  ]);
+  const xml = rss.status === "fulfilled" && rss.value.includes("</channel>") ? rss.value : "";
+  const html = listing.status === "fulfilled" ? listing.value : "";
+  const feeds = new Map<string, string[]>(), pages = new Map<string, string[]>();
+  const excluded = new Set<string>();
   for (const [item] of xml.matchAll(/<item>[\s\S]*?<\/item>/g)) {
-    if (!item.includes("<dc:creator>@btc7875</dc:creator>") || /<blockquote\b|<title>(?:RT by|R to) @/i.test(item)) continue;
     const id = item.match(/<guid\b[^>]*>(\d{19})<\/guid>/)?.[1];
-    if (!id || !item.includes("/btc7875/status/" + id)) continue;
-    const photos = [...item.matchAll(/<img src="(https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.\w+)"/g)].map(m => m[1]);
-    candidates.set(id, photos);
+    if (!id || !item.includes("<dc:creator>@btc7875</dc:creator>") || !item.includes("/btc7875/status/" + id)) continue;
+    if (/<blockquote\b|<title>(?:RT by|R to) @/i.test(item)) excluded.add(id);
+    feeds.set(id, [...item.matchAll(/<img src="(https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.\w+)"/g)].map(m => m[1]));
   }
-  const head = previous?.snapshot?.items[0];
-  const newer = [...candidates.keys()].filter(id => !head || id > head.id).sort().reverse();
-  if (head && newer.length > 8) throw new Error("Too many new posts to verify");
-  if (!newer.length) {
+  for (const entry of html.split('<div class="timeline-item ').slice(1)) {
+    const id = entry.match(/class="tweet-link" href="\/btc7875\/status\/(\d{19})#m"/)?.[1];
+    if (!id) continue;
+    if (/class="(?:quote\b|replying-to|retweet-header)/.test(entry)) excluded.add(id);
+    pages.set(id, [...entry.matchAll(/class="still-image" href="(https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.\w+)\?name=orig"/g)].map(m => m[1]));
+  }
+  const ids = new Set([...feeds.keys(), ...pages.keys()]);
+  for (const id of excluded) ids.delete(id);
+  const old = previous?.snapshot?.items ?? [];
+  const head = old[0];
+  const toVerify = [...ids].filter(id => !head || id > head.id).sort().reverse();
+  if (head && toVerify.length > 8) throw new Error("Too many new posts to verify");
+  if (!toVerify.length) {
     // A quiet day still requires a live timeline and a successful check of the current original.
-    if (!head || !candidates.has(head.id)) throw new Error("Missing current X post");
-    return starSnapshot([await verifiedStarPost(head.id, head.images ?? [], signal)], previous);
+    if (!head || !ids.has(head.id)) throw new Error("Missing current X post");
+    toVerify.push(head.id);
   }
-  // oEmbed confirms that photos exist but omits their URLs. Check each post against a second public listing.
-  const listing = await fetch("https://nitter.ip6arpa.uk/btc7875", { redirect: "error", cache: "no-store", signal });
-  if (!listing.ok || !listing.headers.get("content-type")?.includes("text/html")) throw new Error("Post listing HTTP " + listing.status);
-  const html = await listing.text();
-  if (html.length > 1_000_000) throw new Error("Oversized post listing");
-  const entries = html.split('<div class="timeline-item ').slice(1);
-  const posts = await Promise.all(newer.slice(0, 8).map(id => {
-    const entry = entries.find(row => row.includes('class="tweet-link" href="/btc7875/status/' + id + '#m"'));
-    if (!entry || /class="(?:quote\b|replying-to|retweet-header)/.test(entry)) throw new Error("Unconfirmed original post");
-    const photos = [...entry.matchAll(/class="still-image" href="(https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.\w+)\?name=orig"/g)].map(m => m[1]);
-    assert.deepEqual(photos, candidates.get(id), "Inconsistent X photos");
-    return verifiedStarPost(id, photos, signal);
+  for (const post of old) {
+    if (post.pendingImages && ids.has(post.id) && feeds.has(post.id) && pages.has(post.id) && !toVerify.includes(post.id)) toVerify.push(post.id);
+  }
+  const posts = await Promise.all(toVerify.slice(0, 8).map(async id => {
+    if (id === head?.id && !head.pendingImages) return verifiedStarPost(id, head.images ?? [], signal);
+    const feed = feeds.get(id), page = pages.get(id);
+    if (feed && page) assert.deepEqual(feed, page, "Inconsistent X photos");
+    const photos = feed ?? page ?? [];
+    const post = await verifiedStarPost(id, photos, signal);
+    // oEmbed confirms photo presence only. Keep uncorroborated URLs out of the public snapshot.
+    if (photos.length && (!feed || !page)) {
+      if (!post.preview) throw new Error("Unverified image-only post");
+      Object.assign(post, { images: [], pendingImages: photos.length });
+    }
+    return post;
   }));
   return starSnapshot(posts, previous);
 }
