@@ -1,4 +1,4 @@
-import type { PositionChange } from "./model.ts";
+import type { ChangesPage, CopyTrade, PositionChange } from "./model.ts";
 import { matchWindowMs } from "./position-lifecycle.ts";
 
 const key=(c:PositionChange)=>[c.instrument,c.side,c.unit].join("/");
@@ -43,4 +43,44 @@ export function matchOrderEvidence(archived:PositionChange[],official:PositionCh
   }
   for(const pair of pairs)for(const row of [...pair.orders,...pair.events])uses.set(row,(uses.get(row)??0)+1);
   return pairs.filter(pair=>[...pair.orders,...pair.events].every(r=>uses.get(r)===1));
+}
+
+// A snapshot can span several fills. Require one contiguous run, never a future fill
+// or an arbitrary subset across a reversal. Compare unrounded quantities.
+function matchingFills(row: PositionChange, trades: CopyTrade[]) {
+  const size = Math.abs(row.after - row.before);
+  const tolerance = 8 * Number.EPSILON * Math.max(row.before, row.after);
+  if (!Number.isFinite(size) || row.before < 0 || row.after < 0 || size <= tolerance) return;
+  const recent = trades.filter(t => t.at <= row.at && row.at - t.at <= matchWindowMs &&
+    t.instrument === row.instrument && t.side === row.side && t.unit === row.unit).sort((a, b) => a.at - b.at);
+  if (recent.some(t => t.increase !== (row.after > row.before) || !Number.isFinite(t.quantity) || t.quantity <= 0)) return;
+  let match: CopyTrade[] | undefined, first = 0, total = 0;
+  for (const [last, trade] of recent.entries()) {
+    total += trade.quantity;
+    while (first <= last && total > size + tolerance) total -= recent[first++].quantity;
+    if (Math.abs(total - size) > tolerance) continue;
+    // Orders with the same timestamp have no reliable internal sequence.
+    if (match || recent[first - 1]?.at === recent[first].at || recent[last + 1]?.at === trade.at) return;
+    match = recent.slice(first, last + 1);
+  }
+  return match;
+}
+
+// One account and one page per call. Keep event identities, timestamps and sources intact.
+export function priceChanges(changes: ChangesPage["changes"], trades: CopyTrade[]) {
+  const uses = new Map<CopyTrade, number>();
+  const matches = changes.map(row => {
+    if (row.kind === "leverage") return;
+    const fills = matchingFills(row, trades);
+    for (const fill of fills ?? []) uses.set(fill, (uses.get(fill) ?? 0) + 1);
+    return fills;
+  });
+  return changes.map((row, index) => {
+    const fills = matches[index];
+    if (row.executionPrice != null || !fills?.length ||
+        fills.some(t => uses.get(t) !== 1 || t.price == null || !Number.isFinite(t.price) || t.price <= 0)) return row;
+    const price = fills.length === 1 ? fills[0].price! :
+      fills.reduce((sum, t) => sum + t.quantity * t.price!, 0) / fills.reduce((sum, t) => sum + t.quantity, 0);
+    return Number.isFinite(price) ? { ...row, executionPrice: price } : row;
+  });
 }

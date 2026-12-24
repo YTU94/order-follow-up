@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
 import { profiles, starChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
+import { priceChanges } from "../lib/order-evidence.ts";
 import { binanceClosed30d, binancePositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { binanceReplaySource } from "../lib/model.ts";
@@ -19,6 +20,27 @@ const trade = (quantity, at, side = "SELL") => ({ symbol: "BTCUSDT", positionSid
 const position = { instrument: "BTCUSDT", side: "short", unit: "BTC", quantity: 30, openedAt: null, closedAt: null };
 const period = { symbol: "BTCUSDT", side: "Short", opened: now - 117 * 86400000, closed: null, status: "Partially Closed" };
 const book = (orders, periods = []) => ({ trades: binanceTrades(packet(orders)), periods: binancePeriods(packet(periods)), checkedAt: now, fullAt: now });
+
+test("match only unique executions in the same position and weight complete batches by size", () => {
+  const change = { id: "snapshot", source: "公开监测快照", at: now, instrument: "BTCUSDT", unit: "BTC",
+    side: "short", kind: "reduce", before: 2.3, after: 2 };
+  const fill = { ...position, increase: false, quantity: 0.3, price: 110, at: now - 90_000 };
+  const price = (...fills) => priceChanges([change], fills)[0].executionPrice;
+  assert.deepEqual(priceChanges([change], [fill]), [{ ...change, executionPrice: 110 }]);
+  const weighted = price({ ...fill, at: now, quantity: 0.2, price: 140 }, { ...fill, quantity: 0.1 });
+  assert.ok(Math.abs(weighted - 130) < 1e-10);
+  assert.equal(price({ ...fill, quantity: 0.1 }, { ...fill, quantity: 0.2, price: null }), undefined);
+  for (const patch of [{ at: now + 1 }, { at: now - 90_001 }, { instrument: "BTCUSDC" }, { side: "long" },
+    { unit: "张" }, { increase: true }, { quantity: 0.301 }, { price: null }, { price: 0 }, { price: Infinity }]) {
+    assert.equal(price({ ...fill, ...patch }), undefined);
+  }
+  assert.equal(price(fill, { ...fill, at: now }), undefined);
+  assert.equal(price(fill, { ...fill, at: now, quantity: 0.1, increase: true }), undefined);
+  assert.deepEqual(priceChanges([change, { ...change, id: "other" }], [fill]).map(c => c.executionPrice), [undefined, undefined]);
+  assert.equal(priceChanges([{ ...change, kind: "leverage" }], [fill])[0].executionPrice, undefined);
+  assert.equal(priceChanges([{ ...change, executionPrice: 99 }], [fill])[0].executionPrice, 99);
+  assert.equal(change.executionPrice, undefined);
+});
 
 test("Liuyuan BTC uses the exchange opening, keeps the 30 BTC snapshot and isolates the subsequent 5 BTC fill", () => {
   const at = now - 86400000;

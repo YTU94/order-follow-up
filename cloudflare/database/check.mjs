@@ -91,3 +91,44 @@ test("one indexed archive query serves an account switch, preserving sources, mi
   const byKind = db.prepare("EXPLAIN QUERY PLAN SELECT archive_id FROM site_position_events WHERE account_key=? AND kind=? AND source_event_id IS NOT NULL ORDER BY event_at DESC,archive_id DESC").all("aoying-okx", "close");
   assert.match(byKind.map(row => row.detail).join("\n"), /USING INDEX position_events_archive_kind/);
 });
+
+test("history prices use the full fresh book on both pages and never substitute a monitored mark", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  let queries = 0;
+  const client = archiveReader({ async query({ text, params }) { queries++; return db.prepare(text).all(...params); } });
+  const get = async (feed, cursor = "") => {
+    const url = "https://example.test/api/positions?" + new URLSearchParams({ account: "liuyuan", feed, cursor });
+    return (await withD1(client, () => positions(new Request(url)))).json();
+  };
+  const now = Date.now(), time = new Date(now).toISOString();
+  const feed = db.prepare("INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES(?,?)");
+  feed.run("job/trader-position-archive/liuyuan", JSON.stringify({ checkedAt: time, current: { state: "unsupported", snapshot: null },
+    history: { source: "监测平仓记录", updatedAt: time, ready: true, state: "fresh" } }));
+  const trades = [];
+  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES(?,?,?,?,?,?)");
+  for (let i = 0; i < 16; i++) {
+    const id = String(i), at = now - i * 120000, source = i === 1 ? "币安仓位历史" : "监测平仓记录";
+    const position = { instrument: "ETHUSDT", side: "short", unit: "ETH" };
+    const change = { id, at, ...position, kind: "close", before: 2, after: 0 };
+    const close = { id, ...position, closedAt: at, quantity: 2, price: 99 };
+    insert.run("liuyuan", source, id, "close", new Date(at).toISOString(), JSON.stringify({ source, id, at, kind: "close", change, close }));
+    if (i === 0 || i === 15) trades.push({ ...position, increase: false, quantity: 2, at: at - 73000, price: 120 + i });
+  }
+  const save = checkedAt => feed.run("copy-trades/liuyuan", JSON.stringify({ state: "fresh", snapshot: { checkedAt,
+    trades: [...Array(20).fill({ ...trades[0], at: now, instrument: "BTCUSDT" }), ...trades] } }));
+  save(now);
+  const head = (await get("overview")).changes.snapshot;
+  assert.equal(queries, 1);
+  assert.equal(head.trades.length, 20);
+  assert.deepEqual(head.changes.slice(0, 3).map(row => row.executionPrice), [120, 99, undefined]);
+  const next = (await get("changes", head.nextCursor)).snapshot;
+  assert.equal(queries, 2);
+  assert.equal(next.changes[0].executionPrice, 135);
+  assert.equal(next.trades, undefined);
+  assert.deepEqual((await get("changes")).snapshot, head);
+  save(now - 600000);
+  assert.equal((await get("overview")).changes.snapshot.changes[0].executionPrice, undefined);
+});

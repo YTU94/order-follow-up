@@ -315,8 +315,16 @@ function changesReading(profile: Profile, { entries, nextCursor, progress }: Ret
     (hasHistory(profile) && (!history || savedHistoryState(history, progress.checkedAt) !== "fresh")) ? "stale" : "fresh";
   const changes: ChangesPage["changes"] = [];
   for (const event of entries) {
-    if (event.change) changes.push(event.change);
-    else if (event.leverage) {
+    if (event.change) {
+      const { change, close, source } = event;
+      // Only exchange settlements carry an average exit price. Monitored closes carry a mark.
+      const settled = close && (!close.source || close.source === source) && (source === "币安仓位历史" || source === "OKX 公开接口") &&
+        change.kind === "close" && change.executionPrice == null && close.id === change.id &&
+        close.instrument === change.instrument && close.side === change.side && close.unit === change.unit &&
+        close.closedAt === change.at && close.quantity === change.before && change.after === 0 &&
+        close.price != null && Number.isFinite(close.price) && close.price > 0;
+      changes.push(settled ? { ...change, executionPrice: close.price } : change);
+    } else if (event.leverage) {
       const { instrument, side, before, after } = event.leverage;
       changes.push({ id: event.id, instrument, side, before, after, kind: "leverage", unit: "×", at: event.at, source: event.source });
     }
@@ -328,8 +336,9 @@ export async function readTraderChanges(profile: Profile, cursor?: string) {
   return changesReading(profile, await traderEventPage(profile, false, cursor));
 }
 
-export async function readTraderOverview(sqlite: D1, profile: Profile) {
-  const [row] = await sqlite.query(publicStatement("overviewPage", profile.key, null, Boolean(profile.okxCode)));
+export async function readTraderOverview(sqlite: D1, profile: Profile, cursor?: string) {
+  const anchor = cursor && isTraderArchiveCursor(cursor) ? cursor.slice(3) : null;
+  const [row] = await sqlite.query(publicStatement("overviewPage", profile.key, anchor, Boolean(profile.okxCode)));
   const progress: TraderArchiveProgress | null = d1Json(row.progress);
   return {
     current: currentReading(progress), changes: changesReading(profile, eventPage(d1Json(row.items), progress)),
