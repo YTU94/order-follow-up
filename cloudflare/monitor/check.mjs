@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import worker, { validate } from "./worker.mjs";
+
+const now = Date.now();
+const iso = (age = 0) => new Date(now - age * 60000).toISOString();
+const jobs = ["binance/aoying-binance", "binance/btc_xingchen", "binance/liuyuan", "binance/chaodi_jiedao", "shuangfantian", "sky"];
+const tasks = jobs.map(job => ({ job, bookAt: iso(), historyAt: iso(), problems: [] }));
+const archive = { ok: true, day: iso().slice(0, 10), feeds: 28, archived: 28, fresh: 28, unavailable: 0 };
+const polls = { ok: true, telegram: "idle", x: "fresh", btc7875: "fresh", commit: "sha", versionId: "id" };
+
+test("reject missing, duplicate or stale samples and a stale or incomplete daily archive", () => {
+  const check = tasks => validate("collectors", { ok: true, tasks }, undefined, now);
+  check(tasks);
+  for (const bad of [tasks.slice(1), tasks.with(0, tasks[1]), tasks.with(0, { ...tasks[0], bookAt: iso(6) }),
+    tasks.with(5, { ...tasks[5], historyAt: iso(10) })]) assert.throws(() => check(bad), /collectors/);
+  validate("archive", archive, undefined, now);
+  for (const change of [{ archived: 27 }, { day: "2000-01-01" }, { ok: false }]) {
+    assert.throws(() => validate("archive", { ...archive, ...change }, undefined, now), /archive/);
+  }
+});
+
+test("reject mismatched versions, commits and incomplete polls", () => {
+  const check = changes => validate("polls", { ...polls, ...changes }, { sha: "sha", version: "id" });
+  check({});
+  for (const change of [{ versionId: "old" }, { commit: "other" }, { btc7875: undefined }, { telegram: "failed" }]) {
+    assert.throws(() => check(change));
+  }
+});
+
+test("both production schedules use read-only health checks and persistent failures notify only the operator", async t => {
+  const config = JSON.parse(readFileSync(new URL("./wrangler.jsonc", import.meta.url)));
+  assert.deepEqual(config.triggers.crons, ["8,23,38,53 * * * *", "17 2 * * *"]);
+  const seen = [];
+  const request = t.mock.method(globalThis, "fetch", (url, init) => {
+    assert.equal(url.origin + url.pathname, "https://linyi798.xyz/api/health");
+    assert.equal(init.method, undefined);
+    const check = url.searchParams.get("check");
+    seen.push(check);
+    return Response.json({ archive, polls, collectors: { ok: true, tasks } }[check]);
+  });
+  for (const cron of config.triggers.crons) await worker.scheduled({ cron });
+  assert.deepEqual(seen, ["collectors", "polls", "archive"]);
+  request.mock.mockImplementation(() => new Response(null, { status: 503 }));
+  const sent = [];
+  const env = { HEALTH_EMAIL: "test@example.invalid", EMAIL: { send: message => sent.push(message) } };
+  await assert.rejects(worker.scheduled({ cron: config.triggers.crons[1] }, env), /Health check failed: archive/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, env.HEALTH_EMAIL);
+  assert.match(sent[0].text, /check=archive/);
+  assert.equal(request.mock.callCount(), 6);
+});

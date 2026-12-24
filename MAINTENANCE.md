@@ -81,7 +81,11 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 ## 生产健康检查
 
-[Production health](.github/workflows/production-health.yml) 在 `main` 推送后等待正式域名从目标提交返回健康轮询和运行时版本 ID。每小时第 08、23、38、53 分钟检查币安采集，每天北京时间 10:17 检查当天归档。GitHub 定时运行可能延迟。失败会标红对应的 Actions 作业，告警接收使用仓库 Actions 通知设置。三项均可在 `main` 手动复查。发布另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)确认版本的流量比例。
+[独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
+
+独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发信域为 `health.linyi798.xyz`。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
+
+并行期间 [Production health](.github/workflows/production-health.yml) 在 `main` 推送后等待正式域名从目标提交返回健康轮询和运行时版本 ID。每小时第 08、23、38、53 分钟检查币安采集，每天北京时间 10:17 检查当天归档。GitHub 定时运行可能延迟。失败会标红对应的 Actions 作业，告警接收使用仓库 Actions 通知设置。三项均可在 `main` 手动复查。发布另按[生产发布步骤](cloudflare/site/README.md#发布与采集交接)确认版本的流量比例。
 
 | 检查 | 如何判断 |
 | --- | --- |
