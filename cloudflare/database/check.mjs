@@ -171,7 +171,10 @@ test("X keeps verified media, strips legacy URLs and pages only the selected acc
     const items = [{ id:"100000000",postedAt:now,url:url+"100000000",author:"@"+author,
       images:[channel === "x" ? "https://www.qwer22.com/old" : "https://pbs.twimg.com/media/good.jpg"] }];
     db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)").run("activity/"+channel, JSON.stringify({
-      state:"fresh",poll:{checkedAt:updatedAt},snapshot:{items,updatedAt,nextCursor:"70"} }));
+      state:"fresh",poll:{checkedAt:updatedAt},snapshot:{items,updatedAt,nextCursor:"70"},
+      media:{"100000001":{images:["https://pbs.twimg.com/media/"+channel+".jpg"]},
+        "100000002":{token:"private-token",failures:1},"100000003":{images:["https://www.qwer22.com/old"]},
+        "100000032":{images:["https://pbs.twimg.com/media/older.jpg"]}} }));
     for (let i = 0; i < 33; i++) {
       const id = String(100000000+i);
       insert.run(channel,id,trader,"@"+author,author+" body",url+id,new Date(now-i*1000).toISOString());
@@ -182,8 +185,11 @@ test("X keeps verified media, strips legacy URLs and pages only the selected acc
     assert.equal(head.items.length,30);
     assert.equal(head.checkedAt,updatedAt);
     assert.equal(head.items[0].images.length,channel === "x" ? 0 : 1);
+    assert.deepEqual(head.items[1].images,["https://pbs.twimg.com/media/"+channel+".jpg"]);
+    assert.ok(!JSON.stringify(head).includes("private-token"));
     assert.ok(!JSON.stringify(head).includes("qwer22"));
     const next = (await get(channel,head.nextCursor)).snapshot;
+    assert.deepEqual(next.items.at(-1).images,["https://pbs.twimg.com/media/older.jpg"]);
     const all = [...head.items,...next.items];
     assert.equal(next.nextCursor,undefined);
     assert.equal(all.length,33);

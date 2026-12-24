@@ -23,7 +23,7 @@ export function mergePosts(posts, previous) {
   for (const post of posts) if (!items.has(post.id)) items.set(post.id, post);
   const sorted = [...items.values()].sort((a, b) => b.postedAt - a.postedAt);
   if (!sorted.length || sorted[0].postedAt <= (old[0]?.postedAt ?? 0)) return { state: "unavailable", snapshot: null };
-  return { state: "fresh", snapshot: { updatedAt: new Date().toISOString(), items: sorted.slice(0, 30) } };
+  return { state: "fresh", media: previous?.media, snapshot: { updatedAt: new Date().toISOString(), items: sorted.slice(0, 30) } };
 }
 
 export async function savePosts(posts) {
