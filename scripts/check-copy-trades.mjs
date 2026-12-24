@@ -8,7 +8,7 @@ import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { quantities } from "../lib/telegram/events.ts";
 import { followTarget } from "../lib/position-follow.ts";
-import { starPosts } from "../lib/x-posts.ts";
+import { indexedStarPosts, starPosts, starRefreshSeconds } from "../lib/x-posts.ts";
 import { mergePosts, publicPost } from "./repair-btc7875.mjs";
 import { pageTitle } from "../lib/site.ts";
 
@@ -208,7 +208,9 @@ test("X originals retain only the named author's public, dated posts and trusted
   const page = entries => "value:" + JSON.stringify(JSON.stringify({data:{user_result_by_screen_name:{result:{
     profile_user_originals_timeline:{timeline:{instructions:[{entries}]}}}}}}));
   const earlier = entry("123456789",now-1000), latest=entry("123456790",now);
-  const reading = starPosts(page([earlier,latest,latest,entry("123456791",now,"thankUcrypto")]));
+  const quote = entry("123456792",now);
+  quote.content.itemContent.tweet_results.result.quoted_status_result = {};
+  const reading = starPosts(page([earlier,latest,latest,quote,entry("123456791",now,"thankUcrypto")]));
   assert.deepEqual(reading.snapshot.items.map(i=>i.id),["123456790","123456789"]);
   assert.equal(reading.snapshot.items[0].url,"https://x.com/btc7875/status/123456790");
   assert.deepEqual(reading.snapshot.items[0].images,["https://pbs.twimg.com/media/abc.png"]);
@@ -216,6 +218,54 @@ test("X originals retain only the named author's public, dated posts and trusted
   assert.equal(starPosts(page([earlier]),reading).refreshFailed,true);
   assert.throws(()=>starPosts("<html>Unavailable</html>"));
   assert.ok(!pageTitle("activity",profiles[2],starChannel).startsWith("熬鹰 ·"));
+});
+
+test("btc7875 verifies indexed originals with X, keeps history and refuses stale or unverified heads", async t => {
+  const prior = "1874581234567890123", id = "1874581234567890124";
+  const url = starChannel.source + "/status/" + id;
+  const photo = "https://pbs.twimg.com/media/original.jpg";
+  const entry = key => '<item><dc:creator>@btc7875</dc:creator><guid isPermaLink="false">' + key +
+    '</guid><link>https://example.org/btc7875/status/' + key + '#m</link><title>Untrusted text</title><img src="' + photo + '"/></item>';
+  let index = entry(id) + entry(id) + entry("1874581234567890125").replace("<title>", "<blockquote>") + entry(prior);
+  let listing = '<div class="timeline-item "><a class="tweet-link" href="/btc7875/status/' + id +
+    '#m"></a><a class="still-image" href="' + photo + '?name=orig"></a></div>';
+  const embed = { url, author_url: starChannel.source, html: '<p>Verified text <a>pic.twitter.com/abc</a></p>' };
+  let metadata = 0, checks = 0;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    assert.equal(options.redirect, "error");
+    if (path.endsWith("/btc7875/rss")) return new Response("<channel>" + index + "</channel>", { headers: {"content-type":"application/rss+xml"} });
+    if (path.startsWith("https://publish.x.com/oembed?")) { checks++; return Response.json(embed); }
+    assert.equal(path, "https://nitter.ip6arpa.uk/btc7875");
+    metadata++;
+    return new Response(listing,{headers:{"content-type":"text/html"}});
+  });
+  const old = { state: "stale", snapshot: { items: [{id:prior, postedAt:1}] } };
+  const saved = await indexedStarPosts(old);
+  assert.equal(saved.state, "fresh");
+  assert.deepEqual(saved.snapshot.items.map(row => row.id), [id,prior]);
+  assert.equal(saved.snapshot.items[0].preview, "Verified text");
+  assert.deepEqual(saved.snapshot.items[0].images, [photo]);
+  assert.deepEqual((await indexedStarPosts(saved)).snapshot.items, saved.snapshot.items);
+  assert.equal(metadata, 1);
+  assert.equal(checks, 2);
+  embed.author_url = "https://x.com/impostor";
+  await assert.rejects(indexedStarPosts(saved));
+  embed.author_url = starChannel.source;
+  index = entry(prior);
+  await assert.rejects(indexedStarPosts(saved));
+  index = entry(id);
+  listing = listing.replace("original.jpg", "wrong.jpg");
+  await assert.rejects(indexedStarPosts(old), /Inconsistent X photos/);
+  listing += '<div class="replying-to"></div>';
+  await assert.rejects(indexedStarPosts(old), /Unconfirmed original post/);
+});
+
+test("btc7875 expires before the next daily run even after late recovery", () => {
+  const start = Date.UTC(2026, 11, 24, 1, 31);
+  for (const at of [start, start + 120000, start + 19 * 3600000]) {
+    assert.equal(at + starRefreshSeconds(at) * 1000, start + 86400000 - 60000);
+  }
+  assert.equal(starRefreshSeconds(start - 120000), 60);
 });
 
 test("a verified X embed repairs a missing head without dropping older posts or counting repeats as fresh", async t => {

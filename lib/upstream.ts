@@ -2,7 +2,7 @@ import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type BookReading } from "./copy-trades.ts";
-import { starPosts } from "./x-posts.ts";
+import { indexedStarPosts, starPosts, starRefreshSeconds } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { databaseAvailable, databaseStorage, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
@@ -394,18 +394,28 @@ export async function refreshXActivity() {
   } });
 }
 
-async function collectStarPosts(previous?: ActivityReading, signal = AbortSignal.timeout(6000)): Promise<ActivityReading> {
+async function collectStarPosts(previous?: ActivityReading, signal?: AbortSignal): Promise<ActivityReading> {
   try {
-    const response = await fetch(starChannel.source, { cache: "no-store", redirect: "error", headers: { Accept: "text/html" }, signal });
+    const response = await fetch(starChannel.source, { cache: "no-store", redirect: "error", headers: { Accept: "text/html" },
+      signal: signal ?? AbortSignal.timeout(6000) });
     if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) throw new Error("X HTTP " + response.status);
-    return starPosts(await response.text(), previous);
-  } catch {
+    const result = starPosts(await response.text(), previous);
+    if (!result.refreshFailed) return result;
+  } catch (error) {
+    console.warn("btc7875 profile unavailable", error instanceof Error ? error.message : "read failed");
+  }
+  // Only the collector may wait for individual posts to be verified.
+  if (process.env.CF_ARCHIVE_READER === "1") return { state: "unavailable", snapshot: null };
+  try {
+    return await indexedStarPosts(previous, signal);
+  } catch (error) {
+    console.warn("btc7875 verification failed", error instanceof Error ? error.message : "read failed");
     return { state: "unavailable", snapshot: null };
   }
 }
 
 export function archiveActivity(channel: ActivitySource) {
-  if (channel.key === "btc7875") return storedFeed(feedKeys.activity(channel), 110, collectStarPosts,
+  if (channel.key === "btc7875") return storedFeed(feedKeys.activity(channel), starRefreshSeconds(), collectStarPosts,
     { onSaved: (current, last) => storeStatements(channel.key, current, last) });
   return channel.key === "x" ? refreshXActivity() :
     storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {

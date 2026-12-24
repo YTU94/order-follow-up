@@ -5,29 +5,11 @@ import { statement as st, withD1 } from "../lib/d1.ts";
 import { databaseAvailable } from "../lib/db.ts";
 import { backfillStatements, storeStatements } from "../lib/statement-archive.ts";
 import { feedKeys } from "../lib/upstream.ts";
-import { starPost } from "../lib/x-posts.ts";
+import { starRefreshSeconds, verifiedStarPost } from "../lib/x-posts.ts";
 
-// X oEmbed verifies an individual public post, but does not list a profile's latest IDs or image URLs.
 export async function publicPost(input) {
   const [id, ...photos] = input.split(",");
-  assert.match(id, /^\d{19}$/);
-  const url = starChannel.source + "/status/" + id;
-  const response = await fetch("https://publish.x.com/oembed?omit_script=1&url=" + encodeURIComponent(url),
-    { redirect: "error", signal: AbortSignal.timeout(8000) });
-  assert.ok(response.ok && response.headers.get("content-type")?.includes("application/json"), "X embed unavailable");
-  const post = await response.json();
-  assert.equal(post.author_url, starChannel.source);
-  assert.equal(post.url, url);
-  const html = post.html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1];
-  assert.ok(html);
-  assert.equal(/>pic\.twitter\.com\//.test(html), photos.length > 0, "Check original photos");
-  const text = html.replace(/<br\s*\/?>/gi, "\n").replace(/<a\b[^>]*>pic\.twitter\.com\/\w+<\/a>/g, "")
-    .replace(/<[^>]*>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&#39;", "'")
-    .replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-  const postedAt = Number((BigInt(id) >> 22n) + 1288834974657n);
-  assert.ok(!/^RT\s+@/.test(text.trim()), "Reposts are not originals");
-  const item = starPost(id, postedAt, text, photos, false);
-  assert.ok(item && item.images.length === photos.length, "Invalid post or photo URL");
+  const item = await verifiedStarPost(id, photos, AbortSignal.timeout(8000));
   for (const photo of photos) {
     const image = await fetch(photo, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(6000) });
     assert.ok(image.ok && image.headers.get("content-type")?.startsWith("image/"), "Photo unavailable");
@@ -51,7 +33,7 @@ export async function savePosts(posts) {
   let saved = await readStored(key);
   if (!containsAll(saved)) {
     assert.ok(containsAll(mergePosts(posts, saved)), "No new verified head or batch too old");
-    await storedFeed(key, 110, async previous => mergePosts(posts, previous));
+    await storedFeed(key, starRefreshSeconds(), async previous => mergePosts(posts, previous));
     saved = await readStored(key);
     assert.ok(containsAll(saved), "Feed busy or write failed. Check stored IDs before retrying");
   }

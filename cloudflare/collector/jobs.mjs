@@ -16,7 +16,8 @@ export function jobs(time) {
   due.push(slot % 2 === 0 ? "x" : "telegram");
   if (slot % 1440 === 91) due.push("daily");
   if (slot % 1440 > 91 && slot % 1440 < 1439) initial.push("daily");
-  return { slot, due, initial };
+  const retryDay = slot % 1440 > 91 && slot % 20 === 0 ? new Date(time).toISOString().slice(0, 10) : undefined;
+  return { slot, due, initial, retryDay };
 }
 
 export async function recoverTraders(key) {
