@@ -4,7 +4,6 @@ import { DashboardHero, DashboardLayout } from "./dashboard-layout";
 import { dashboardNav } from "./dashboard-nav";
 import { Select } from "./select";
 import { switchTrader } from "../lib/analytics/client";
-import { VisitSummary } from "./return-visit";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
@@ -14,7 +13,7 @@ import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
-import type { Packet } from "../lib/feed-page";
+import { mergeChanges, type Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { dashboardMetadata, defaultProfile, hasChanges, hasHistory, myFollowsPath, pageHref, pageTitle, siteName, siteUrl, type View } from "../lib/site";
 import { useLanguage } from "./language";
@@ -27,7 +26,7 @@ import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfil
 import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Feed, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
-import { PositionChanges, mergeChanges } from "./position-changes";
+import { PositionChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
 import { ExchangeReferrals } from "./exchange-referrals";
 
@@ -242,7 +241,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
   </DashboardHero>;
 
-  return <DashboardLayout view={view} account={selected.key} actions={isPosition && <>
+  return <DashboardLayout view={view} account={selected.key} visitFeed={showChanges ? changes : undefined} actions={isPosition && <>
     <div className="top-status" aria-live="polite"><Status {...statusOf(reading?.state)} /></div>
     {(!unsupported || consensus) && <Refresh busy={refreshing || changes.refreshing || summary.refreshing} onClick={() => {
       void load();
@@ -311,8 +310,6 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
 
       <div className="workspace">
         <section className="panel positions-panel" aria-labelledby="positions-title" data-account={selected.key} data-feed-state={reading?.state}>
-          {showChanges && process.env.NEXT_PUBLIC_RETURN_VISITS!=="off" && <VisitSummary key={selected.key} profile={selected}
-            page={changes.reading?.refreshFailed ? null : changes.reading?.snapshot} state={changes.reading?.state} busy={changes.busy} load={changes.load} pagingError={changes.pagingError}/>}
           <div className="panel-heading"><div><h2 id="positions-title">{history ? t("已平仓记录") : t("当前仓位")}</h2>
             <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
             {snapshot && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>

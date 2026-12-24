@@ -1,80 +1,156 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Profile } from "../lib/catalog";
+
+import Link from "next/link";
+import { Bell, CheckCheck, X } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { profiles } from "../lib/catalog";
+import type { Packet } from "../lib/feed-page";
 import type { ChangesPage } from "../lib/model";
-import { advance, afterVisit, boundary, pageMissing, visitChanges, type Visit } from "../lib/return-visit";
+import { inboxRows, visitPage } from "../lib/return-visit";
+import { reportHref } from "../lib/site";
+import { marketValue, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
-import { PositionChanges } from "./position-changes";
+import { currentVisits, loadVisit, markVisit, observeOverview, refreshVisits, serverVisits, subscribeVisits } from "./visit-inbox-store";
 import "./return-visit.css";
 
-function getVisit(key:string) {
-  try {
-    const visit=JSON.parse(localStorage.getItem(key)??"null") as Visit|null;
-    return visit && [visit.last,visit.read].every(b=>b && Number.isFinite(b.at) && Number.isFinite(b.seen) && Array.isArray(b.ids)) ? visit : null;
-  } catch { return null; }
+export type VisitFeed = {
+  reading: Packet<ChangesPage> | null; busy: boolean; load: (cursor?: string) => void;
+};
+type Props = { account?: string; feed?: VisitFeed };
+const labels = { open: "开仓", add: "加仓", reduce: "减仓", close: "平仓" };
+
+export function VisitNotifications(props: Props) {
+  return process.env.NEXT_PUBLIC_RETURN_VISITS === "off" ? null : <Inbox {...props} />;
 }
 
-function saveVisit(key:string,value:Visit) {
-  try { localStorage.setItem(key,JSON.stringify(value)); return true; } catch { return false; }
-}
+function Inbox({ account, feed }: Props) {
+  const { language, t } = useLanguage();
+  const accounts = useSyncExternalStore(subscribeVisits, currentVisits, serverVisits);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const reading = feed?.reading;
+  const refresh = useEffectEvent(() => refreshVisits(account));
 
-export function VisitSummary({profile,page,state,busy,pagingError,load}:{
-  profile:Profile;page?:ChangesPage|null;state?:string;busy:boolean;pagingError:boolean;load:(cursor?:string)=>void;
-}){
-  const {language,t}=useLanguage(),en=language==="en";
-  const name="pw.watch.visit."+profile.key;
-  const [visit,setVisit]=useState<Visit|null>(null);
-  const [expanded,setExpanded]=useState(false);
-  const started=useRef(false);
-  const rows=useMemo(()=>page?visitChanges(page):[],[page]);
-  const latest=useMemo(()=>page?boundary(page,rows):null,[page,rows]);
-  const ready=!!latest?.at && state==="fresh" && !pagingError && !busy;
-  useEffect(()=>{
-    function sync(){
-      const value=getVisit(name);
-      setVisit(old=>old && value ? {...old,read:value.read}:null);
+  useEffect(() => {
+    function observe() {
+      if (account && reading && !document.hidden) observeOverview(account, reading);
     }
-    function enter(){
-      if(started.current || document.hidden || !ready || !latest)return;
-      const old=getVisit(name)??{last:latest,read:latest};
-      if(!saveVisit(name,{...old,last:advance(old.last,latest)}))return;
-      started.current=true;
-      setVisit(old);
-    }
-    enter();
-    window.addEventListener("storage",sync);
-    document.addEventListener("visibilitychange",enter);
-    return ()=>{
-      window.removeEventListener("storage",sync);
-      document.removeEventListener("visibilitychange",enter);
+    observe();
+    document.addEventListener("visibilitychange", observe);
+    return () => document.removeEventListener("visibilitychange", observe);
+  }, [account, reading]);
+
+  useEffect(() => {
+    const first = window.setTimeout(refresh, 350);
+    const poll = window.setInterval(refresh, 120_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(first);
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  },[name,ready,latest]);
-  if(!visit || !page || !latest)return null;
-  const unread=afterVisit(rows,visit.read),recent=afterVisit(rows,visit.last);
-  const missing=pageMissing(page,visit.read);
-  if(!unread.length && !recent.length && !missing)return null;
-  const count=(n:number,limited:boolean)=>(limited?(en?"≥":"至少 "):"")+n;
-  const kinds={open:"开仓",add:"加仓",reduce:"减仓",close:"平仓"} as const;
-  function markRead(){
-    const previous=getVisit(name);
-    if(!ready || !previous || !latest || missing)return;
-    const read=advance(previous.read,latest);
-    if(saveVisit(name,{...previous,read})){setVisit(v=>v && {...v,read});setExpanded(false);}
+  }, []);
+
+  useEffect(() => {
+    const box = panel.current;
+    const trigger = box?.previousElementSibling;
+    if (!open || !box || !trigger || CSS.supports("position-area", "bottom span-left")) return;
+    const position = () => {
+      const rect = trigger.getBoundingClientRect();
+      box.style.top = rect.bottom + 6 + "px";
+      box.style.right = Math.max(12, window.innerWidth - rect.right) + "px";
+    };
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, { passive: true });
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position);
+    };
+  }, [open]);
+
+  const groups = useMemo(() => profiles.flatMap(profile => {
+    const entry = accounts[profile.key];
+    if (!entry) return [];
+    const page = entry.packet?.snapshot;
+    return [{ profile, entry, page, data: page && visitPage(page, entry.visit, entry.previous) }];
+  }), [accounts]);
+  const rows = useMemo(() => inboxRows(groups), [groups]);
+  const unread = rows.filter(row => row.unread).length;
+  const recent = groups.reduce((sum, group) => sum + (group.data?.recent ?? 0), 0);
+  const incomplete = groups.some(({ page, entry }) => !page || page.incomplete || entry.failed || entry.packet?.state !== "fresh");
+  const partial = incomplete || groups.some(({ data }) => data?.moreUnread);
+  const moreRecent = incomplete || groups.some(({ data }) => data?.moreRecent);
+  const en = language === "en";
+  const unreadText = !unread && partial ? t("未读数待确认") : en ? `${unread}${partial ? "+" : ""} unread` : `${unread}${partial ? "+" : ""} 条未读`;
+  const badge = unread ? (unread > 99 ? "99+" : unread + (partial ? "+" : "")) : groups.some(({ data }) => data?.moreUnread) ? "…" : null;
+  const pending = groups.some(({ entry }) => !entry.packet && !entry.failed) || (!groups.length && feed?.busy);
+  const unavailable = !!account && !accounts[account] && !!reading && reading.state !== "fresh";
+
+  function markAll() {
+    for (const { profile, entry, page, data } of groups) {
+      if (!data) continue;
+      const complete = !data.moreUnread && !page?.incomplete && !entry.loading && !entry.failed && entry.packet?.state === "fresh";
+      const shown = data.rows.filter(row => row.unread);
+      if (shown.length) markVisit(profile.key, (complete ? data.rows : shown).map(row => row.change), complete ? data.latest : undefined);
+    }
   }
-  return <section className="visit-summary">
-    <div><strong>{en?"Since last visit ":"上次访问后 "}{count(recent.length,pageMissing(page,visit.last))}</strong>
-      {Object.entries(kinds).map(([kind,label])=>{
-        const n=recent.filter(c=>c.kind===kind).length;
-        return n?<span key={kind}>{t(label)} {n}</span>:null;
-      })}
-      {(unread.length>0 || missing) && <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-        {en?"Unread ":"未读 "}{count(unread.length,missing)} {expanded?"↑":"↓"}
-      </button>}
+
+  return <div className="visit-inbox">
+    <button type="button" className="button inbox-trigger" popoverTarget={id} aria-haspopup="dialog" aria-controls={id}
+      aria-expanded={open} aria-label={t("消息通知") + " · " + unreadText} title={t("消息通知")}>
+      <Bell size={19} aria-hidden="true" />
+      {badge && <span className="inbox-badge" aria-hidden="true">{badge}</span>}
+    </button>
+    <div id={id} ref={panel} popover="auto" role="dialog" aria-labelledby={id + "-title"} className="inbox-popover"
+      onToggle={event => {
+        const visible = event.newState === "open";
+        setOpen(visible);
+        if (visible) { refreshVisits(account); closeButton.current?.focus({ preventScroll: true }); }
+      }}>
+      <div className="inbox-header">
+        <div><h2 id={id + "-title"}>{t("消息通知")}</h2>
+          <p>{en ? `${recent}${moreRecent ? "+" : ""} since last visit` : `上次访问后 ${recent}${moreRecent ? "+" : ""} 条`} · {unreadText}</p></div>
+        <button ref={closeButton} type="button" className="inbox-close" popoverTarget={id} popoverTargetAction="hide" aria-label={t("关闭")}>
+          <X size={17} aria-hidden="true" /></button>
+      </div>
+      {open && <div className="inbox-body">
+        {rows.length > 0 && <>
+          <div className="inbox-tools"><span>{t("时间为北京时间")}</span>
+            <button type="button" disabled={!unread} onClick={markAll}><CheckCheck size={15} aria-hidden="true" />
+              {t(partial ? "将所列消息标为已读" : "全部标为已读")}</button></div>
+          <ol className="inbox-list">{rows.map(({ profile, change, id: rowId, unread: isUnread }) =>
+            <li key={profile.key + "/" + rowId} data-unread={isUnread}>
+              <Link prefetch={false} href={reportHref(profile.key, change.instrument, "changes")} onClick={() => {
+                if (isUnread) markVisit(profile.key, [change]);
+                panel.current?.hidePopover();
+              }}>
+                <span className="inbox-meta"><span>{t(profile.name)} · {t(profile.platform)}</span>
+                  <time dateTime={new Date(change.at).toISOString()}>{timeText(change.at, language)}</time></span>
+                <span className="inbox-event"><strong>{change.instrument}</strong>
+                  <span>{t(labels[change.kind])} · {t(change.side === "long" ? "多仓" : "空仓")}</span></span>
+                <span className="inbox-detail"><span>{marketValue(change.before)} → {marketValue(change.after)} {t(change.unit)}</span>
+                  <span className="inbox-state">{t(isUnread ? "未读" : "已读")}</span></span>
+              </Link>
+            </li>)}</ol>
+        </>}
+        {!rows.length && <p className="inbox-empty" role="status">{t(pending ? "正在读取仓位变动" :
+          unavailable || groups.some(({ entry }) => entry.failed || entry.packet?.state === "stale") ? "暂无可显示的消息" : "暂无新的仓位变动")}</p>}
+        {unavailable && <div className="inbox-notice">{t("仓位变动暂时无法读取")}
+          <button type="button" disabled={feed?.busy} onClick={() => feed?.load()}>{t("重试")}</button></div>}
+        {groups.map(({ profile, entry, page, data }) => {
+          const status = entry.failed ? "仓位变动暂时无法读取" : entry.packet?.state === "stale" ? "上次快照" : page?.incomplete ? "记录不完整" : null;
+          if (!status && !data?.older) return null;
+          return <div className="inbox-notice" key={profile.key}><span>{t(profile.name)} · {t(profile.platform)}{status && " · " + t(status)}</span>
+            {status && <button type="button" disabled={entry.loading || (profile.key === account && feed?.busy)}
+              onClick={() => profile.key === account && feed ? feed.load() : void loadVisit(profile.key)}>{t("重试")}</button>}
+            {data?.older && page?.nextCursor && <button type="button" disabled={entry.loading}
+              onClick={() => void loadVisit(profile.key, page.nextCursor)}>{t("加载更早变动")}</button>}
+          </div>;
+        })}
+      </div>}
     </div>
-    {expanded && <><PositionChanges profile={profile} page={{...page,trades:undefined,changes:unread,nextCursor:missing?page.nextCursor:undefined}}
-      state={state} busy={busy} load={load} pagingError={pagingError} term="" direction="all" embedded/>
-      <button type="button" disabled={!ready || missing} onClick={markRead}>
-        {missing?(en?"Load older changes before marking read":"加载更早变动后可标记已读"):(en?"Mark as read":"标记已读")}
-      </button></>}
-  </section>;
+  </div>;
 }

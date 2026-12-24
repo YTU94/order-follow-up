@@ -1,12 +1,13 @@
 import { matchOrderEvidence } from "./order-evidence.ts";
+import { changeKey } from "./feed-page.ts";
+import type { Profile } from "./catalog.ts";
 import type { ChangesPage, PositionChange } from "./model.ts";
 import { dedupeChanges, matchWindowMs } from "./position-lifecycle.ts";
 
 export type Boundary={at:number;seen:number;ids:string[]};
-export type Visit={last:Boundary;read:Boundary};
+export type Visit={last:Boundary;read:Boundary;since?:Boundary;readIds?:string[]};
 type Change=PositionChange & {merged?:string[];observation?:Pick<PositionChange,"id"|"at"|"source">};
-const key=(c:{id:string;source?:string})=>(c.source??"")+"/"+c.id;
-const aliases=(c:Change)=>[key(c),...(c.merged??[]),...(c.observation?[key(c.observation)]:[])];
+const aliases=(c:Change)=>[changeKey(c),...(c.merged??[]),...(c.observation?[changeKey(c.observation)]:[])];
 
 export function visitChanges(page:ChangesPage):Change[]{
   const archived=dedupeChanges(page.changes).filter((c):c is Change=>c.kind!=="leverage");
@@ -38,4 +39,45 @@ export function advance(old:Boundary,next:Boundary):Boundary {
 }
 export function pageMissing(page:ChangesPage,marker:Boundary) {
   return !!page.nextCursor && page.changes.every(c=>c.at>=marker.at);
+}
+
+export function parseVisit(raw: string | null): Visit | null {
+  const valid = (b: Boundary) => b && Number.isFinite(b.at) && Number.isFinite(b.seen) &&
+    Array.isArray(b.ids) && b.ids.every(id => typeof id === "string");
+  try {
+    const v = JSON.parse(raw ?? "null");
+    if (!v || !valid(v.last) || !valid(v.read)) return null;
+    return { last: v.last, read: v.read, since: valid(v.since) ? v.since : v.read.at <= v.last.at ? v.read : v.last,
+      readIds: Array.isArray(v.readIds) ? v.readIds.filter((id: unknown) => typeof id === "string") : [] };
+  } catch { return null; }
+}
+
+export function visitPage(page: ChangesPage, visit: Visit, previous: Boundary) {
+  const changes = visitChanges(page);
+  const since = visit.since ?? visit.read;
+  const rows = afterVisit(changes, since);
+  const unread = new Set(afterVisit(rows, visit.read));
+  const readIds = new Set(visit.readIds);
+  return {
+    rows: rows.map(change => ({ change, id: changeKey(change), unread: unread.has(change) && !aliases(change).some(id => readIds.has(id)) })),
+    latest: boundary(page, changes), recent: afterVisit(rows, previous).length,
+    moreUnread: pageMissing(page, visit.read), moreRecent: pageMissing(page, previous), older: pageMissing(page, since),
+  };
+}
+
+export function inboxRows(groups: { profile: Profile; data?: ReturnType<typeof visitPage> | null }[]) {
+  return groups.flatMap(({ profile, data }) => (data?.rows ?? []).map(row => ({ ...row, profile })))
+    .sort((a, b) => b.change.at - a.change.at || a.profile.key.localeCompare(b.profile.key) || a.id.localeCompare(b.id));
+}
+
+// A partial page can acknowledge individual events, but cannot move the account's read boundary.
+export function acknowledge(visit: Visit, rows: Change[], completeThrough?: Boundary): Visit {
+  const read = completeThrough ? advance(visit.read, completeThrough) : visit.read;
+  const outside = new Set(completeThrough ? afterVisit(rows, read) : rows);
+  const ids = new Set(visit.readIds);
+  for (const row of rows) for (const id of aliases(row)) {
+    if (outside.has(row)) ids.add(id);
+    else ids.delete(id);
+  }
+  return { ...visit, read, readIds: [...ids] };
 }

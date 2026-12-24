@@ -62,7 +62,8 @@ test("same-time pagination, multi-fill net changes and source deduplication",()=
   assert.equal(reconciledOrders(events,[{...change,side:"short"}]).length,1);
 });
 
-import { advance, afterVisit, boundary, pageMissing, visitChanges } from "../lib/return-visit.ts";
+import { acknowledge, advance, afterVisit, boundary, inboxRows, pageMissing, parseVisit, visitChanges, visitPage } from "../lib/return-visit.ts";
+import { applyFeedPage, mergeChanges } from "../lib/feed-page.ts";
 test("per-account baselines suppress backfill, refreshes and duplicates while retaining simultaneous new events",()=>{
   const row={id:"one",kind:"add",instrument:"MINIMAXUSDT",unit:"MINIMAX",side:"long",before:10,after:12,source:"公开平仓信号",at:500,recordedAt:1001};
   const sample={changes:[row,{...row,id:"snap",observed:true,source:"公开监测快照",at:510}]};
@@ -81,6 +82,50 @@ test("per-account baselines suppress backfill, refreshes and duplicates while re
   assert.equal(visitChanges({...sample,confirmed:[{...row,id:"bn:1",source:"币安最新交易记录"}]}).length,1);
   assert.equal(visitChanges({changes:[],trades:[{at:600,increase:true}]}).length,0);
   assert.equal(visitChanges({changes:[{...row,kind:"leverage"}]}).length,0);
+});
+
+test("the inbox preserves legacy markers, individual reads and unread gaps between pages", () => {
+  const marker = at => ({ at, seen: 0, ids: [] });
+  const event = (id, at) => ({ id, at, kind: "open", side: "long", instrument: id + "USDT", unit: id,
+    before: 0, after: 1, source: "公开平仓信号" });
+  const old = { last: marker(200), read: marker(100) };
+  const visit = parseVisit(JSON.stringify(old));
+  assert.deepEqual(visit.since, old.read);
+  for (const raw of [null, "invalid", "{}", JSON.stringify({ ...old, read: { ...old.read, ids: [1] } })]) {
+    assert.equal(parseVisit(raw), null);
+  }
+  const newest = event("BTC", 300), middle = event("ETH", 200), oldest = event("SOL", 150);
+  const head = { changes: [newest, middle], checkedAt: 300, nextCursor: "older" };
+  const first = visitPage(head, visit, old.last);
+  assert.equal(first.recent, 2);
+  assert.equal(first.moreUnread, true);
+  // A confirmed trade can subsequently replace the observation the visitor already read.
+  const single = acknowledge(visit, [newest]);
+  const withTrade = { ...head, confirmed: [{ ...newest, id: "trade", source: "币安最新交易记录" }] };
+  assert.equal(visitPage(withTrade, single, old.last).rows.find(row => row.change.id === "trade").unread, false);
+  const listed = acknowledge(single, [middle]);
+  assert.deepEqual(listed.read, old.read);
+  const full = { checkedAt: 300, changes: [newest, middle, oldest] };
+  const combined = applyFeedPage({ state: "fresh", snapshot: head }, { state: "fresh", snapshot: { changes: [oldest] } }, "older", mergeChanges);
+  const disjoint = { state: "fresh", snapshot: { checkedAt: 450, changes: [event("DOT", 450)], nextCursor: "gap" } };
+  assert.deepEqual(applyFeedPage(combined, disjoint, undefined, mergeChanges), disjoint);
+  const overlap = { state: "fresh", snapshot: { ...disjoint.snapshot, changes: [...disjoint.snapshot.changes, newest] } };
+  const refreshed = applyFeedPage(combined, overlap, undefined, mergeChanges);
+  assert.equal(refreshed.snapshot.checkedAt, 450);
+  assert.equal(refreshed.snapshot.changes.length, 4);
+  assert.equal(refreshed.snapshot.nextCursor, undefined);
+  const next = visitPage(full, parseVisit(JSON.stringify(listed)), old.last);
+  assert.deepEqual(next.rows.filter(row => row.unread).map(row => row.change.id), ["SOL"]);
+  const other = visitPage({ changes: [{ ...newest, at: 250 }] }, visit, old.last);
+  const stream = inboxRows([{ profile: { key: "one" }, data: next }, { profile: { key: "two" }, data: other }]);
+  assert.deepEqual(stream.map(row => [row.profile.key, row.change.at, row.unread]),
+    [["one", 300, false], ["two", 250, true], ["one", 200, false], ["one", 150, true]]);
+  const all = acknowledge(listed, next.rows.map(row => row.change), next.latest);
+  const simultaneous = visitPage({ ...full, changes: [...full.changes, event("XRP", 300), event("LATE", 50)] }, all, next.latest);
+  assert.deepEqual(simultaneous.rows.filter(row => row.unread).map(row => row.change.id), ["XRP"]);
+  assert.equal(simultaneous.rows.filter(row => !row.unread).length, 3);
+  const baseline = { last: next.latest, read: next.latest, since: next.latest };
+  assert.deepEqual(visitPage(full, baseline, baseline.last).rows, []);
 });
 
 import { matchOrderEvidence } from "../lib/order-evidence.ts";

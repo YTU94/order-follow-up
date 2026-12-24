@@ -11,6 +11,7 @@ import { createElement, useEffect, useRef, useState, useTransition, type FormEve
 import type { AltchaWidgetElement } from "altcha";
 import { Refresh } from "../feed-ui";
 import { LanguageSwitch, useLanguage } from "../language";
+import { VisitNotifications } from "../return-visit";
 
 const endpoint = "/api/trader-requests";
 const fields = {
@@ -114,7 +115,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
       <Link prefetch={false} href="/" className="trader-request-back">
         <ArrowLeft size={17} aria-hidden="true" />{t("返回仓位概览")}
       </Link>
-      <LanguageSwitch />
+      <div className="top-actions"><LanguageSwitch /><VisitNotifications /></div>
     </header>
     <section className="panel trader-request-panel" aria-labelledby="trader-request-title">
       <h1 id="trader-request-title">{t("申请追踪交易员")}</h1>

@@ -8,6 +8,7 @@ import type { TopicAccounts, TraderStats } from "../lib/topic-data";
 import { siteName, myFollowsPath, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
+import { VisitNotifications } from "./return-visit";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionsTable } from "./positions-table";
 import { SubscribeLink } from "./subscribe-link";
@@ -34,7 +35,7 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
     <title>{title + " | " + t(siteName)}</title>
     <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link><span> / </span>
       <Link prefetch={false} href={myFollowsPath}>{t("我的跟单")}</Link></nav>
-      <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /></div></header>
+      <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /><VisitNotifications /></div></header>
     <section className="topic-intro"><h1>{title}</h1><p>{description}</p>{topic.kind !== "strategy" && <SubscribeLink targetId={topic.slug} />}</section>
     {intro && <section className="panel topic-section" aria-labelledby="trader-intro-title">
       <header><h2 id="trader-intro-title">{t("交易员介绍")}</h2></header>

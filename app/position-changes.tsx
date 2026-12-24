@@ -2,6 +2,7 @@ import { number as quantity } from "../lib/numbers";
 import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
 import { dedupeChanges } from "../lib/position-lifecycle";
+import { changeKey } from "../lib/feed-page";
 import type { ChangesPage } from "../lib/model";
 import type { Profile } from "../lib/catalog";
 import { ReportButton } from "./report-button";
@@ -9,17 +10,9 @@ import { reportHref } from "../lib/site";
 import { marketValue, timeText } from "./feed-ui";
 
 const labels = { open: "开仓", add: "加仓", reduce: "减仓", close: "平仓", leverage: "杠杆调整" };
-const changeKey = (row: ChangesPage["changes"][number]) => (row.source ?? "") + ":" + row.id;
 
-export function mergeChanges(previous: ChangesPage, page: ChangesPage): ChangesPage {
-  if (previous.basis !== page.basis || previous.source !== page.source) return page;
-  const known = new Map(previous.changes.map(change => [changeKey(change), change]));
-  for (const change of page.changes) known.set(changeKey(change), change);
-  return { ...page, checkedAt:previous.checkedAt,confirmed:page.confirmed??previous.confirmed, trades: page.trades ?? previous.trades, tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete, changes: [...known.values()] };
-}
-
-export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction, embedded, refreshFailed }: {
-  embedded?: boolean; profile: Profile; page?: ChangesPage | null; state?: string;
+export function PositionChanges({ profile, page, state, busy, load, pagingError, term, direction, refreshFailed }: {
+  profile: Profile; page?: ChangesPage | null; state?: string;
   refreshFailed?: boolean;
   busy: boolean; load: (cursor?: string) => void; pagingError: boolean; term: string; direction: string;
 }) {
@@ -32,7 +25,7 @@ export function PositionChanges({ profile, page, state, busy, load, pagingError,
   const failed = refreshFailed || state === "unavailable";
   const trades = page?.trades?.filter(row => row.instrument.includes(term) && (direction === "all" || row.side === direction));
   const exchange = profile.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录";
-  return <div className="position-changes" id={embedded?undefined:"changes"}>
+  return <div className="position-changes" id="changes">
     {hasTrades ? <div className="segments" role="group" aria-label={t("仓位变动记录")}>
       <button type="button" aria-pressed={!showReports} onClick={() => setShowReports(false)}>{t("最新交易记录")}</button>
       <button type="button" aria-pressed={showReports} onClick={() => setShowReports(true)}>{t("最近仓位变动")}</button>

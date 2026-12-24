@@ -8,6 +8,7 @@ import { PrivacyButton } from "./analytics-preferences";
 import { OriginLink } from "./feed-ui";
 import { LanguageSwitch, useLanguage } from "./language";
 import { MobileNav } from "./mobile-nav";
+import { VisitNotifications, type VisitFeed } from "./return-visit";
 
 import { dashboardNav, MenuLink } from "./dashboard-nav";
 
@@ -35,8 +36,8 @@ export function SiteFooter({ account }: { account?: string }) {
   </footer>;
 }
 
-export function DashboardLayout({ view, account, actions, children }: {
-  view: typeof dashboardNav[number]["key"] | "sources"; account?: string; actions?: ReactNode; children: ReactNode;
+export function DashboardLayout({ view, account, actions, children, visitFeed }: {
+  view: typeof dashboardNav[number]["key"] | "sources"; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
 }) {
   const { t, language } = useLanguage();
   const label = view === "sources" ? "数据来源" : dashboardNav.find(item => item.key === view)!.label;
@@ -69,7 +70,7 @@ export function DashboardLayout({ view, account, actions, children }: {
           </nav>
         </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label)}</strong></div>
-        <div className="top-actions"><LanguageSwitch />{actions}</div>
+        <div className="top-actions"><LanguageSwitch />{actions}<VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} /></div>
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>

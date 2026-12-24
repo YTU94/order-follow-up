@@ -1,4 +1,4 @@
-import type { Reading } from "./model.ts";
+import type { ChangesPage, Reading } from "./model.ts";
 
 type Page = { nextCursor?: string; storage?: "neon" | "d1"; incomplete?: boolean };
 export type Packet<T> = { state: Reading["state"]; snapshot: (T & Page) | null; paged?: boolean; refreshFailed?: boolean };
@@ -28,5 +28,21 @@ export function applyFeedPage<T extends object>(
     state: cursor && previous.state === "stale" ? "stale" : incoming.state,
     snapshot: refresh ? { ...combined, nextCursor: previous.snapshot.nextCursor } : combined,
     paged: true,
+  };
+}
+
+export const changeKey = (row: { id: string; source?: string }) => (row.source ?? "") + "/" + row.id;
+
+export function mergeChanges(previous: ChangesPage, page: ChangesPage, refresh: boolean): ChangesPage {
+  if (previous.basis !== page.basis || previous.source !== page.source) return page;
+  const known = new Map(previous.changes.map(change => [changeKey(change), change]));
+  // A disjoint head has a gap. Keep its cursor so unseen events can still be loaded and read.
+  if (refresh && !page.changes.some(change => known.has(changeKey(change)))) return page;
+  for (const change of page.changes) known.set(changeKey(change), change);
+  return {
+    ...page, checkedAt: refresh ? page.checkedAt ?? previous.checkedAt : previous.checkedAt,
+    confirmed: page.confirmed ?? previous.confirmed, trades: page.trades ?? previous.trades,
+    tradesStale: page.tradesStale ?? previous.tradesStale, incomplete: previous.incomplete || page.incomplete,
+    changes: [...known.values()],
   };
 }

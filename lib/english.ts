@@ -1,4 +1,13 @@
 export const english: Readonly<Record<string, string>> = {
+  "消息通知": "Notifications",
+  "未读": "Unread",
+  "未读数待确认": "Unread count pending",
+  "已读": "Read",
+  "全部标为已读": "Mark all as read",
+  "将所列消息标为已读": "Mark listed as read",
+  "暂无新的仓位变动": "No new position changes",
+  "暂无可显示的消息": "No messages available",
+  "记录不完整": "Partial records",
   "币安成交推算": "Reconstructed from Binance trades",
   "近 30 天平仓胜率": "30-day closed-position win rate",
   "完整平仓数据暂缺": "Complete close history unavailable",
