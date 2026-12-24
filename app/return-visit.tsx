@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, CheckCheck, X } from "lucide-react";
+import { Bell, CheckCheck, Trash2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { profiles } from "../lib/catalog";
 import type { Packet } from "../lib/feed-page";
@@ -10,7 +10,7 @@ import { inboxRows, visitPage } from "../lib/return-visit";
 import { reportHref } from "../lib/site";
 import { marketValue, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
-import { currentVisits, loadVisit, markVisit, observeOverview, refreshVisits, serverVisits, subscribeVisits } from "./visit-inbox-store";
+import { clearVisit, currentVisits, loadVisit, markVisit, observeOverview, refreshVisits, serverVisits, subscribeVisits } from "./visit-inbox-store";
 import "./return-visit.css";
 
 export type VisitFeed = {
@@ -98,6 +98,11 @@ function Inbox({ account, feed }: Props) {
     }
   }
 
+  function clearAll() {
+    for (const { profile, data } of groups) clearVisit(profile.key, data?.latest);
+    closeButton.current?.focus({ preventScroll: true });
+  }
+
   return <div className="visit-inbox">
     <button type="button" className="button inbox-trigger" popoverTarget={id} aria-haspopup="dialog" aria-controls={id}
       aria-expanded={open} aria-label={t("消息通知") + " · " + unreadText} title={t("消息通知")}>
@@ -118,21 +123,31 @@ function Inbox({ account, feed }: Props) {
       </div>
       {open && <div className="inbox-body">
         {rows.length > 0 && <>
-          <div className="inbox-tools"><span>{t("时间为北京时间")}</span>
+          <div className="inbox-tools"><span>{t("北京时间")}</span>
             <button type="button" disabled={!unread} onClick={markAll}><CheckCheck size={15} aria-hidden="true" />
-              {t(partial ? "将所列消息标为已读" : "全部标为已读")}</button></div>
+              {t(partial ? "将所列消息标为已读" : "全部标为已读")}</button>
+            <button type="button" className="inbox-clear" onClick={clearAll} title={t("清空此浏览器的消息记录")}>
+              <Trash2 size={14} aria-hidden="true" />{t("清空消息")}</button>
+          </div>
           <ol className="inbox-list">{rows.map(({ profile, change, id: rowId, unread: isUnread }) =>
             <li key={profile.key + "/" + rowId} data-unread={isUnread}>
               <Link prefetch={false} href={reportHref(profile.key, change.instrument, "changes")} onClick={() => {
                 if (isUnread) markVisit(profile.key, [change]);
                 panel.current?.hidePopover();
               }}>
-                <span className="inbox-meta"><span>{t(profile.name)} · {t(profile.platform)}</span>
-                  <time dateTime={new Date(change.at).toISOString()}>{timeText(change.at, language)}</time></span>
-                <span className="inbox-event"><strong>{change.instrument}</strong>
-                  <span>{t(labels[change.kind])} · {t(change.side === "long" ? "多仓" : "空仓")}</span></span>
-                <span className="inbox-detail"><span>{marketValue(change.before)} → {marketValue(change.after)} {t(change.unit)}</span>
-                  <span className="inbox-state">{t(isUnread ? "未读" : "已读")}</span></span>
+                <span className="inbox-state">{t(isUnread ? "未读" : "已读")}</span>
+                <span className="inbox-event">
+                  <strong>{change.instrument}</strong>
+                  <span className={`direction ${change.side}`}>{t(change.side === "long" ? "做多" : "做空")}</span>
+                  <span className={`change-tag change-${change.kind}`}>{t(labels[change.kind])}</span>
+                </span>
+                <span className="change-size">
+                  <span className="previous-size">{marketValue(change.before)} → </span>
+                  <span className="current-size"><strong>{marketValue(change.after)}</strong> {t(change.unit)}</span>
+                </span>
+                <span className="inbox-meta">{t(profile.name)} · {t(profile.platform)}
+                  <time dateTime={new Date(change.at).toISOString()}>{timeText(change.at, language)}</time>
+                </span>
               </Link>
             </li>)}</ol>
         </>}

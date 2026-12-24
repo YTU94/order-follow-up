@@ -62,7 +62,7 @@ test("same-time pagination, multi-fill net changes and source deduplication",()=
   assert.equal(reconciledOrders(events,[{...change,side:"short"}]).length,1);
 });
 
-import { acknowledge, advance, afterVisit, boundary, inboxRows, pageMissing, parseVisit, visitChanges, visitPage } from "../lib/return-visit.ts";
+import { acknowledge, advance, afterVisit, boundary, clearMessages, inboxRows, pageMissing, parseVisit, visitChanges, visitPage } from "../lib/return-visit.ts";
 import { applyFeedPage, mergeChanges } from "../lib/feed-page.ts";
 test("per-account baselines suppress backfill, refreshes and duplicates while retaining simultaneous new events",()=>{
   const row={id:"one",kind:"add",instrument:"MINIMAXUSDT",unit:"MINIMAX",side:"long",before:10,after:12,source:"公开平仓信号",at:500,recordedAt:1001};
@@ -126,6 +126,30 @@ test("the inbox preserves legacy markers, individual reads and unread gaps betwe
   assert.equal(simultaneous.rows.filter(row => !row.unread).length, 3);
   const baseline = { last: next.latest, read: next.latest, since: next.latest };
   assert.deepEqual(visitPage(full, baseline, baseline.last).rows, []);
+});
+
+test("clearing the inbox hides read, unread and older pages across reloads while keeping new events", () => {
+  const start = { at: 100, seen: 0, ids: [] };
+  const event = (id, at) => ({ id, at, kind: "open", side: "long", instrument: id + "USDT", unit: id,
+    before: 0, after: 1, source: "公开平仓信号" });
+  const head = { changes: [event("BTC", 300), event("ETH", 200)], checkedAt: 300, nextCursor: "older" };
+  const visit = acknowledge({ last: start, read: start }, [head.changes[0]]);
+  const page = visitPage(head, visit, start);
+  assert.deepEqual(page.rows.map(row => row.unread), [false, true]);
+  const cleared = parseVisit(JSON.stringify(clearMessages(visit, page.latest)));
+  assert.deepEqual(cleared.readIds, []);
+  const empty = visitPage(head, cleared, start);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.recent, 0);
+  assert.equal(empty.moreRecent || empty.moreUnread || empty.older, false);
+  const changes = [event("SOL", 400), event("XRP", 300), ...head.changes, event("DOT", 150)];
+  const next = visitPage({ changes }, cleared, cleared.last);
+  assert.deepEqual(next.rows.map(row => [row.change.id, row.unread]), [["SOL", true], ["XRP", true]]);
+  assert.equal(next.recent, 2);
+  assert.deepEqual(clearMessages(cleared, start).since, cleared.since);
+  const leverageOnly = { ...head, changes: [{ ...event("BTC", 450), kind: "leverage" }] };
+  assert.equal(visitPage(leverageOnly, cleared, start).older, true);
+  assert.deepEqual(visitChanges(head), head.changes);
 });
 
 import { matchOrderEvidence } from "../lib/order-evidence.ts";

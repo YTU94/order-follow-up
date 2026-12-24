@@ -3,7 +3,7 @@
 import { profiles } from "../lib/catalog";
 import { applyFeedPage, mergeChanges, type Packet } from "../lib/feed-page";
 import type { ChangesPage } from "../lib/model";
-import { acknowledge, advance, boundary, parseVisit, visitChanges, type Boundary, type Visit } from "../lib/return-visit";
+import { acknowledge, advance, boundary, clearMessages, parseVisit, visitChanges, type Boundary, type Visit } from "../lib/return-visit";
 import { fetchFeed } from "../lib/use-feed";
 
 type Account = {
@@ -135,13 +135,20 @@ export function refreshVisits(active?: string) {
   }
 }
 
-export function markVisit(key: string, changes: Parameters<typeof acknowledge>[1], through?: Boundary) {
-  if (!changes.length) return;
+function updateVisit(key: string, change: (visit: Visit) => Visit) {
   void editVisit(key, () => {
     const entry = accounts[key];
     if (!entry) return;
-    const visit = acknowledge(saved(key) ?? entry.visit, changes, through);
+    const visit = change(saved(key) ?? entry.visit);
     persist(key, visit);
     update(key, { ...entry, visit });
   });
+}
+
+export function markVisit(key: string, changes: Parameters<typeof acknowledge>[1], through?: Boundary) {
+  if (changes.length) updateVisit(key, visit => acknowledge(visit, changes, through));
+}
+
+export function clearVisit(key: string, latest?: Boundary) {
+  updateVisit(key, visit => clearMessages(visit, latest));
 }
