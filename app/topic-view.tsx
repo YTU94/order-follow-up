@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import type { TopicAccounts, TraderStats } from "../lib/topic-data";
-import { siteName, myFollowsPath, pageHref } from "../lib/site";
+import { positionLabel, siteName, myFollowsPath, pageHref } from "../lib/site";
 import { topicText, traderIntros, type Topic } from "../lib/topics";
 import { LanguageSwitch, useLanguage } from "./language";
 import { VisitNotifications } from "./return-visit";
@@ -28,6 +28,9 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
   const { title, description } = topicText(topic, t, language === "en");
   const intro = topic.kind === "trader" ? traderIntros[topic.slug] : undefined;
   const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
+  const freshInstruments = [...new Set(accounts.flatMap(({ current }) =>
+    current.state === "fresh" ? current.snapshot?.positions.map(row => row.instrument) ?? [] : []
+  ))];
   const sides = (["long", "short", null] as const).map(side => ({
     side, count: positions.filter(p => p.side === side).length, label: t(side === "long" ? "多仓" : side === "short" ? "空仓" : "方向未披露"),
   })).filter(item => item.count);
@@ -60,9 +63,12 @@ export function TopicView({ topic, accounts, stats }: { topic: Topic; accounts: 
       const matches = available.filter(account => account[feed]!.snapshot!.positions.length);
       const participating = accounts.filter(account => account[feed]);
       return <section className="panel topic-section" key={feed}>
-        <header><h2>{t(history ? "近期平仓" : "当前仓位")}</h2><p>{language === "en" ?
+        <header><h2>{!history && topic.kind === "trader" ? positionLabel(topic.name, t) : t(history ? "近期平仓" : "当前仓位")}</h2><p>{language === "en" ?
           `Available account snapshots: ${available.length} / ${participating.length}` : `已读取 ${available.length} / ${participating.length} 个账户快照`}
           {history && " · " + t("每个账户最近一页")}</p></header>
+        {!history && topic.kind === "trader" && freshInstruments.length > 0 &&
+          <p>{language === "en" ? "Contracts in fresh snapshots" : "最新快照中的持仓合约"} · {freshInstruments.slice(0, 6).join(" · ")}
+            {freshInstruments.length > 6 && (language === "en" ? ` (${freshInstruments.length} total)` : ` 等 ${freshInstruments.length} 种`)}</p>}
         {matches.map(({ profile, [feed]: reading }) => {
           const snapshot = reading!.snapshot!;
           return <article key={profile.key}><div className="topic-account"><div>

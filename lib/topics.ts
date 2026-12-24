@@ -7,6 +7,18 @@ export type Topic = { kind: "watch" | "trader" | "strategy"; slug: string; name:
 type TraderIntro = { title: string; summary: string; trading: string; coverage: string; squareUrl?: string };
 const monitoredCoverage = "持仓来自币安公开组合或监测快照。监测平仓按检测时间显示，标记价和浮盈取自平仓前的快照。";
 export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
+  sky: {
+    title: "Sky株式会社持仓与币安合约交易记录",
+    summary: "查看 Sky株式会社在币安的公开持仓，按合约对照多空方向、数量和浮动盈亏。近期平仓单独列出，可与当前仍持有的合约比较。",
+    trading: "同一合约可分多笔调整仓位。查看账户概览中的加减仓记录，可核对每次已记录的数量变化。",
+    coverage: monitoredCoverage,
+  },
+  shuangfantian: {
+    title: "爽翻天持仓查询与币安历史平仓记录",
+    summary: "查看爽翻天在币安的合约持仓和近期平仓，按交易对核对方向、仓位规模与更新时间。",
+    trading: "如同一交易对同时出现在当前仓位和近期平仓中，可对照方向和开平仓时间，区分不同交易。",
+    coverage: monitoredCoverage,
+  },
   aoying: {
     title: "熬鹰资本持仓查询：币安与 OKX 历史交易记录",
     summary: "对照熬鹰资本（@thankUcrypto）在币安和 OKX 的最新公开仓位，查看合约方向、数量与近期平仓。两边的账户分别统计，更新时间以各平台为准。",

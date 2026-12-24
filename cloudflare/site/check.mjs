@@ -6,6 +6,16 @@ import { getCache } from "./cache.mjs";
 
 const worker = site({ fetch() { throw Error("unexpected render"); } });
 const host = "https://linyi798.xyz";
+
+test("public HTTP pages redirect to their HTTPS equivalent without losing account selection", async () => {
+  for (const path of ["/trader/btc_xingchen", "/?account=aoying-okx", "/watch/eth", "/sitemap.xml"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const response = await worker.fetch(new Request("http://linyi798.xyz" + path, { method }), {});
+      assert.equal(response.status, 308);
+      assert.equal(response.headers.get("location"), host + path);
+    }
+  }
+});
 const send = (path, init, env = {}) => worker.fetch(new Request(host + path, init), env);
 
 test("the second hostname never dispatches jobs, webhooks, cross-site writes or arbitrary routes", async t => {

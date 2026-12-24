@@ -1,5 +1,6 @@
 "use client";
 
+import { positionLabel } from "../lib/site";
 import Link from "next/link";
 import { topics, topicPath } from "../lib/topics";
 import { useLanguage } from "./language";
@@ -13,7 +14,7 @@ export function TopicLinks() {
     {(["watch", "trader", "strategy"] as const).map(kind => <div key={kind}>
       <strong>{t(groups[kind])}</strong>
       <span>{topics.filter(topic => topic.kind === kind).map(topic =>
-        <Link prefetch={false} key={topic.slug} href={topicPath(topic)}>{t(topic.name)}</Link>)}</span>
+        <Link prefetch={false} key={topic.slug} href={topicPath(topic)}>{kind === "trader" ? positionLabel(topic.name, t) : t(topic.name)}</Link>)}</span>
     </div>)}
   </nav>;
 }

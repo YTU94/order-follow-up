@@ -50,6 +50,13 @@ export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    // Keep the public document URL consistent with the sitemap and canonical link.
+    if (url.protocol === "http:" && url.host === "linyi798.xyz" &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        (publicPages.test(path) || path === "/sitemap.xml" || path === "/robots.txt")) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (path === legacyDatabasePath) {
       if (request.method !== "POST" || !env.PRIVATE_API) return reject(404);
       try { return privateResponse(await env.PRIVATE_API.fetch(request), request.method); } catch { return reject(503); }

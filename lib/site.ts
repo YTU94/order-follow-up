@@ -52,10 +52,20 @@ export function hasChanges(profile: Profile) {
   return profiles.some(account => account.key === profile.key);
 }
 
+export function positionLabel(name: string, t = (s: string) => s) {
+  const label = t("持仓");
+  return t(name) + (label === "持仓" ? "" : " ") + label;
+}
+
 export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {
   if (view === "overview" && profile.key === defaultProfile.key) return `${t("币安与 OKX 交易员持仓查询")} | ${t(siteName)}`;
+  if (view === "overview") {
+    const name = profile.key === "liuyuan" ? "鎏渊" : profile.name;
+    const platform = profile.key === "liuyuan" ? t("币安公域") : t(profile.platform);
+    return `${positionLabel(name, t)} | ${platform} · ${t("最新仓位与加减仓变化")} | ${t(siteName)}`;
+  }
   const section = view === "activity" && channel.kind === "post" ? t(channel.name) : view === "activity" ? `${t(channel.kind === "signal" ? "交易员信号" : "熬鹰")} · ${t(channel.name)}` :
-    view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t(view === "history" ? "历史持仓与平仓记录" : "最新持仓与仓位变化")}`;
+    view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t("历史持仓与平仓记录")}`;
   return `${section} | ${t(siteName)}`;
 }
 
@@ -64,7 +74,7 @@ export function dashboardMetadata(view: View, profile: Profile, channel: Channel
   const canonical = siteUrl + pageHref(view, positions ? profile.key : defaultProfile.key, channel.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" && profile.key === defaultProfile.key ?
-    "查询熬鹰资本、btc星辰、鎏渊和 Eth孙满仓等交易员在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
+    "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天和 Sky株式会社在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
     view === "overview" ? `查看${profile.name}在${profile.platform}的最新公开持仓、合约方向、数量与加减仓变化，附数据来源与最近同步时间。` :
     view === "history" ? `按日期、合约和方向查看${profile.name}在${profile.platform}的历史持仓与平仓记录，查看可用的仓位变化、平仓时间和价格来源。` :
     view === "activity" ? `浏览${channel.name}的${channel.kind === "post" ? "X 原帖" : channel.kind === "signal" ? "交易员信号" : "公开消息"}，按北京时间查看摘录、配图和来源。` :
