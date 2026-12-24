@@ -45,7 +45,7 @@ npm run dev
 | `npm run build:cf` | 为正式站生成 OpenNext 网页 Worker 和分享图资源。 |
 | `npm run build:pages` | 为 Pages 备用入口运行检查并构建分享图资源。 |
 
-检查正式站时运行 `node scripts/verify-live.mjs https://linyi798.xyz`，检查公开页面、接口、持仓过程和分享图。详见[分环境验证](MAINTENANCE.md#分环境验证)。
+检查正式站时运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，检查公开页面、接口、持仓过程和分享图。详见[分环境验证](MAINTENANCE.md#分环境验证)。
 
 ## 数据来源与存储
 
@@ -124,8 +124,8 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 
 ## 从 GitHub 发布到 Cloudflare
 
-1. 首次克隆后执行 `git config --local core.hooksPath .githooks`。按 [AGENTS.md](AGENTS.md) 的项目约定，提交前运行 `npm run build`。
-2. 在 `main` 提交时，[本地钩子](.githooks/post-commit)会推送到 `origin/main`。Cloudflare Workers Builds 监听该分支，构建并发布网页 Worker。推送失败时提交仍在本地，核对远端历史和权限后可运行 `git push -u origin main`。
-3. 核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
+1. 首次克隆后执行 `git config --local core.hooksPath .githooks` 启用[敏感文件检查](.githooks/pre-commit)。按 [GitHub Flow](AGENTS.md)，每个需求先 `git fetch origin`，再从最新主干创建独立分支，例如 `git switch --no-track -c feat/trader-search origin/main`。
+2. 在分支上运行 `npm run build` 和相关回归，推送该分支并发起 PR。验收后合并到 `main`，由 Cloudflare Workers Builds 自动构建并发布网页 Worker。禁止直推主干、追加空提交或调整 CI 来触发发布。
+3. 切到已合并的提交，核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
 
 私有服务、采集器和 Pages 各自发布。旧部署上的采集任务以 `cf_jobs.owner` 为准，退役步骤见[交接与回退](cloudflare/site/README.md#交接与回退)。
