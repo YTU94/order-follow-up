@@ -2,6 +2,7 @@ import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type BookReading } from "./copy-trades.ts";
+import { priceChanges } from "./order-evidence.ts";
 import { indexedStarPosts, starPosts, starRefreshSeconds } from "./x-posts.ts";
 import { getCache } from "@vercel/functions";
 import { databaseAvailable, databaseStorage, db } from "./db.ts";
@@ -486,6 +487,12 @@ async function binanceChangeFeed(cursor?: string) {
 
 async function collectChanges(profile: Profile, cursor?: string): Promise<ChangeReading> {
   try {
+    const sqlite = d1();
+    if (cursor && sqlite && profile.platform === "币安") {
+      // The same indexed read supplies older events and the order book. Never append head orders to a cursor page.
+      const { changes, book } = await readTraderOverview(sqlite, profile, cursor);
+      return withBookPrices(changes, book);
+    }
     if (databaseAvailable()) return await readTraderChanges(profile, cursor);
     if (profile.key === "aoying-binance") return await binanceChangeFeed(cursor);
     if (!hasHistory(profile)) return { state: "fresh" as const, snapshot: { changes: [] } };
@@ -526,6 +533,11 @@ function bookIsStale(book?: BookReading | null) {
   return !Number.isFinite(age) || age < -60_000 || age >= traderCheckMaxAge;
 }
 
+function withBookPrices(reading: ChangeReading, book?: BookReading | null): ChangeReading {
+  if (!reading.snapshot || !book?.snapshot?.trades?.length || bookIsStale(book)) return reading;
+  return { ...reading, snapshot: { ...reading.snapshot, changes: priceChanges(reading.snapshot.changes, book.snapshot.trades) } };
+}
+
 function binanceChangeReading(reading: ChangeReading, book?: BookReading | null, current?: Snapshot | null, previous?: ChangesPage | null): ChangeReading {
   if (!reading.snapshot) return failedChanges(previous, book);
   if (!book?.snapshot?.trades?.length) return reading;
@@ -533,15 +545,16 @@ function binanceChangeReading(reading: ChangeReading, book?: BookReading | null,
   const tradesStale = bookIsStale(book);
   const confirmed = current && !tradesStale && Array.isArray(checked.periods) ? current.positions.flatMap(position =>
     tradeTrace(position, Date.parse(current.updatedAt), checked)?.changes ?? []).sort((a, b) => b.at - a.at).slice(0, 20) : undefined;
-  return { state: reading.state, snapshot: { ...reading.snapshot, confirmed, trades: checked.trades.slice(0, 20), tradesStale } };
+  return withBookPrices({ state: reading.state, snapshot: { ...reading.snapshot, confirmed, trades: checked.trades.slice(0, 20), tradesStale } }, book);
 }
 
 function okxChangeReading(reading: ChangeReading, current: Reading, history: Reading): ChangeReading {
   if (!reading.snapshot) return reading;
   const trades = okxTrades(current.snapshot, history.snapshot);
-  if (trades.length) return { ...reading, snapshot: { ...reading.snapshot, trades,
-    tradesStale: current.state !== "fresh" || history.state !== "fresh" } };
-  return reading;
+  if (!trades.length) return reading;
+  const tradesStale = current.state !== "fresh" || history.state !== "fresh";
+  const changes = tradesStale ? reading.snapshot.changes : priceChanges(reading.snapshot.changes, trades);
+  return { ...reading, snapshot: { ...reading.snapshot, changes, trades, tradesStale } };
 }
 
 export async function overviewFeed(profile: Profile) {

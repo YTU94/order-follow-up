@@ -44,7 +44,8 @@ export function PositionChanges({ profile, tab, feed, matches }: {
     <p className="changes-caption">{trades ? <>
       <a href={profile.url} target="_blank" rel="noopener noreferrer">{t(exchange)} ↗</a>
       {(page?.tradesStale || state === "stale") && " · " + t("上次快照")}
-    </> : t("按公开成交、交易信号和持仓快照核对仓位变化。")}</p>
+    </> : t(showPrice ? "均价取自交易所平仓记录或匹配的成交。多笔成交按数量加权，无法核实时显示 —。" :
+      "按公开成交、交易信号和持仓快照核对仓位变化。")}</p>
     {rows.length > 0 ? <table className="positions-table changes-table" aria-label={t(trades ? "最新交易记录" : "仓位变动记录")}>
       <thead><tr>
         <th scope="col">{t("合约")}</th><th scope="col">{t("方向")}</th><th scope="col">{t("类型")}</th>

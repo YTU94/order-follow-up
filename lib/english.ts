@@ -399,6 +399,7 @@ export const english: Readonly<Record<string, string>> = {
   "当前仓位": "Open positions",
   "平仓信号 · 来源保留近 7 天": "Close signals · 7-day source history",
   "按公开成交、交易信号和持仓快照核对仓位变化。": "Changes are based on public trades, signals and position snapshots.",
+  "均价取自交易所平仓记录或匹配的成交。多笔成交按数量加权，无法核实时显示 —。": "Prices come from exchange close records or matching trades. Multiple trades are weighted by size. A dash means the price could not be verified.",
   "快照推算": "Inferred from snapshots",
   "杠杆调整": "Leverage change",
   "杠杆": "Leverage",
