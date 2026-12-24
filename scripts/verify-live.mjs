@@ -119,6 +119,12 @@ for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/histo
     const label = tab === 'trades' ? '最近交易' : tab === 'changes' ? '仓位变动' : '平仓记录';
     assert.equal(html.match(/<a [^>]*aria-current="location"[^>]*>([^<]+)<\/a>/)?.[1], label, path);
     assert.equal(html.includes('class="position-changes"'), Boolean(tab), path);
+    if (tab && !html.includes('class="changes-message" role="status"')) {
+      const table = html.match(/<table\b[^>]*aria-label="(?:最新交易记录|仓位变动记录)"[\s\S]*?<\/table>/)?.[0];
+      assert.ok(table?.includes(tab === 'trades' ? '>成交数量</th>' : '>仓位变化</th>'), path);
+      assert.match(table, /<th scope="row">[\s\S]*?<time dateTime="/i, path);
+      assert.equal(table.includes('class="report-trigger"'), tab === 'changes', path);
+    }
   }
   const profile = profiles.find(p => p.key === url.searchParams.get('account')) ?? defaultProfile;
   const title = pageTitle(view, profile, channel);
