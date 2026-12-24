@@ -32,6 +32,11 @@ const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
 if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
+  const history = await get("/request-trader");
+  assert.equal(history.status, 200);
+  const page = await history.text();
+  assert.match(page, /id="request-history-title"/);
+  assert.doesNotMatch(page, /暂时无法读取申请记录/);
   assert.equal(new URL(homeHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).origin, siteUrl);
   assert.ok(!homeHtml.includes("aoying-position-watch.yuanjiankang94.workers.dev"));
   assert.doesNotMatch(homeHtml, /static\.cloudflareinsights\.com|\/_vercel\/(?:insights|speed-insights)/);
@@ -39,6 +44,7 @@ if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
     const response = await get("/api/" + path);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get("x-aoying-source"), "cloudflare", path);
+    if (path === "trader-requests") assert.match(response.headers.get("cache-control"), /private, no-store/);
     await response.body?.cancel();
   }
 }

@@ -11,6 +11,7 @@
 - OKX 和熬鹰 X 已交给独立 Cron。按 UTC 每分钟安排全量账户，X 和订阅每两分钟交错。调度器只执行 cf_jobs 中明确归属 cloudflare 的任务。历史由原有采集器按四分钟刷新，存在游标或失败时继续补采。UTC 01:31 是日归档时段。
 - btc7875 在 UTC 01:31 日归档时读取 X 公开原创时间线，缺失时按[公开索引与原帖核验规则](../../MAINTENANCE.md#补录公开动态)采集。失败保留上次快照。当日报告不完整时，每 20 分钟检查并补跑，清理只在 01:31 执行。
 - 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。
+- 申请追踪时，币安的名称搜索与详情核验由现有 Vercel 币安采集服务的 `POST /api/trader-requests/verify` 执行。私有 Worker 先校验并消费验证码，仅发送公开名称或 ID 与时间戳，用双方已有的 `D1_RELAY_KEY` 生成用途独立的签名，有效期 30 秒。OKX 核验和所有申请写入仍在私有 Worker。首次发布先启用 Vercel 核验接口，再发布私有 Worker。历史页经 `ArchiveReader` 读取公开申请摘要。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
 - Telegram 回调固定为 `https://linyi798.xyz/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
 - Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。

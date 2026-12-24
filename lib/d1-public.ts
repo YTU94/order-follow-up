@@ -18,6 +18,9 @@ function items(predicate: string) {
 }
 
 const queries = {
+  traderRequests: `SELECT platform, trader_id, trader_name, submission_count, COALESCE(last_submitted_at, verified_at) AS submitted_at
+    FROM trader_tracking_requests
+    ORDER BY submission_count DESC, submitted_at DESC, platform, trader_id`,
   feedPacket: `SELECT packet, refresh_after > strftime('%Y-%m-%dT%H:%M:%f000Z') AS valid
       FROM watch_feed WHERE feed_key=?`,
   traderProgress: `SELECT packet FROM watch_feed WHERE feed_key=?`,
