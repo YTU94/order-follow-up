@@ -6,6 +6,7 @@ import { d1, d1Json, statement as st } from "../d1.ts";
 import { savedCloses, type SavedPositions } from "../saved-positions.ts";
 import { sampleMaxAge, traderCheckMaxAge, readTraderArchiveProgress } from "../trader-archive.ts";
 import { traderSlug } from "../topics.ts";
+import { telegramPost } from "./api.ts";
 import { aggregateHoldings, observationEvents, type Observation } from "./events.ts";
 import { consensusMessage, dailyMessage, positionMessage, sendChannelMessage, validChannelId,
   type ChannelMessage, type Counts } from "./channel-message.ts";
@@ -36,6 +37,7 @@ export function reportDue(cron: string, time: number) {
 type Progress = Awaited<ReturnType<typeof readTraderArchiveProgress>>;
 type Pending = { key: string; message: ChannelMessage; since: number; attempts: number; before?: Observation; counts?: Counts };
 type State = {
+  access?: string;
   accounts: Record<string, Observation & { unknown: string[] }>;
   coverage?: string;
   consensus: Record<string, Counts>;
@@ -152,6 +154,24 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
     lease_until=CASE WHEN ${release} THEN '-infinity' ELSE lease_until END, collected_at=strftime('%Y-%m-%dT%H:%M:%fZ')
     WHERE feed_key=${key} AND lease_id=${lease} AND lease_until>strftime('%Y-%m-%dT%H:%M:%fZ')
     AND EXISTS(SELECT 1 FROM d1_cutover WHERE id=1 AND accepting_writes=1) RETURNING 1`)).length;
+  // Check publication rights with the private binding before recording a baseline. No test post is needed.
+  if (state.access !== "ready" && (state.retryAt ?? 0) <= now) {
+    const bot = await telegramPost(settings.token, "getMe", {});
+    const member = bot.ok && bot.result?.id && bot.result.username === process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME
+      ? await telegramPost(settings.token, "getChatMember", { chat_id: settings.id, user_id: bot.result.id }) : undefined;
+    const error = member?.error_code ?? bot.error_code;
+    state.access = error ? "telegram_" + error : !member ? "bot_mismatch" :
+      member.ok && member.result?.status === "administrator" && member.result.can_post_messages === true ? "ready" : "cannot_post";
+    if (state.access !== "ready") {
+      const delay = member?.parameters?.retry_after ?? bot.parameters?.retry_after ?? 60;
+      state.retryAt = Date.now() + Math.max(60, delay) * 1000;
+      console.warn({ event: "tg_channel_access_failed", reason: state.access });
+    }
+  }
+  if (state.access !== "ready") {
+    await save(true);
+    return;
+  }
   const progress = await readTraderArchiveProgress();
   const yesterday = reportDue(settings.cron, scheduledTime) ? (await savedCloses(now).catch(() => {
     console.warn({ event: "tg_channel_closing_read_failed" });
@@ -178,6 +198,7 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
   const result = await sendChannelMessage(settings.token, settings.id, item.message).catch(() => undefined);
   if (result?.ok !== true) {
     const code = result?.error_code;
+    if (code === 403) state.access = "cannot_post";
     console.warn({ event: "tg_channel_delivery_failed", kind: scope.split(":")[0], code: code ?? "unknown", attempt: item.attempts + 1 });
     if (result?.ok === false && code && (code === 429 || code >= 500)) {
       state.retryAt = Date.now() + Math.max(1, Number(result.parameters?.retry_after) || 60) * 1000;

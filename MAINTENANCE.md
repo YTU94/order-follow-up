@@ -143,7 +143,7 @@ node scripts/repair-btc7875.mjs --backfill
 
 ## Telegram 配置与检查
 
-[频道配置与验收](TELEGRAM-NOTIFICATIONS.md#频道配置与验收)单独管理私有 Worker 的频道开关、D1 基线、日报时间和网页公开链接。频道默认关闭，沿用现有 Bot，无需重新注册 Webhook。可运行 `node --test scripts/check-telegram-channel.mjs` 验证隔离的 SQLite 和模拟 Telegram 发送。
+[频道配置与验收](TELEGRAM-NOTIFICATIONS.md#频道配置与验收)单独管理私有 Worker 的频道开关、D1 基线、日报时间和网页公开链接。生产配置启用 [@poswatch_live](https://t.me/poswatch_live)，沿用现有 Bot，无需重新注册 Webhook。未配置开关的环境默认关闭。可运行 `node --test scripts/check-telegram-channel.mjs` 验证隔离的 SQLite 和模拟 Telegram 发送。
 
 正式站的 Webhook 为 `https://linyi798.xyz/api/telegram/webhook`。测试请使用独立 Bot。`scripts/register-telegram.mjs` 根据 `NEXT_PUBLIC_APP_URL` 生成地址，先核对环境变量，再运行只读检查。
 

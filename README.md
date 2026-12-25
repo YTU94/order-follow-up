@@ -92,7 +92,7 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 
 在 [@positionWatchUp_bot](https://t.me/positionWatchUp_bot) 私聊发送 `/list` 查看订阅，`/open_notif` 开启全量通知，`/close_notif` 暂停该私聊的仓位推送和模拟跟单提醒。
 
-[通知渠道](https://linyi798.xyz/notifications)提供三种 Telegram 入口。异动频道单向播报关键仓位变化、多空共识和每日战报。交流群用于讨论行情和提名交易员。Bot 私聊可按交易员或标的定制提醒。公开链接未配置的入口会标明状态。
+[通知渠道](https://linyi798.xyz/notifications)提供三种 Telegram 入口。[异动频道 @poswatch_live](https://t.me/poswatch_live) 单向播报关键仓位变化、多空共识和每日战报。交流群用于讨论行情和提名交易员。Bot 私聊可按交易员或标的定制提醒。公开链接未配置的入口会标明状态。
 
 「TG 订阅」优先打开已配置的频道，未配置时仍打开原专题的 Bot 私聊。只关注特定交易员或标的时，点「订阅异动」后选择「TG 机器人」，也可以点频道消息中的「定制专属提醒」并在私聊点 Start。专题默认阈值为 5%，可改为 10% 或 20%，冷却 15 分钟。全量模式跳过专题阈值和冷却。
 

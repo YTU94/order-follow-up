@@ -25,7 +25,13 @@ function fixture(t, options = {}) {
   const sql = { query: async ({ text, params }) => db.prepare(text).all(...params) };
   const settings = channelSettings({ ...env, TG_CHANNEL_DAILY_REPORT_CRON: "0 21 * * *", ...options });
   const calls = [], responses = [];
+  const member = { status: "administrator", can_post_messages: true };
   t.mock.method(globalThis, "fetch", async (url, { body }) => {
+    if (url.endsWith("/getMe")) return Response.json({ ok: true, result: { id: 123, username: "example_bot" } });
+    if (url.endsWith("/getChatMember")) {
+      assert.deepEqual(JSON.parse(body), { chat_id: env.TG_CHANNEL_ID, user_id: 123 });
+      return Response.json({ ok: true, result: member });
+    }
     if (url.endsWith("/getChat")) return Response.json(channel);
     calls.push({ method: url.split("/").pop(), ...JSON.parse(body) });
     const reply = responses.shift();
@@ -44,7 +50,7 @@ function fixture(t, options = {}) {
       .run("job/trader-position-archive/" + account, marketJson({ checkedAt: updatedAt, current }));
     if (!saveOnly) return withD1(sql, () => channelTick(settings, time));
   }
-  return { tick, calls, responses, db };
+  return { tick, calls, responses, db, member };
 }
 
 test("opt-in, channel id, daily Beijing schedule and dry-run", () => {
@@ -79,6 +85,20 @@ test("HTML escaping and channel-only delivery", async t => {
   fetch.mock.mockImplementation(async () => Response.json(channel));
   await assert.rejects(sendChannelMessage("fixture", "@test_channel", body, String(id)), /matches production/);
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("a channel without posting permission waits and establishes a silent baseline after access is granted", async t => {
+  const { tick, calls, db, member } = fixture(t);
+  const access = () => db.prepare("SELECT packet->>'access' AS status FROM watch_feed WHERE feed_key LIKE 'job/telegram-channel/%'").get().status;
+  member.can_post_messages = false;
+  await tick(0, 0);
+  assert.equal(access(), "cannot_post");
+  member.can_post_messages = true;
+  await tick(1, 100);
+  assert.equal(access(), "ready");
+  assert.equal(calls.length, 0);
+  await tick(2, 0);
+  assert.equal(calls.length, 1);
 });
 
 test("D1 lease, exact threshold, cooling net change, reversal and no repeated polls", async t => {
