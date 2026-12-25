@@ -194,7 +194,7 @@ test("forms, verification challenges and counts stay on the private Worker even 
 test("snapshot cache isolates returned values and expires current and closing snapshots at their own TTL", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1000 });
   const cache = getCache();
-  for (const [key, ttl] of [["positions/public-snapshots/v4", 45], ["positions/consensus-close/v1/2026-12-22", 3600]]) {
+  for (const [key, ttl] of [["positions/public-snapshots/v5", 45], ["positions/consensus-close/v2/2026-12-22", 3600]]) {
     await cache.set(key, { rows: [0.000023] }, { ttl });
     (await cache.get(key)).rows.pop();
     t.mock.timers.tick(ttl * 1000 - 1);

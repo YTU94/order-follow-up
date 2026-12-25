@@ -1,19 +1,26 @@
-import { profiles } from "./catalog.ts";
-import { assetOf, binanceReplaySource } from "./model.ts";
+import { profiles, traderSlug, type Profile } from "./catalog.ts";
+import { assetOf, binanceReplaySource, marginShare, timeMs } from "./model.ts";
 import { beijingMidnight, dayMs } from "./beijing-day.ts";
 import { savedCloses, savedPositions, type SavedPositions } from "./saved-positions.ts";
-import { traderSlug } from "./topics.ts";
 import { sampleMaxAge, traderCheckMaxAge } from "./trader-archive.ts";
 
 type Counts = { long: number; short: number; both: number };
 const empty = { long: 0, short: 0, both: 0 };
 type Side = keyof Counts;
-type Holding = { instrument: string; side: Side };
+export type ConsensusTrader = {
+  accountSlug: string; accountKey: string; traderName: string; exchange: Profile["platform"]; side: "long" | "short";
+  entryPrice: number | null; markPrice: number | null; unrealizedPnl: number | null; currency: string;
+  positionRatio: number | null; ratioEstimated: boolean; isEstimated: boolean;
+  openedAt: number | null; updatedAt: string;
+};
+type Holding = { instrument: string; detail: ConsensusTrader };
+const validPrice = (price: number | null) => price !== null && Number.isFinite(price) && price > 0 ? price : null;
 const participants = (counts: Counts) => counts.long + counts.short + counts.both;
 
 function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
   const latest = closing ? cutoff - 1 : cutoff + 60_000;
   return profiles.map(profile => {
+    const trader = traderSlug(profile);
     const entry = saved[profile.key];
     const observed = Date.parse(entry?.updatedAt ?? "");
     const checked = Date.parse(entry?.checkedAt ?? "");
@@ -24,39 +31,51 @@ function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
     const state = usable ? "fresh" : present && !reconstructed ? "stale" : "unavailable";
     const holdings: Holding[] = [];
     let unknown = 0;
-    for (const position of usable ? entry.positions! : []) {
+    if (usable) for (const position of entry.positions!) {
       if (position.quantity === 0 || position.closedAt != null) continue;
       const instrument = assetOf(position.instrument.trim().toUpperCase());
       if (!/^[A-Z0-9_-]{1,48}$/.test(instrument) || (position.side !== "long" && position.side !== "short")) {
         unknown++;
         continue;
       }
-      holdings.push({ instrument, side: position.side });
+      holdings.push({ instrument, detail: {
+        accountSlug: trader, accountKey: profile.key, traderName: profile.name, exchange: profile.platform, side: position.side,
+        entryPrice: validPrice(position.entry), markPrice: validPrice(position.price),
+        unrealizedPnl: Number.isFinite(position.pnl) ? position.pnl : null, currency: position.currency ?? "",
+        positionRatio: marginShare(position.margin, position.currency, entry.account),
+        ratioEstimated: entry.source !== "币安公开组合" || !!position.marginEstimated,
+        isEstimated: position.source === binanceReplaySource,
+        openedAt: timeMs(position.openedAt), updatedAt: entry.updatedAt!,
+      } });
     }
     const account = { key: profile.key, name: profile.name, platform: profile.platform, state, unknown,
       flat: usable && !holdings.length && !unknown, updatedAt: present ? entry.updatedAt : undefined,
       source: present ? entry.source : undefined };
-    return { account, trader: traderSlug(profile), holdings };
+    return { account, trader, holdings };
   });
 }
 
 type Sample = ReturnType<typeof sample>;
 
-// Collapse subpositions and cross-exchange holdings before counting a trader.
+// Keep each position for cost comparisons, but count each trader only once.
 function count(rows: Sample) {
-  const byAsset = new Map<string, Map<string, Side>>();
+  const byAsset = new Map<string, { votes: Map<string, Side>; traders: ConsensusTrader[] }>();
   for (const { trader, holdings } of rows) {
-    for (const { instrument, side } of holdings) {
-      const traders = byAsset.get(instrument) ?? new Map<string, Side>();
-      const previous = traders.get(trader);
-      traders.set(trader, previous && previous !== side ? "both" : side);
-      byAsset.set(instrument, traders);
+    for (const { instrument, detail } of holdings) {
+      let group = byAsset.get(instrument);
+      if (!group) {
+        group = { votes: new Map(), traders: [] };
+        byAsset.set(instrument, group);
+      }
+      const previous = group.votes.get(trader);
+      group.votes.set(trader, previous && previous !== detail.side ? "both" : detail.side);
+      group.traders.push(detail);
     }
   }
-  const totals = new Map<string, Counts>();
-  for (const [asset, traders] of byAsset) {
-    const counts = { ...empty };
-    for (const side of traders.values()) counts[side]++;
+  const totals = new Map<string, Counts & { traders: ConsensusTrader[] }>();
+  for (const [asset, { votes, traders }] of byAsset) {
+    const counts = { ...empty, traders };
+    for (const side of votes.values()) counts[side]++;
     totals.set(asset, counts);
   }
   return totals;
@@ -86,7 +105,7 @@ function summarize(rows: Sample, baseline: Sample, asOf: number) {
   const previous = count(baseline.filter(row => comparable.has(row.account.key)));
   const totals = { long: 0, short: 0, split: 0, both: 0, single: 0, flat: 0 };
   const instruments = Array.from(new Set([...all.keys(), ...previous.keys()]), instrument => {
-    const counts = all.get(instrument) ?? empty;
+    const counts = all.get(instrument) ?? { ...empty, traders: [] };
     const kind = classify(counts);
     totals[kind]++;
     const after = current.get(instrument) ?? empty, before = previous.get(instrument) ?? empty;

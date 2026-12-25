@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Consensus } from "../lib/consensus";
 import { beijingDate } from "../lib/beijing-day";
-import { consensusView } from "../lib/consensus-view";
+import { consensusView, missingConsensusDetails } from "../lib/consensus-view";
 import { binanceReplaySource } from "../lib/model";
 import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
+import { ConsensusDialog } from "./consensus-dialog";
 import "./consensus-card.css";
 
 const previewRows = 4;
@@ -17,17 +18,28 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
   const [open, setOpen] = useState(defaultOpen);
   const [yesterday, setYesterday] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
   const { t, language } = useLanguage();
   const en = language === "en";
   const summary = yesterday ? data.yesterday : data.current;
   const { included, accounts, asOf } = summary;
-  const { title, metrics, detail, range, comparison, column, empty, rows, report } =
+  const { title, metrics, detail, range, comparison, column, empty, rows, report, kinds } =
     consensusView(summary, yesterday, en, t, at => timeText(at, language));
+  const item = summary.instruments.find(row => row.instrument === selected);
+  const prior = yesterday ? item : item?.kind === "flat" ? data.yesterday.instruments.find(row => row.instrument === selected) : undefined;
   const yesterdayDate = beijingDate(data.yesterday.asOf);
   useEffect(() => {
     if (location.hash !== "#position-consensus") return;
     setOpen(true);
-    if (new URLSearchParams(location.search).get("consensus") === yesterdayDate) setYesterday(true);
+    const params = new URLSearchParams(location.search);
+    const date = params.get("consensus");
+    if (date && date !== yesterdayDate) return;
+    setYesterday(date === yesterdayDate);
+    const asset = params.get("asset");
+    if (asset) {
+      setExpanded(true);
+      setSelected(asset);
+    }
   }, [yesterdayDate]);
 
   return <section className="consensus" id="position-consensus" aria-label={title}>
@@ -42,7 +54,7 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
       <h2>{title}</h2>
       <div role="group" className="segments" aria-label={t("汇总日期")}>
         {[false, true].map(day => <button key={String(day)} type="button" aria-pressed={yesterday === day}
-          onClick={() => { setYesterday(day); setExpanded(false); }}>{t(day ? "昨日" : "当前")}</button>)}
+          onClick={() => { setYesterday(day); setExpanded(false); setSelected(null); }}>{t(day ? "昨日" : "当前")}</button>)}
       </div>
       {!!included && !refreshFailed &&
         <ReportButton label={t(yesterday ? "生成昨日战报" : "生成今日战报")} report={report} />}
@@ -58,7 +70,10 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
         <thead><tr><th scope="col">{t("标的")}</th><th scope="col">{t("持仓人数")}</th>
           <th scope="col">{column}</th></tr></thead>
         <tbody>{(expanded ? rows : rows.slice(0, previewRows)).map(row =>
-          <tr key={row.name}><th scope="row">{row.name}</th>
+          <tr key={row.name}><th scope="row">
+            <button type="button" aria-haspopup="dialog" onClick={() => setSelected(row.name)}
+              aria-label={row.name + " " + t("多空共识明细")}>{row.name}<ChevronRight size={14} aria-hidden="true" /></button>
+          </th>
             <td className={row.kind === "long" ? "positive" : row.kind === "short" ? "negative" : row.kind}>{row.mix}</td>
             <td>{row.note}</td></tr>)}</tbody>
       </table>
@@ -83,5 +98,7 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
           {account.source && ` · ${t(account.source)}`}{account.updatedAt && ` · ${timeText(account.updatedAt, language)} UTC+8`}</span>
       </li>)}</ul>
     </details>
+    {item && <ConsensusDialog item={item} kind={kinds[item.kind]} report={report} partial={!!prior && missingConsensusDetails(prior)}
+      refreshFailed={refreshFailed} onClose={() => setSelected(null)} />}
   </section>;
 }
