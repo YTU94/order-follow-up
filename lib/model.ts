@@ -79,6 +79,20 @@ export function marginShare(margin: number | null, currency: string, account: Sn
   return Number.isFinite(share) ? share : null;
 }
 
+export function calcEntryPriceDeviation(side: Position["side"], entryPrice: number | null | undefined, markPrice: number | null | undefined) {
+  if ((side !== "long" && side !== "short") ||
+      entryPrice == null || entryPrice <= 0 || !Number.isFinite(entryPrice) ||
+      markPrice == null || markPrice <= 0 || !Number.isFinite(markPrice)) return null;
+
+  const difference = side === "long" ? entryPrice - markPrice : markPrice - entryPrice;
+  // Remove subtraction noise at the thresholds (e.g. 100 - 99.7 is just below 0.3).
+  const advantagePct = Number((difference / entryPrice * 100).toFixed(13));
+  if (!Number.isFinite(advantagePct)) return null;
+  const status = Math.abs(advantagePct) < 0.3 ? "near" : advantagePct >= 0.3 ? "better" :
+    advantagePct <= -5 ? "chasing" : "moved";
+  return { status, advantagePct } as const;
+}
+
 export function timeMs(value: unknown) {
   const milliseconds = typeof value === "string" && !/^\d+$/.test(value) ? Date.parse(value) : decimal(value);
   return milliseconds !== null && Number.isFinite(milliseconds) && milliseconds > 0 && milliseconds <= 8.64e15 ? milliseconds : null;

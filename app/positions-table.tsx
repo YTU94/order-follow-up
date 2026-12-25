@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
 import type { Profile } from "../lib/catalog";
-import { assetOf, binanceReplaySource, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
+import { assetOf, binanceReplaySource, calcEntryPriceDeviation, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
 import { myFollowsHref, reportHref } from "../lib/site";
@@ -16,6 +16,33 @@ import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 
 const LifecycleDialog = dynamic(() => import("./position-lifecycle"), { ssr: false });
+
+const deviationLabels = { near: "接近均价", better: "优于均价", moved: "已偏离", chasing: "已走出" };
+const deviationAmount = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function EntryDeviation({ row }: { row: Position }) {
+  const { t } = useLanguage();
+  const id = useId();
+  const tip = useRef<HTMLSpanElement>(null);
+  const deviation = calcEntryPriceDeviation(row.side, row.entry, row.price);
+  if (!deviation) return null;
+  const { status, advantagePct } = deviation;
+  return <span className="entry-deviation" onPointerLeave={event => {
+    if (event.pointerType === "mouse") tip.current?.hidePopover?.();
+  }}>
+    <button type="button" className={status} aria-describedby={id} popoverTarget={id} popoverTargetAction="show"
+      onPointerEnter={event => { if (event.pointerType === "mouse") tip.current?.showPopover?.(); }}
+      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) tip.current?.showPopover?.(); }}
+      onBlur={() => tip.current?.hidePopover?.()}>
+      {t(deviationLabels[status])}
+      {status !== "near" && ` ${status === "better" ? "+" : ""}${deviationAmount.format(Math.abs(advantagePct))}%`}
+      {status === "chasing" && <> ·&nbsp;{t("慎追")}</>}
+    </button>
+    <span ref={tip} id={id} role="tooltip" popover="auto">
+      {t("偏离度 = 快照标记价与交易员开仓均价的差额 ÷ 开仓均价。做多时价低更优，做空时价高更优。仅作点位参考，不构成投资建议。")}
+    </span>
+  </span>;
+}
 
 function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   const detected = source === "监测平仓记录";
@@ -73,7 +100,10 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
             {row.margin !== null && row.margin > 0 && row.currency && <small className="cell-meta">{marketValue(row.margin, money)} {row.currency}</small>}
           </td>}
           <td className="numeric-cell" data-label={t("开仓均价")}>{marketValue(row.entry)}</td>
-          <td className="numeric-cell" data-label={t(record.price)}>{marketValue(row.price)}</td>
+          <td className="numeric-cell" data-label={t(record.price)}>
+            {marketValue(row.price)}
+            {!history && <EntryDeviation row={row} />}
+          </td>
           <td className="numeric-cell pnl-cell" data-label={t(record.pnl)}>
             <span className={`pnl-value ${profit}`}>{marketValue(row.pnl, money, true)}</span>
             {row.pnl !== null && row.currency && <small className="pnl-currency">{` ${row.currency}`}</small>}

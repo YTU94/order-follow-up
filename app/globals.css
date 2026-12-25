@@ -166,6 +166,24 @@ button:disabled { cursor: wait; opacity: .66; }
 .open-positions .actions-cell { padding-inline-end: 8px; }
 .positions-table .instrument { display: block; max-inline-size: 18ch; white-space: normal; overflow-wrap: break-word; }
 .cell-meta { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; font-weight: 500; }
+.entry-deviation { display: block; width: fit-content; max-width: 100%; margin: 3px 0 0 auto; anchor-scope: --deviation; }
+.entry-deviation button {
+  display: block; anchor-name: --deviation; max-width: 100%; min-height: 24px; padding: 2px 5px; border: 0; border-radius: 6px;
+  background: #eff2f7; color: var(--muted); font-size: .7rem; line-height: 1.35; font-weight: 550; cursor: help;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance;
+}
+.entry-deviation .better { background: #e4f5ef; color: #12634e; }
+.entry-deviation .moved { background: #fff6e3; color: #795319; }
+.entry-deviation .chasing { background: #fff0e9; color: #9e4124; }
+.entry-deviation [popover] {
+  width: min(18rem, 100vw - 24px); padding: 10px 12px; border: 0; border-radius: 9px; background: var(--ink); color: white;
+  text-align: start; white-space: normal; font-size: .813rem; line-height: 1.55;
+}
+@supports (anchor-scope: --deviation) {
+  .entry-deviation [popover] {
+    position-anchor: --deviation; position-area: bottom span-all; position-try-fallbacks: flip-block; margin: 0 12px;
+  }
+}
 .direction { display: inline-block; padding: 3px 6px; border-radius: 6px; background: #eff2f7; color: #4c5770; font-size: .813rem; }
 .direction.long { background: #e3f4eb; color: #1a664d; }
 .direction.short { background: #fae7ed; color: #983d57; }
