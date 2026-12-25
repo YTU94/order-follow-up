@@ -1,3 +1,4 @@
+import { traderHref } from "../site.ts";
 import { assetOf, binanceReplaySource, type Snapshot } from "../model.ts";
 import { percent, sharePercent } from "../numbers.ts";
 import { appLink, botLink } from "./targets.ts";
@@ -10,7 +11,7 @@ const beijing = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", da
 
 function message(title: string, lines: string[], at: number, account?: string) {
   const bot = botLink();
-  const buttons = [account ? { text: "查看仓位过程", url: appLink("/?account=" + encodeURIComponent(account)) }
+  const buttons = [account ? { text: "查看仓位过程", url: appLink(traderHref(account)) }
     : { text: "查看多空共识", url: appLink("/#position-consensus") }];
   if (bot) buttons.push({ text: "定制专属提醒", url: bot });
   return {

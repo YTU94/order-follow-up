@@ -112,7 +112,7 @@ test("D1 lease, exact threshold, cooling net change, reversal and no repeated po
   assert.match(calls[0].text, /加仓 BTC/);
   assert.equal(calls[0].chat_id, id);
   assert.deepEqual(calls[0].reply_markup.inline_keyboard.flat().map(b => b.url),
-    ["https://example.com/?account=aoying-binance", "https://t.me/example_bot?start=from_channel"]);
+    ["https://example.com/trader/aoying", "https://t.me/example_bot?start=from_channel"]);
   await tick(3, 20);
   await tick(4, 100);
   await tick(6, 110);

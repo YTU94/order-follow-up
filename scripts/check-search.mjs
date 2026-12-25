@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { profiles, channels } from "../lib/catalog.ts";
-import { dashboardMetadata, pageTitle, positionLabel } from "../lib/site.ts";
+import { profiles, channels, traderProfile } from "../lib/catalog.ts";
+import { dashboardMetadata, defaultProfile, pageHref, positionLabel, traderHref, siteUrl } from "../lib/site.ts";
 import { topics, topicText, topicPath, topicProfiles } from "../lib/topics.ts";
 import { english } from "../lib/english.ts";
+import { tradingStyle } from "../lib/trader-stats.ts";
 
-test("trader topics and account snapshots serve distinct search intents", () => {
+test("trader paths identify accounts and share a canonical across exchanges", () => {
+  assert.equal(dashboardMetadata("overview", defaultProfile, channels[0]).canonical, siteUrl + "/");
+  assert.equal(traderHref("aoying"), "/trader/aoying");
+  assert.equal(traderHref("not-a-trader"), "/");
   const t = key => english[key] ?? key;
   const titles = new Set();
   for (const topic of topics.filter(item => item.kind === "trader")) {
@@ -15,15 +19,19 @@ test("trader topics and account snapshots serve distinct search intents", () => 
     assert.ok(!titles.has(title));
     titles.add(title);
     for (const profile of topicProfiles(topic)) {
-      const meta = dashboardMetadata("overview", profile, channels[0]);
-      assert.ok(!meta.canonical.endsWith(topicPath(topic)));
-      if (profile.key !== "aoying-binance") {
-        assert.ok(meta.title.startsWith(positionLabel(topic.name)));
-        assert.ok(pageTitle("overview", profile, channels[0], t).includes(" positions"));
-      }
-      assert.ok(!titles.has(meta.title));
-      titles.add(meta.title);
+      const url = new URL(pageHref("overview", profile.key), siteUrl);
+      assert.equal(url.pathname, topicPath(topic));
+      assert.equal(traderProfile(topic.slug, url.searchParams.get("platform")).key, profile.key);
+      assert.ok(!url.searchParams.has("account"));
     }
   }
-  assert.equal(titles.size, topics.filter(t => t.kind === "trader").length + profiles.length);
+  assert.equal(titles.size, new Set(profiles.map(p => p.slug ?? p.key)).size);
+});
+
+test("style labels need enough observations and use the duration median", () => {
+  const stats = { medianMs: 86_400_000, durationSamples: 3 };
+  assert.deepEqual(tradingStyle({ ...stats, durationSamples: 2 }, { wins: 2, total: 2 }), []);
+  assert.deepEqual(tradingStyle({ ...stats, medianMs: 3600000 }, { wins: 7, total: 10 }), ["高胜率", "短线"]);
+  assert.deepEqual(tradingStyle(stats, { wins: 6, total: 10 }), ["波段"]);
+  assert.deepEqual(tradingStyle({ ...stats, medianMs: 7 * stats.medianMs }), ["长线"]);
 });

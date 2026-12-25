@@ -2,22 +2,23 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
-import { profiles, channels } from "../lib/catalog";
+import { profiles, channels, traderProfile } from "../lib/catalog";
 import { defaultProfile, siteUrl } from "../lib/site";
 import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
 import { useLanguage } from "./language";
 
 function Visits() {
   const path=usePathname(), query=useSearchParams();
-  const account = profiles.find(p=>p.key===query.get("account"))?.key ?? defaultProfile.key;
+  const [,part,slug]=path.split("/");
+  const account = (part === "trader" ? traderProfile(slug, query.get("platform")) :
+    profiles.find(p=>p.key===query.get("account")))?.key ?? defaultProfile.key;
   const last = useRef("");
   const editor=profiles.find(p=>p.key===query.get("trader"))?.key;
   const position=query.get("position");
   const defaultLanding=path==="/" && !query.has("account") && !query.has("symbol");
   useEffect(()=>{
-    const [,part,slug]=path.split("/");
     const page = !part ? "overview" : part==="my-follows" ? "follows" : part==="request-trader" ? "request" : part;
-    const positions=page==="overview" || page==="history";
+    const positions=page==="overview" || page==="history" || page==="trader";
     const channel=page==="activity" ? channels.find(c=>c.key===(slug||"x"))?.key : undefined;
     if(!["overview","activity","history","sources","follows","notifications","request","trader","watch","strategy"].includes(page)) return;
     const route = path+(positions?account:page==="follows" && editor?editor+position:"");
@@ -63,7 +64,7 @@ function Visits() {
     document.addEventListener("visibilitychange", observeRows);
     return ()=>{ document.removeEventListener("visibilitychange",view);document.removeEventListener("visibilitychange",observeRows);
       observer?.disconnect();updates?.disconnect(); };
-  },[path,account,defaultLanding,editor,position]);
+  },[path,part,slug,account,defaultLanding,editor,position]);
   return null;
 }
 

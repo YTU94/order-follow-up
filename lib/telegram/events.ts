@@ -1,10 +1,10 @@
 import { fullMoney as money, fullNumber as number, percent, percentagePoints, valueText } from "../numbers.ts";
 import { assetOf, binanceReplaySource, type Holding, type Position, type PositionChange, type Snapshot } from "../model.ts";
 import { compareHoldings } from "../position-changes.ts";
-import { traderSlug, topicPath } from "../topics.ts";
+import { traderSlug } from "../topics.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { followInstrument } from "../position-follow.ts";
-import { myFollowsPath } from "../site.ts";
+import { myFollowsPath, traderHref } from "../site.ts";
 import { allTradersTarget, appLink, targetById } from "./targets.ts";
 
 type PositionMetrics = Pick<Position, "currency" | "leverage" | "entry" | "price" | "margin" | "marginEstimated" | "pnl" | "roi" | "openedAt" | "openingSource">;
@@ -80,7 +80,7 @@ export function observationEvents(profile: Profile, previous: Observation | unde
     return [trader, ...(asset?.kind === "watch" ? [asset] : [])].map(target => prepareEvent({
       targetId: target.slug, targetName: target.name, action: actions[change.kind], symbol: change.instrument, changePct: pct,
       summary: `${profile.name} · ${profile.platform} · ${change.side === "long" ? "多仓" : "空仓"} · ${number.format(change.before)} → ${number.format(change.after)} ${change.unit}`,
-      detailUrl: topicPath(target), at: next.at, eventId: profile.key + ":" + change.id,
+      detailUrl: traderHref(profile.key), at: next.at, eventId: profile.key + ":" + change.id,
       traderId: profile.key, side: change.side, position,
     }));
   });

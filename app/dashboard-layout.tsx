@@ -46,7 +46,7 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
   return <div className="app-shell">
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
     <aside className="sidebar">
-      <Link prefetch={false} href={pageHref("overview", account)} className="brand" aria-label={t(siteName + "首页")}>
+      <Link prefetch={false} href="/" className="brand" aria-label={t(siteName + "首页")}>
         <span className="brand-mark"><Sparkles size={22} strokeWidth={1.8} /></span><span>{t(siteName)}<small>{t("交易员监控台")}</small></span>
       </Link>
       <nav className="navigation" aria-label={t("主导航")}>
@@ -65,6 +65,7 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
       <header className="top-bar">
         <details className="mobile-more"><summary>{language === "en" ? "Menu" : "更多"} <ChevronDown size={14} /></summary>
           <nav>
+            <MenuLink href="/">{t(siteName + "首页")}</MenuLink>
             <MenuLink auto href="/notifications" current={view === "notifications"}>{t("通知渠道")}</MenuLink>
             <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
             <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>

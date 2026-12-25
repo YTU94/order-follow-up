@@ -1,17 +1,18 @@
 import { publicStatement } from "./d1-public.ts";
 import { databaseAvailable, db } from "./db";
 import { d1, d1Json, d1Timestamp } from "./d1.ts";
+import type { Profile } from "./catalog";
 import type { Feed, Reading } from "./model";
 import { hasHistory } from "./site";
 import { matchesTopic, topicProfiles, type Topic } from "./topics";
 import { binanceSignalSource, summarizeTraderStats, traderSignalDays, traderStatsDays, type TraderSampleRow } from "./trader-stats";
-import { positionFeed } from "./upstream";
+import { overviewFeed, positionFeed } from "./upstream";
 
-export async function readTopic(topic: Topic) {
+export async function readTopic(topic: Topic, selected?: { key: string; current: Promise<Reading> }) {
   return Promise.all(topicProfiles(topic).map(async profile => {
     async function read(feed: Feed): Promise<Reading> {
-      const reading = await positionFeed(profile, feed);
-      if (!reading.snapshot) return reading;
+      const reading = await (feed === "current" && selected?.key === profile.key ? selected.current : positionFeed(profile, feed));
+      if (!reading.snapshot || topic.kind === "trader" && feed === "current") return reading;
       const positions = reading.snapshot.positions.filter(row => matchesTopic(topic, row))
         .sort((a, b) => (b.closedAt ?? b.openedAt ?? 0) - (a.closedAt ?? a.openedAt ?? 0));
       return { ...reading, snapshot: { ...reading.snapshot, positions } };
@@ -41,10 +42,14 @@ async function readArchivedSamples(topic: Topic, from: number, to: number) {
     ORDER BY event_at, archive_id` as TraderSampleRow[];
 }
 
-export async function readTraderTopic(topic: Topic) {
+export async function readTraderTopic(topic: Topic, profile: Profile) {
   const to = Date.now();
   const from = to - traderStatsDays * 86_400_000;
-  const [accounts, archived] = await Promise.all([readTopic(topic), readArchivedSamples(topic, from, to).catch(() => null)]);
+  const overview = overviewFeed(profile);
+  const [accounts, archived, { current, changes }] = await Promise.all([
+    readTopic(topic, { key: profile.key, current: overview.then(data => data.current) }),
+    readArchivedSamples(topic, from, to).catch(() => null), overview,
+  ]);
   const rows = archived ?? accounts.flatMap(({ profile, history }) => {
     const snapshot = history?.snapshot;
     return snapshot?.positions.map(closed => ({ accountKey: profile.key, source: closed.source ?? snapshot.source, closed, change: null })) ?? [];
@@ -53,7 +58,7 @@ export async function readTraderTopic(topic: Topic) {
   const stats = summarizeTraderStats(snapshots, rows, from, to);
   const partial = archived === null || accounts.some(({ current, history }) =>
     current.state !== "fresh" || (history !== null && history.state !== "fresh"));
-  return { accounts, stats: { ...stats, partial } };
+  return { accounts, current, changes, stats: { ...stats, partial } };
 }
 
 export type TraderStats = Awaited<ReturnType<typeof readTraderTopic>>["stats"];
