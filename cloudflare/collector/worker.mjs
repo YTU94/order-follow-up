@@ -8,7 +8,7 @@ import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshXActivity } from "../../lib/upstream.ts";
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
-import { jobs, recoverTraders, runJob, validRole } from "./jobs.mjs";
+import { compareLegacyJob, jobs, recoverTraders, runJob, validRole } from "./jobs.mjs";
 import { scope } from "./runtime.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 
@@ -104,6 +104,9 @@ export default {
         db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
     });
     const results = await Promise.allSettled(tasks.map(({ job }) => ctx.exports.Collector.execute(job, slot)));
+    if (env.BN_SHADOW_MODE === "compare") {
+      ctx.waitUntil(compareLegacyJob(env, slot).catch(() => console.warn("Binance comparison failed")));
+    }
     if (results.some(r => r.status === "rejected")) throw Error("Collection incomplete");
   },
 };

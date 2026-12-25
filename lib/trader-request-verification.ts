@@ -33,9 +33,9 @@ export function parseTraderTarget(input: Record<string, unknown> | null) {
 
 export type TraderTarget = NonNullable<ReturnType<typeof parseTraderTarget>>;
 
-export async function verifyPublicTrader(target: TraderTarget) {
-  if ("name" in target) return verifyBinanceTraderName(target.name);
-  return { ...await verifyTraderRequest(target), traderId: target.traderId };
+export async function verifyPublicTrader(target: TraderTarget, fetcher: typeof fetch = fetch) {
+  if ("name" in target) return verifyBinanceTraderName(target.name, fetcher);
+  return { ...await verifyTraderRequest(target, fetcher), traderId: target.traderId };
 }
 
 function verificationUrl({ platform, traderId }: TraderRequestIdentity) {

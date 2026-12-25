@@ -1,3 +1,4 @@
+import { verifyLookup } from "./binance-reader.mjs";
 import { createHmac } from "node:crypto";
 import { parseBinanceTraderName, parseTraderRequestIdentity, verifyPublicTrader, type TraderTarget } from "./trader-request-verification.ts";
 
@@ -10,6 +11,8 @@ export function lookupSignature(target: TraderTarget, at: number) {
 
 export async function verifySubmittedTrader(target: TraderTarget) {
   if (target.platform !== "binance" || process.env.CF_PRIVATE_SERVICE !== "1") return verifyPublicTrader(target);
+
+  if (process.env.BN_LOOKUP_MODE === "reader") return verifyLookup(process.env, target);
 
   // Binance rejects both search and detail requests from Workers. Use the existing Binance collector host.
   const unavailable = { state: "unavailable" } as const;
