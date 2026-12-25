@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
 import { profiles, channels } from '../lib/catalog.ts';
-import { defaultProfile, hasHistory, pageTitle, resolveSection, siteUrl } from '../lib/site.ts';
+import { topics, topicPath } from '../lib/topics.ts';
+import { defaultProfile, hasHistory, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] === 'site' ? siteUrl : process.argv[2] ?? 'http://localhost:3000');
 const expectedArchive = process.argv[3];
@@ -104,6 +105,30 @@ assert.ok(!sitemap.includes('#'));
 const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
 assert.ok(locations.every(url => new URL(url).origin === siteUrl));
 assert.equal(new Set(locations).size, locations.length);
+const dates = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)];
+assert.equal(dates.length, locations.length);
+assert.ok(dates.every(([, value]) => Number.isFinite(Date.parse(value))));
+for (const topic of topics) assert.ok(locations.includes(siteUrl + topicPath(topic)), topic.slug);
+assert.ok(!locations.some(url => url.startsWith(siteUrl + "/?account=")));
+for (const profile of profiles) {
+  const legacy = await get("/?account=" + profile.key);
+  assert.equal(legacy.status, 301, profile.key);
+  const path = traderHref(profile.key);
+  assert.equal(new URL(legacy.headers.get("location"), base).href, new URL(path, base).href);
+  const response = await get(path);
+  assert.equal(response.status, 200, path);
+  const html = await response.text();
+  checkMetadata(html, path.split("?")[0]);
+  assert.match(html, /<meta name="keywords" content="[^"]+持仓/);
+  const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+  assert.ok(body.includes(`data-account="${profile.key}"`));
+  for (const label of ["交易风格", "偏好标的 Top 3", "近 30 天平仓胜率", "近 30 天收益率"]) assert.ok(body.includes(label), label);
+  const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1])["@graph"];
+  assert.deepEqual(graph.map(node => node["@type"]), ["WebPage", "BreadcrumbList", "FAQPage"]);
+  assert.equal(graph[0].url, siteUrl + path.split("?")[0]);
+  assert.ok(graph[2].mainEntity.length >= 2);
+  for (const question of graph[2].mainEntity) assert.ok(body.includes(question.name) && body.includes(question.acceptedAnswer.text));
+}
 assert.ok(locations.includes(siteUrl + "/request-trader"));
 assert.ok(!locations.some(url => /\/(notifications|my-follows)/.test(url)));
 for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu', 'liuyuan_private']) {
@@ -132,7 +157,7 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/history?account=aoying-okx',
+for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx',
   '/history?account=aoying-okx&tab=trades', '/history?account=liuyuan&tab=changes']) {
   const response = await get(path);
   assert.equal(response.status, 200);
@@ -179,8 +204,8 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   assert.equal(response.status, 200);
   const html = await response.text();
   checkMetadata(html, path);
-  if (path === "/trader/aoying") assert.match(html, /<h1>熬鹰持仓/);
-  assert.match(html, /<h1>[^<]+<\/h1>/);
+  if (path === "/trader/aoying") assert.match(html, /<h1[^>]*>熬鹰持仓/);
+  assert.match(html, /<h1[^>]*>[^<]+<\/h1>/);
   assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }
 for (const path of [

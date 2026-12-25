@@ -1,4 +1,4 @@
-import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
+import { channels, profiles, traderProfile, traderSlug, type Channel, type Profile } from "./catalog.ts";
 import type { FollowPlatform } from "./position-follow.ts";
 import { siteName, siteUrl } from "./site-config.ts";
 
@@ -13,9 +13,20 @@ export function migrationTarget(hostname: string) {
   return /\.vercel\.app\.?$/i.test(hostname) && hostname !== new URL(siteUrl).hostname ? siteUrl : null;
 }
 
-export function pageHref(view: View, account = defaultProfile.key, channel: Channel["key"] = "x") {
-  const path = view === "overview" ? "/" : view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
-  return account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
+export function traderHref(account: string, tab?: HistoryTab, symbol?: string) {
+  const profile = profiles.find(item => item.key === account) ?? traderProfile(account);
+  if (!profile) return "/";
+  const query = new URLSearchParams();
+  if (profile.platform === "OKX") query.set("platform", "okx");
+  if (tab) query.set("tab", tab);
+  if (symbol) query.set("symbol", symbol);
+  return "/trader/" + traderSlug(profile) + (query.size ? "?" + query : "");
+}
+
+export function pageHref(view: View, account?: string, channel: Channel["key"] = "x") {
+  if (view === "overview") return account ? traderHref(account) : "/";
+  const path = view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
+  return !account || account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
 }
 
 export type HistoryTab = "closed" | "trades" | "changes";
@@ -43,10 +54,8 @@ export function exchangeRegistrationHref(platform: FollowPlatform, code?: string
 }
 
 export function reportHref(account: string, instrument: string, section: "current" | "history" | "changes") {
-  if (section === "changes") return historyHref(account, "changes", instrument) + "#changes";
-  const url = new URL(pageHref(section === "history" ? "history" : "overview", account), siteUrl);
-  url.searchParams.set("symbol", instrument);
-  return url.pathname + url.search + "#positions-title";
+  const tab = section === "current" ? undefined : section === "history" ? "closed" : "changes";
+  return traderHref(account, tab, instrument) + (section === "changes" ? "#changes" : "#positions-title");
 }
 
 export function resolveSection([section, subject, ...extra]: string[]) {
@@ -88,7 +97,7 @@ export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s
 
 export function dashboardMetadata(view: View, profile: Profile, channel: Channel) {
   const positions = view === "overview" || view === "history";
-  const path = pageHref(view, positions ? profile.key : defaultProfile.key, channel.key);
+  const path = pageHref(view, positions && profile.key !== defaultProfile.key ? profile.key : undefined, channel.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" && profile.key === defaultProfile.key ?
     "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天和 Sky株式会社在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :

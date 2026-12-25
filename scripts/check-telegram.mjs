@@ -47,6 +47,8 @@ const at = "2026-12-15T15:14:00.000Z";
 const before = { at: "2026-12-15T15:12:00.000Z", source, holdings: parseMarketJson(marketJson(quantities({ source, positions: [row] }))) };
 const close = { at, source, holdings: [] };
 const [closed, ethClosed] = observationEvents(okx, before, close);
+assert.equal(closed.detailUrl, "/trader/aoying?platform=okx");
+assert.equal(ethClosed.detailUrl, closed.detailUrl);
 const card = messageFor(closed);
 assert.equal(card.text, [
   "<b>【熬鹰 · OKX】</b>", "", "🚨 <b>平仓提醒</b>", "<b>【合约】</b>ETH-USDT-SWAP · 永续 · 10x",
@@ -58,7 +60,7 @@ assert.equal(card.text, [
 assert.deepEqual(card.link_preview_options, { is_disabled: true });
 const assetCard = messageFor(ethClosed);
 assert.match(assetCard.text, /【订阅】<\/b>ETH/);
-assert.ok(assetCard.reply_markup.inline_keyboard[0][0].url.endsWith("/watch/eth"));
+assert.ok(assetCard.reply_markup.inline_keyboard[0][0].url.endsWith(closed.detailUrl));
 const [reduced] = observationEvents(okx, before, { ...close, holdings: quantities({ source, positions: [{ ...row, quantity: 100, price: 3300 }] }) });
 assert.match(messageFor(reduced).text, /【持仓量】<\/b>125 → 100 张（-20%）\n.*【标记价】<\/b>3,300 USDT/s);
 const aggregated = { ...before, holdings: quantities({ source, positions: [row, { ...row, id: "2", quantity: 75 }] }) };

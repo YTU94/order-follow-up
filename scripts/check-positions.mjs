@@ -352,11 +352,9 @@ console.log("Shuangfantian public closes, orders, reconstructed positions and 30
 
 assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky"]);
 for (const profile of siteProfiles) {
-  for (const view of ["overview", "history"]) {
-    const url = new URL(pageHref(view, profile.key), "https://example.com");
-    assert.equal(url.searchParams.get("account") ?? "aoying-binance", profile.key);
-    assert.equal(resolveSection(url.pathname.split("/").filter(Boolean)).view, view);
-  }
+  const url = new URL(pageHref("history", profile.key), "https://example.com");
+  assert.equal(url.searchParams.get("account") ?? "aoying-binance", profile.key);
+  assert.equal(resolveSection(url.pathname.split("/").filter(Boolean)).view, "history");
 }
 for (const channel of siteChannels) {
   const url = pageHref("activity", undefined, channel.key);
@@ -442,14 +440,14 @@ const traderStats = summarizeTraderStats([latest, { ...latest, updatedAt: new Da
   statSignal("open", "open", -2, 0, 2),
   statClose(-1, { instrument: "SOLUSDT", leverage: 99 }),
   statSignal("reduce", "reduce", 1, 2, 1),
-  statClose(2, { openedAt: statsFrom + day, leverage: 5 }),
+  statClose(2, { pnl: 2, openedAt: statsFrom + day, leverage: 5 }),
   signalClose,
-  statClose(4, { side: null, openedAt: statsFrom + 5 * day, leverage: 0 }),
+  statClose(4, { pnl: 0, side: null, openedAt: statsFrom + 5 * day, leverage: 0 }),
   statClose(traderStatsDays + 1, { leverage: 99 }),
 ], statsFrom, statsTo);
 assert.deepEqual(traderStats, {
   from: statsFrom, to: statsTo, current: 2, closed: 3,
-  assets: [["BTC", 2], ["ETH", 2], ["NVDA", 1]], assetSamples: 5, long: 2, short: 1,
+  settled: { "aoying-okx": { wins: 1, total: 2 } }, assets: [["ETH", 2], ["BTC", 1]], assetSamples: 3, long: 2, short: 1,
   medianMs: 3 * day, durationSamples: 2, leverage: { low: 5, high: 10, samples: 3 },
 });
 for (const opening of [statSignal("other", "open", 0, 0, 1, "other-account"), statSignal("gap", "open", 0, 0, 2)]) {
@@ -459,10 +457,10 @@ assert.equal(summarizeTraderStats([], [], statsFrom, statsTo).leverage, null);
 console.log("Trader sample window, source-matched durations, asset counts, direction and leverage verified.");
 
 const { dashboardMetadata, historyHref, historyTab, reportHref } = await import("../lib/site.ts");
-assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/history?account=liuyuan&symbol=BTC-USDT-SWAP#positions-title");
-assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/history?tab=changes&symbol=NVDAUSDT#changes");
-assert.equal(reportHref("liuyuan", "SOLUSDT", "changes"), "/history?account=liuyuan&tab=changes&symbol=SOLUSDT#changes");
-assert.equal(reportHref("liuyuan", "SOLUSDT", "current"), "/?account=liuyuan&symbol=SOLUSDT#positions-title");
+assert.equal(reportHref("liuyuan", "BTC-USDT-SWAP", "history"), "/trader/liuyuan?tab=closed&symbol=BTC-USDT-SWAP#positions-title");
+assert.equal(reportHref("aoying-binance", "NVDAUSDT", "changes"), "/trader/aoying?tab=changes&symbol=NVDAUSDT#changes");
+assert.equal(reportHref("liuyuan", "SOLUSDT", "changes"), "/trader/liuyuan?tab=changes&symbol=SOLUSDT#changes");
+assert.equal(reportHref("liuyuan", "SOLUSDT", "current"), "/trader/liuyuan?symbol=SOLUSDT#positions-title");
 for (const profile of siteProfiles) {
   const fallback = hasHistory(profile) ? "closed" : "changes";
   assert.equal(historyTab(profile), fallback);

@@ -5,10 +5,10 @@ import { dashboardNav } from "./dashboard-nav";
 import { Select } from "./select";
 import { switchTrader } from "../lib/analytics/client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
 import { developerTelegram, officialX, tgChannelUrl } from "../lib/site-config";
-import { traderSlug } from "../lib/topics";
+import { traderSlug, topicText, type Topic } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { ReportButton } from "./report-button";
@@ -16,9 +16,9 @@ import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import { mergeChanges, type Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
-import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, positionLabel, siteName, siteNameEn, siteUrl, type View } from "../lib/site";
+import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, positionLabel, siteName, siteNameEn, siteUrl, traderHref, type View } from "../lib/site";
 import { useLanguage } from "./language";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History, ShieldCheck,
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
@@ -112,16 +112,6 @@ const historyTabs = [
 function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile; channel: Channel }) {
   const { title, description, canonical } = dashboardMetadata(view, profile, channel);
   const noindex = view === "history" && !hasHistory(profile);
-  useEffect(() => {
-    // A same-page account switch keeps Next's server-rendered head mounted.
-    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (link) link.href = canonical;
-    for (const [selector, content] of [
-      ['meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]', description],
-      ['meta[property="og:title"],meta[name="twitter:title"]', title],
-      ['meta[property="og:url"]', canonical],
-    ]) document.querySelectorAll<HTMLMetaElement>(selector).forEach(tag => { tag.content = content; });
-  }, [canonical, description, title]);
   const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: siteNameEn };
   const webpage = { "@type": view === "sources" ? "AboutPage" : "CollectionPage", url: canonical, name: title, description,
     inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(view === "activity" ? { isBasedOn: channel.source } : {}) };
@@ -145,23 +135,15 @@ function overviewLoader(account: string) {
     changes: async (signal: AbortSignal) => (await read(signal)).changes };
 }
 
-export default function Dashboard({ view, initialProfile, channel, position, initialChanges, activity, consensus }: {
+export default function Dashboard({ view, initialProfile: selected, channel, position, initialChanges, activity, consensus, trader, children }: {
+  trader?: Topic; children?: React.ReactNode;
   view: View; initialProfile: Profile; channel: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
   const { t, language } = useLanguage();
   const params = useSearchParams();
-  const [activeKey, setActiveKey] = useState(initialProfile.key);
-  const selected = profiles.find(profile => profile.key === activeKey) ?? defaultProfile;
-  useEffect(() => {
-    function restoreAccount() {
-      const accounts = new URLSearchParams(window.location.search).getAll("account");
-      const account = accounts.length === 1 ? accounts[0] : undefined;
-      setActiveKey(profiles.find(profile => profile.key === account)?.key ?? defaultProfile.key);
-    }
-    restoreAccount();
-    window.addEventListener("popstate", restoreAccount);
-    return () => window.removeEventListener("popstate", restoreAccount);
-  }, [initialProfile.key, params]);
+  const router = useRouter();
+  const [updatingTopic, refreshTopic] = useTransition();
+  const topic = trader && topicText(trader, t, language === "en");
   const symbols = params.getAll("symbol");
   const initialQuery = symbols.length === 1 && /^[A-Z0-9_-]{2,48}$/.test(symbols[0]) ? symbols[0] : "";
   const [showAll,setShowAll] = useState(false);
@@ -197,11 +179,10 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const url = isPosition && !details ? `/api/positions?account=${selected.key}&feed=${history ? "history" : "current"}` : null;
   // The bell and both event views share the same account snapshot and one archive read.
   const overview = useMemo(() => view === "overview" || details ? overviewLoader(selected.key) : undefined, [view, details, selected.key]);
-  const seeded = selected.key === initialProfile.key;
   const { reading, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
-    seeded ? position : undefined, overview?.current);
+    position, overview?.current);
   const changes = useFeed<ChangesPage>(overview ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
-    mergeChanges, seeded ? initialChanges : undefined, overview?.changes);
+    mergeChanges, initialChanges, overview?.changes);
   const summary = useFeed<Consensus>(consensus ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
   const events = changes.reading?.snapshot;
@@ -228,7 +209,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     } catch {}
     function openLegacyLink() {
       if (view === "overview" && window.location.hash === "#changes") {
-        window.location.replace(historyHref(selected.key, "changes", initialQuery) + "#changes");
+        window.location.replace(traderHref(selected.key, "changes", initialQuery) + "#changes");
         return;
       }
       if (window.location.hash === "#my-follows") {
@@ -269,11 +250,11 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const moreVisible = filtered.length > limit;
 
   const hero = view !== "activity" && <DashboardHero
-    title={view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
+    title={trader ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
       selected.key === defaultProfile.key ? t(siteName) : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
-    description={view === "overview" && selected.key === defaultProfile.key ? <>
+    description={topic ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : view === "overview" && selected.key === defaultProfile.key ? <>
       {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}{" "}
-      <Link prefetch={false} className="text-link" href={`/trader/${traderSlug(defaultProfile)}`}>{positionLabel(defaultProfile.name, t)}</Link>
+      <Link prefetch={false} className="text-link" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
     </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
       "按合约和方向核对交易时间、仓位变化与平仓结果。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
@@ -281,14 +262,18 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
 
   return <DashboardLayout view={view} account={selected.key} visitFeed={overview ? changes : undefined} actions={isPosition && <>
     <div className="top-status" aria-live="polite"><Status {...statusOf(activeState)} /></div>
-    {(!unsupported || consensus) && <Refresh busy={refreshing || changes.refreshing || summary.refreshing} onClick={() => {
+    {(!unsupported || consensus) && <Refresh busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
+      if (trader) {
+        refreshTopic(() => router.refresh());
+        return;
+      }
       if (!details) void load();
       if (overview) void changes.load();
       if (consensus) void summary.load();
     }} />}
   </>}>
-    <title>{pageTitle(view, selected, channel, t)}</title>
-    <DashboardSeo view={view} profile={selected} channel={channel} />
+    <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, selected, channel, t)}</title>
+    {!topic && <DashboardSeo view={view} profile={selected} channel={channel} />}
     {summary.reading?.snapshot ? <div className="overview-intro">{hero}
       <ConsensusCard data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
     </div> : hero}
@@ -299,20 +284,15 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
           <button className="mobile-toggle" type="button" aria-label={language==="en"?"All accounts":undefined} aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
             {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
           </button>
+          {trader && <a className="mobile-toggle" href="#trader-profile">{language === "en" ? "Profile" : "交易员介绍"} ↓</a>}
           <Link href="/request-trader" className="profile-request-link">
             <Plus size={15} aria-hidden="true" />{language==="en"?"Request trader":t("申请追踪交易员")}
           </Link>
         </div>
         <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
           {profiles.map(profile => {
-            const href = tab && tab === requestedTab ? historyHref(profile.key, tab) : pageHref(view, profile.key);
-            return <Link prefetch={false} key={profile.key} href={href} scroll={false} onNavigate={event => {
-              event.preventDefault();
-              if (href === location.pathname + location.search + location.hash) return;
+            return <Link prefetch={false} key={profile.key} href={traderHref(profile.key, tab)} scroll={false} onNavigate={() => {
               if (profile.key !== selected.key) switchTrader(profile.key);
-              window.history.pushState(null, "", href);
-              setActiveKey(profile.key);
-              document.title = pageTitle(view, profile, channel, t);
             }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
               <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
               <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
@@ -355,10 +335,11 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
             {historyTabs.map(item => {
               if (item.key === "closed" && !hasHistory(selected)) return null;
               const active = tab === item.key;
-              const href = historyHref(selected.key, item.key, initialQuery);
+              const href = (trader ? traderHref : historyHref)(selected.key, item.key, initialQuery);
               return <Link key={item.key} href={href} prefetch={false} scroll={false}
                 id={active ? "active-history-tab" : undefined} aria-current={active ? "location" : undefined}
                 onNavigate={event => {
+                  if (trader) return;
                   event.preventDefault();
                   if (!active) window.history.pushState(null, "", href);
                 }}>{t(item.label)}</Link>;
@@ -408,7 +389,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
               {!unsupported && <div><dt>{t("刷新频率")}</dt><dd>{t(history ? "约 2 分钟" : "约 60 秒")}</dd></div>}
             </dl>
             <div className="source-links">
-              <Link prefetch={false} href={`/trader/${traderSlug(selected)}`}>{t("交易员介绍")}</Link>
+              <Link prefetch={false} href={topic ? "#trader-profile" : traderHref(selected.key) + "#trader-profile"}>{t("交易员介绍")}</Link>
               <OriginLink href={selected.url}>{t("查看平台账户")}</OriginLink>
             </div>
           </section>
@@ -422,6 +403,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
         </aside>
       </div>
     </>}
-    {view === "overview" && <TopicLinks />}
+    {children}
+    {(view === "overview" || trader) && <TopicLinks />}
   </DashboardLayout>;
 }

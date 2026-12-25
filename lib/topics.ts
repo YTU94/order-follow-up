@@ -1,23 +1,24 @@
-import { profiles, type Profile } from "./catalog.ts";
+import { profiles, traderSlug } from "./catalog.ts";
 import { hasHistory } from "./site.ts";
 import { assetOf, type Position } from "./model.ts";
 
 const assets = ["BTC", "ETH", "NVDA"];
 export type Topic = { kind: "watch" | "trader" | "strategy"; slug: string; name: string };
-type TraderIntro = { title: string; summary: string; trading: string; coverage: string; squareUrl?: string };
+type TraderIntro = { title: string; summary: string; trading: string; coverage: string; style?: { zh: string; en: string }; squareUrl?: string };
+const replayCoverage = "币安未公开当前持仓时，按公开成交和仓位历史推算。成交可能不完整，无法核实的数量显示为 —。";
 const monitoredCoverage = "持仓来自币安公开组合或监测快照。监测平仓按检测时间显示，标记价和浮盈取自平仓前的快照。";
 export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
   sky: {
     title: "Sky株式会社持仓与币安合约交易记录",
     summary: "查看 Sky株式会社在币安的公开持仓，按合约对照多空方向、数量和浮动盈亏。近期平仓单独列出，可与当前仍持有的合约比较。",
     trading: "同一合约可分多笔调整仓位。查看账户概览中的加减仓记录，可核对每次已记录的数量变化。",
-    coverage: monitoredCoverage,
+    coverage: replayCoverage,
   },
   shuangfantian: {
     title: "爽翻天持仓查询与币安历史平仓记录",
     summary: "查看爽翻天在币安的合约持仓和近期平仓，按交易对核对方向、仓位规模与更新时间。",
     trading: "如同一交易对同时出现在当前仓位和近期平仓中，可对照方向和开平仓时间，区分不同交易。",
-    coverage: monitoredCoverage,
+    coverage: replayCoverage,
   },
   aoying: {
     title: "熬鹰持仓查询与币安、OKX 历史交易记录",
@@ -46,10 +47,7 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
   },
 };
 
-export function traderSlug(profile: Profile) {
-  if (profile.name === "熬鹰") return "aoying";
-  return profile.key;
-}
+export { traderSlug };
 
 const traders = new Map(profiles.map(profile => [traderSlug(profile), traderSlug(profile) === "liuyuan" ? "鎏渊" : profile.name]));
 export const topics: Topic[] = [

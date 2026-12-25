@@ -4,6 +4,7 @@ import { publicTelegramUrl, siteName, siteNameEn, siteUrl, tgChannelUrl } from "
 const config: NextConfig = {
   env: {
     SITE_URL: siteUrl,
+    SITE_BUILD_TIME: new Date().toISOString(),
     SITE_NAME_ZH: siteName,
     SITE_NAME_EN: siteNameEn,
     TG_CHANNEL_URL: tgChannelUrl,

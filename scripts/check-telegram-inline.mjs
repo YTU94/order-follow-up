@@ -68,7 +68,7 @@ try {
   assert.match(content(xingchen), /快照中无公开仓位/);
   assert.match(content(liuyuan), /来源 公开监测快照/);
   assert.match(content(eth), /仓位查询暂不受支持/);
-  assert.match(okx.reply_markup.inline_keyboard[0][0].url, /example\.com\/\?account=aoying-okx$/);
+  assert.match(okx.reply_markup.inline_keyboard[0][0].url, /example\.com\/trader\/aoying\?platform=okx$/);
   assert.match(okx.reply_markup.inline_keyboard[0][1].url, /^https:\/\/www\.okx\.com\//);
   assert.equal(queries.length, 1);
 

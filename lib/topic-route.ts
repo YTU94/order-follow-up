@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { siteName } from "./site";
 import { pageMetadata } from "./page-metadata";
-import { findTopic, topicPath, topicText, type Topic } from "./topics";
+import { findTopic, topicPath, topicProfiles, topicText, type Topic } from "./topics";
 
 export type TopicRouteProps = { params: Promise<{ slug: string }> };
 
@@ -14,5 +14,9 @@ export async function requireTopic(kind: "trader" | "watch", params: TopicRouteP
 
 export function topicMetadata(topic: Topic): Metadata {
   const { title, description } = topicText(topic);
-  return pageMetadata(topicPath(topic), title + " | " + siteName, description);
+  const metadata = pageMetadata(topicPath(topic), title + " | " + siteName, description);
+  if (topic.kind === "trader") {
+    metadata.keywords = [topic.name + "持仓", topic.name + "交易记录", ...topicProfiles(topic).map(p => p.platform), "平仓胜率", "收益率", siteName];
+  }
+  return metadata;
 }
