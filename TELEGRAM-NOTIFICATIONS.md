@@ -76,8 +76,8 @@
 
 1. 在 Telegram 将 Bot 加为频道管理员并授予发布消息权限。在频道设置的「讨论」中关联已有交流群，核对发帖与评论权限。仅填写网站链接不会自动绑定讨论组。
 2. 私有 Worker 复用 `TELEGRAM_BOT_TOKEN`、`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`、`NEXT_PUBLIC_APP_URL` 和 D1。网站合并后由 Workers Builds 发布，私有 Worker 使用 [独立配置](cloudflare/private/wrangler.jsonc) 单独发布。保留原有密钥、D1 和服务绑定，不改采集任务归属。
-3. 先用独立测试 Bot 和测试频道验证。核对两条模拟消息、按钮、讨论组评论，以及私聊定制入口。再配置正式频道并启用。未配置或关闭时，定时任务直接返回。回退时将私有 Worker 开关改回 `false`，网页构建移除公开频道链接后恢复原订阅入口。
-4. 网页的 `TG_CHANNEL_URL`、`TG_GROUP_URL` 须在网站构建环境分别配置公开的 `https://t.me/用户名`。链接将在构建时写入客户端。不要放入私人邀请、查询参数、数字 ID 或令牌。未配置的链接不可点击。私有 Worker 的变量不会自动传给网站。
+3. 先用独立测试 Bot 和测试频道验证。核对两条模拟消息、按钮、讨论组评论，以及私聊定制入口。再配置正式频道并启用。未配置或关闭时，定时任务直接返回。回退时将私有 Worker 开关改回 `false`，网页构建显式设置空值 `TG_CHANNEL_URL=` 后恢复原 Bot 订阅入口。
+4. 正式站 [build:cf](package.json) 的 `TG_CHANNEL_URL` 默认为 [https://t.me/poswatch_live](https://t.me/poswatch_live)，与私有 Worker 的 `TG_CHANNEL_ID=@poswatch_live` 对应。网页构建可用 `TG_CHANNEL_URL` 和 `TG_GROUP_URL` 分别指定公开频道和讨论组的 `https://t.me/用户名`。链接将在构建时写入客户端。不要放入私人邀请、查询参数、数字 ID 或令牌。未配置的链接不可点击。私有 Worker 的变量不会自动传给网站。
 
 | 私有 Worker 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -104,4 +104,5 @@ node --env-file=.env.local scripts/telegram-channel.mjs --send --channel @your_t
 - 新开仓、平仓和反向开仓直接入选。冷却期间按净变化合并，回到原值就取消。按账户、合约、动作、方向、数量和基线时间去重。共识按交易员去重，排除成交推算，至少两人同向或已有共识人数变化时播报。采样范围变化时重建共识基线。
 - 日报优先，按网页口径列出同向做多、同向做空和多空分歧各前三个标的。括号内只比较与昨日收盘来源相同且有效的账户。无当前样本时跳过。图文排名校验不一致时图片地址返回 404。Telegram 明确拒绝照片时（400）回退同一份文字，避免发布错误图片。
 - D1 的 `watch_feed` 使用独立的 `job/telegram-channel/v1/` 前缀，保存租约、基线、冷却、去重及待发数据。每分钟最多发一条，积压超过 30 分钟会过期。D1 暂停写入时停止发送。频道和私聊不共享投递记录。
+- 首次建立基线前通过 Telegram 的 `getMe` 和 `getChatMember` 核对 Bot 用户名和频道发布权限。频道任务的 `packet.access` 为 `ready` 表示已通过核验。未通过时查看 `tg_channel_access_failed`，修正权限后等下一轮复查，无需发测试帖。
 - 检索私有 Worker 日志中的 `tg_channel_delivery_failed`、`tg_channel_photo_rejected`、`tg_channel_tick_failed`。明确的 429 和服务端错误按 `retry_after` 等到后续分钟，最多重试两次。发送前先记录投递，超时等结果不明时不自动重发，可能漏发。频道异常不会暂停原 Bot 的订阅。
