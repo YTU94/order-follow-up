@@ -22,9 +22,9 @@
 
 ### 搜索入口
 
-可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。交易员页保留完整账户看板，旧链接 `/?account=shuangfantian` 以 301 跳转至 `/trader/shuangfantian`。熬鹰默认显示币安，OKX 使用 `/trader/aoying?platform=okx`。战报用 `tab` 和 `symbol` 指向相应记录，原有 `/history?account=aoying-okx` 仍可使用。
+可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。交易员概览展示最新持仓、多空共识和交易风格，通过「查看完整交易历史」打开该账户的平仓记录。旧链接 `/?account=shuangfantian` 以 301 跳转至 `/trader/shuangfantian`。熬鹰默认显示币安，OKX 使用 `/trader/aoying?platform=okx`。战报用 `tab` 和 `symbol` 指向相应记录，原有 `/history?account=aoying-okx` 仍可使用。
 
-交易员的稳定路径来自 `lib/catalog.ts` 的 `slug`，未指定时使用账户键。可在 `lib/topics.ts` 的 `traderIntros` 内维护交易特点与口径，并用 `style: { zh: "…", en: "…" }` 覆盖自动风格标签。标的按近 30 天平仓次数排序，胜率仅使用完整平仓统计或有已结算盈亏的样本。
+交易员的稳定路径来自 `lib/catalog.ts` 的 `slug`，未指定时使用账户键。可在 `lib/topics.ts` 的 `traderIntros` 内维护交易特点与口径，并用 `style: { zh: "…", en: "…" }` 覆盖自动风格标签。标的按近 30 天平仓次数排序，平仓胜率只计完整平仓，平台订单胜率单独标注。
 
 公开页面提供服务端 HTML、规范网址和分享摘要。站点地图 `/sitemap.xml` 列出公开页面，`/llms.txt` 汇总栏目与口径，`/robots.txt` 声明抓取规则。
 

@@ -250,9 +250,9 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const moreVisible = filtered.length > limit;
 
   const hero = view !== "activity" && <DashboardHero
-    title={trader ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
+    title={trader && !history ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
       selected.key === defaultProfile.key ? t(siteName) : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
-    description={topic ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : view === "overview" && selected.key === defaultProfile.key ? <>
+    description={topic && !history ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : view === "overview" && selected.key === defaultProfile.key ? <>
       {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}{" "}
       <Link prefetch={false} className="text-link" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
     </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
@@ -275,7 +275,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
     <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, selected, channel, t)}</title>
     {!topic && <DashboardSeo view={view} profile={selected} channel={channel} />}
     {summary.reading?.snapshot ? <div className="overview-intro">{hero}
-      <ConsensusCard data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
+      <ConsensusCard defaultOpen={!!trader} data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
     </div> : hero}
     {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel.key} channel={channel} account={selected.key} initial={activity} /> : <>
       <section className="profile-section" aria-labelledby="profile-title">
@@ -295,8 +295,9 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
               if (profile.key !== selected.key) switchTrader(profile.key);
             }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
               <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
-              <span><strong>{t(profile.name)}</strong><small>{t(profile.platform)}</small></span>
-              {profile.key === selected.key && <Check size={15} className="profile-check" />}
+              <span className="profile-info"><strong>{t(profile.name)}</strong><small>{t(profile.platform)}
+                {profile.key === selected.key && <Check size={15} className="profile-check" aria-hidden="true" />}
+              </small></span>
             </Link>;
           })}
         </div>
@@ -363,8 +364,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
               {!hiddenCurrent && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
-              {hiddenCurrent ? <Link prefetch={false} href={pageHref("history", selected.key)} className="button">{t("已平仓记录")}</Link> :
-                unsupported ? <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
+              {unsupported ? !hiddenCurrent && <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
                 <button className="button" type="button" onClick={() => void load()} disabled={busy}>{t("重试")}</button>}
             </div>}
           {(moreVisible || more) && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => {
@@ -373,10 +373,13 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           }}>{moreVisible ? t("加载更多") : t("加载更早记录")}</button></div>}
           {pagingError && <div className="stale-note" role="status">{t("更早记录暂不可用，已保留当前结果。")}</div>}
           {reading?.state === "stale" && <div className="stale-note" role="status">{t("来源同步有延迟，当前显示上次读取的快照。")}</div>}
-          {!history && !hiddenCurrent && <div className="panel-bottom">
-            <Link className="history-link" prefetch={false} href={historyHref(selected.key, "changes")}>
+          {!history && <div className="panel-bottom history-links">
+            {!hiddenCurrent && hasHistory(selected) && <Link className="history-link" prefetch={false} href={historyHref(selected.key, "changes")}>
               <History size={16} aria-hidden="true" />{t("查看仓位变动")}
-            </Link>
+            </Link>}
+            {(trader || hiddenCurrent) && <Link className="history-link" prefetch={false} href={pageHref("history", selected.key)}>
+              {t("查看完整交易历史")} →
+            </Link>}
           </div>}
         </section>
 

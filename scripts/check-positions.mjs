@@ -447,7 +447,7 @@ const traderStats = summarizeTraderStats([latest, { ...latest, updatedAt: new Da
 ], statsFrom, statsTo);
 assert.deepEqual(traderStats, {
   from: statsFrom, to: statsTo, current: 2, closed: 3,
-  settled: { "aoying-okx": { wins: 1, total: 2 } }, assets: [["ETH", 2], ["BTC", 1]], assetSamples: 3, long: 2, short: 1,
+  assets: [["ETH", 2], ["BTC", 1]], assetSamples: 3, long: 2, short: 1,
   medianMs: 3 * day, durationSamples: 2, leverage: { low: 5, high: 10, samples: 3 },
 });
 for (const opening of [statSignal("other", "open", 0, 0, 1, "other-account"), statSignal("gap", "open", 0, 0, 2)]) {

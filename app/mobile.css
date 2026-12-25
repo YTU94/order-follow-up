@@ -39,9 +39,9 @@
   .mobile-ui .hero .subscribe-actions { margin:0; gap:10px }
   .mobile-ui .hero .subscribe-link { gap:4px; min-height:44px; font-size:.77rem; color:#304b9c; background:none; padding:2px 0 }
   .mobile-ui .profile-section,.mobile-ui .profile-heading { margin:0 }
-  .mobile-ui .profiles { padding-block:0 2px; grid-auto-columns:minmax(min(7rem,85%),1fr); scroll-padding:3px }
+  .mobile-ui .profiles { padding-block:0 2px; grid-auto-columns:calc((100% - 12px) / 3); scroll-snap-type:x mandatory }
   .mobile-ui .profiles[data-all=true] { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .mobile-ui .profile { min-height:52px }
+  .mobile-ui .profile { min-height:52px; scroll-snap-align:start }
   .mobile-ui .mobile-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
   .mobile-ui .content:has(.profiles)>:is(.hero,.overview-intro,.profile-section,.metrics) { order:-1 }
   .mobile-ui .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }

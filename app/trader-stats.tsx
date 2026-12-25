@@ -1,9 +1,7 @@
-import { Fragment } from "react";
-import { marketValue, OriginLink, timeText } from "./feed-ui";
-import type { TopicAccounts, TraderStats } from "../lib/topic-data";
-import { traderSignalDays, traderStatsDays, tradingStyle } from "../lib/trader-stats";
-import { percent as returns, sharePercent } from "../lib/numbers";
-import { topicPath, topicText, traderIntros, type Topic } from "../lib/topics";
+import { marketValue, OriginLink } from "./feed-ui";
+import type { TraderStats } from "../lib/topic-data";
+import { traderSignalDays, traderStatsDays } from "../lib/trader-stats";
+import { topicPath, topicProfiles, topicText, traderIntros, type Topic } from "../lib/topics";
 import { siteName, siteUrl } from "../lib/site";
 import { useLanguage, type Language } from "./language";
 
@@ -18,7 +16,7 @@ function durationText(ms: number, language: Language) {
   return new Intl.NumberFormat(language, { style: "unit", unit, maximumFractionDigits: 1 }).format(ms / length);
 }
 
-export function TraderStatsSummary({ stats, accounts, topic }: { stats: TraderStats; accounts: TopicAccounts; topic: Topic }) {
+export function TraderStatsSummary({ stats, topic }: { stats: TraderStats; topic: Topic }) {
   const { t, language } = useLanguage();
   const en = language === "en";
   const intro = traderIntros[topic.slug];
@@ -28,7 +26,10 @@ export function TraderStatsSummary({ stats, accounts, topic }: { stats: TraderSt
   const faq = [
     [t("数据多久更新一次？"), t("通常每分钟检查一次仓位，每 4 分钟检查一次交易历史，每 2 分钟检查一次 X 动态。来源或缓存可能延迟，请以各账户的更新时间为准。")],
     [t("仓位是如何确定的？"), coverage],
-    [t("如何计算胜率和收益率？"), t("平仓胜率按盈利笔数占完整平仓或已结算样本的比例计算。监测浮盈不计入，平台订单胜率另列。收益率取交易所公布的近 30 天数据，缺失时显示 —。")],
+    [en ? "How are style and asset preferences measured?" : "如何判断交易风格和偏好标的？",
+      en ? `Assets are ranked by closes. Direction and leverage also include current positions. Holding time uses reported or observed times, including matched changes from the past ${traderSignalDays} days. With at least 3 samples, a median below 1 day indicates short term, 1 to under 7 days swing, and 7 days or more long term. High win rate requires at least 10 fully closed positions and 70% wins.` :
+        `标的按平仓次数排名，多空和杠杆另计最新持仓。时长取开平仓时间、监测时间或近 ${traderSignalDays} 天内同源且数量连续的播报配对。至少 3 笔有效时长才按中位数分类。短线不足 1 天，波段为 1 天至不足 7 天，长线为 7 天及以上。高胜率要求完整平仓至少 10 笔且胜率不低于 70%。`],
+    [t("如何计算胜率和收益率？"), t("平仓胜率按近 30 天盈利的完整平仓笔数占比计算，监测浮盈不计入。平台订单胜率和收益率以交易所公布的口径为准。")],
   ];
   const graph = [
     { "@type": "WebPage", "@id": url, url, name: title + " | " + t(siteName), description, inLanguage: language,
@@ -41,8 +42,7 @@ export function TraderStatsSummary({ stats, accounts, topic }: { stats: TraderSt
       "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text },
     })) },
   ];
-  const closed = accounts.length === 1 && accounts[0].current.state === "fresh" ? accounts[0].current.snapshot.closed30d : undefined;
-  const tags = tradingStyle(stats, closed);
+  const { tags } = stats;
   const style = intro?.style?.[en ? "en" : "zh"];
   return <section id="trader-profile" className="panel topic-section" aria-labelledby="trader-intro-title">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c") }} />
@@ -51,26 +51,10 @@ export function TraderStatsSummary({ stats, accounts, topic }: { stats: TraderSt
       <div><dt>{t("交易风格")}</dt><dd>{style ?? (tags.length
         ? tags.map(tag => <span className="trader-tag" key={tag}>{t(tag)}</span>) : t("样本不足"))}</dd>{intro && <dd>{t(intro.trading)}</dd>}</div>
       <div><dt>{t("交易所与数据口径")}</dt><dd>{coverage}</dd>
-        <dd className="source-links">{accounts.map(({ profile }) => <OriginLink key={profile.key} href={profile.url}>
+        <dd className="source-links">{topicProfiles(topic).map(profile => <OriginLink key={profile.key} href={profile.url}>
           {t(profile.platform)} {t("带单主页")}
         </OriginLink>)}{intro?.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}</dd></div>
     </dl>
-    {accounts.map(({ profile, current }) => {
-      const snapshot = current.snapshot;
-      const performance = snapshot?.performance?.days === traderStatsDays ? snapshot.performance : undefined;
-      const wins = snapshot?.closed30d ?? stats.settled[profile.key];
-      const orders = performance?.winOrders;
-      return <dl key={profile.key} className="trader-summary trader-stat-grid">
-        <div><dt>{t(profile.platform)}</dt><dd>{snapshot ? t(snapshot.source) : t("数据暂不可用")}</dd>
-          <dd><small>{current.state === "stale" && t("上次快照") + " · "}{timeText(snapshot?.updatedAt ?? null, language)}</small></dd></div>
-        <div><dt>{t("近 30 天平仓胜率")}</dt><dd>{wins?.total ? sharePercent.format(wins.wins / wins.total) : "—"}</dd>
-          <dd><small>{wins?.total ? <>{wins.wins}/{wins.total} · {snapshot?.closed30d ? timeText(snapshot.closed30d.updatedAt, language) : en ? "Settled sample" : "已结算样本"}</> : t("完整平仓数据暂缺")}</small></dd></div>
-        <div><dt>{t("近 30 天收益率")}</dt><dd>{performance ? returns.format(performance.rate) : "—"}</dd>
-          {performance && <dd><small>{performance.state === "stale" && t("上次快照") + " · "}{timeText(performance.updatedAt, language)}</small></dd>}</div>
-        {orders && orders.total > 0 && <div><dt>{en ? "Exchange order win rate" : "平台订单胜率"}</dt><dd>{sharePercent.format(orders.wins / orders.total)}</dd>
-          <dd><small>{orders.wins}/{orders.total}</small></dd></div>}
-      </dl>;
-    })}
     <SampleStats stats={stats} />
     <div id="faq">{faq.map(([question, answer]) => <details className="topic-coverage" key={question}>
       <summary>{question}</summary><p>{answer}</p>
@@ -85,7 +69,7 @@ function SampleStats({ stats }: { stats: TraderStats }) {
   const { leverage } = stats;
   const metrics = [
     { label: "偏好标的 Top 3", value: stats.assets.length ? stats.assets.map(([asset, count], i) =>
-      <Fragment key={asset}>{i > 0 && " · "}{asset} ({marketValue(count)})</Fragment>) : "—", samples: stats.assetSamples },
+      <span className="trader-asset" key={asset}>{`${asset} (${count.toLocaleString("en-US")})`}{i < stats.assets.length - 1 && " · "}</span>) : "—", samples: stats.assetSamples },
     { label: "多空偏好", value: directionSamples ? `${t("多仓")} ${percent.format(stats.long / directionSamples)} · ${t("空仓")} ${percent.format(stats.short / directionSamples)}` : "—", samples: directionSamples },
     { label: "持仓时长中位数", value: stats.medianMs === null ? "—" : stats.medianMs < 60_000 ? t("少于 1 分钟") : durationText(stats.medianMs, language), samples: stats.durationSamples },
     { label: "杠杆区间", value: !leverage ? "—" :
@@ -104,10 +88,6 @@ function SampleStats({ stats }: { stats: TraderStats }) {
         <dd><small>{en ? <>{marketValue(samples)} valid sample{samples === 1 ? "" : "s"}</> : <>有效样本 {marketValue(samples)} 笔</>}</small></dd>
       </div>)}
     </dl>
-    <p>{en ? `Assets are ranked by closes. Direction and leverage also include latest holdings. Duration uses valid open and close times, including detection times for monitored closes and matching same-source size changes from the past ${traderSignalDays} days.` :
-      `标的按平仓次数排名，多空和杠杆另计各账户最新持仓。时长使用有效开平仓时间，监测平仓取检测时间，也可用近 ${traderSignalDays} 天内同源且数量连续的播报配对。`}</p>
-    <p>{en ? "With at least 3 durations, median holds under 1 day indicate short term, 1 to under 7 days swing, and 7 days or more long term. High win rate requires at least 10 fully closed positions and 70% wins." :
-      "至少有 3 笔有效时长才按中位数标记风格。短线不足 1 天，波段为 1 天至不足 7 天，长线为 7 天及以上。高胜率要求完整平仓至少 10 笔且胜率不低于 70%。"}</p>
     {stats.partial && <p>{t("部分来源暂缺或同步延迟，统计基于已读取的公开记录。")}</p>}
   </section>;
 }

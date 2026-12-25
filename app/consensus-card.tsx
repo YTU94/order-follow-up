@@ -13,8 +13,8 @@ import "./consensus-card.css";
 
 const previewRows = 4;
 
-export function ConsensusCard({ data, refreshFailed }: { data: Consensus; refreshFailed?: boolean }) {
-  const [open, setOpen] = useState(false);
+export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { data: Consensus; refreshFailed?: boolean; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [yesterday, setYesterday] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { t, language } = useLanguage();

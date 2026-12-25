@@ -5,7 +5,7 @@ import type { Profile } from "./catalog";
 import type { Feed, Reading } from "./model";
 import { hasHistory } from "./site";
 import { matchesTopic, topicProfiles, type Topic } from "./topics";
-import { binanceSignalSource, summarizeTraderStats, traderSignalDays, traderStatsDays, type TraderSampleRow } from "./trader-stats";
+import { binanceSignalSource, summarizeTraderStats, tradingStyle, traderSignalDays, traderStatsDays, type TraderSampleRow } from "./trader-stats";
 import { overviewFeed, positionFeed } from "./upstream";
 
 export async function readTopic(topic: Topic, selected?: { key: string; current: Promise<Reading> }) {
@@ -58,7 +58,9 @@ export async function readTraderTopic(topic: Topic, profile: Profile) {
   const stats = summarizeTraderStats(snapshots, rows, from, to);
   const partial = archived === null || accounts.some(({ current, history }) =>
     current.state !== "fresh" || (history !== null && history.state !== "fresh"));
-  return { accounts, current, changes, stats: { ...stats, partial } };
+  const closed = accounts.find(account => account.profile.key === profile.key)?.history ?? undefined;
+  const tags = tradingStyle(stats, accounts.length === 1 && current.state === "fresh" ? current.snapshot.closed30d : undefined);
+  return { closed, current, changes, stats: { ...stats, tags, partial } };
 }
 
 export type TraderStats = Awaited<ReturnType<typeof readTraderTopic>>["stats"];
