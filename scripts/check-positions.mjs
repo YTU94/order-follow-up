@@ -386,6 +386,24 @@ assert.equal(exchangeRegistrationHref("okx", "XZZ7533Z"), "https://www.okx.com/j
 assert.equal(exchangeRegistrationHref("binance", "48781663"), "https://accounts.binance.com/en/register?ref=48781663");
 assert.equal(exchangeRegistrationHref("okx", "../register"), undefined);
 assert.equal(exchangeRegistrationHref("binance"), undefined);
+const { buildExchangeTradeUrl } = await import("../lib/exchange-contracts.ts");
+for (const symbol of ["ANT", "BTC", "ethusdt", "1000PEPEUSDT", "BTCUSDC"]) {
+  const pair = /USD[TC]$/i.test(symbol) ? symbol.toUpperCase() : symbol + "USDT";
+  assert.equal(buildExchangeTradeUrl("binance", symbol, "48781663"), `https://www.binance.com/en/futures/${pair}?ref=48781663`);
+}
+for (const symbol of ["ETH", "ethusdt", "ETH-USDT-SWAP"]) {
+  assert.equal(buildExchangeTradeUrl("okx", symbol, "XZZ7533Z"), "https://www.okx.com/trade-swap/eth-usdt-swap?channelid=XZZ7533Z");
+}
+assert.equal(buildExchangeTradeUrl("okx", "BTC-USD-SWAP", "demo"), "https://www.okx.com/trade-swap/btc-usd-swap?channelid=demo");
+for (const exchange of ["okx", "binance"]) {
+  for (const symbol of ["CL", "CLUSDT", "SKHYNIXUSDT", "NVDA-USDT-SWAP", "UNKNOWN", "", "BTC?ref=other", "../ETH"]) {
+    assert.equal(buildExchangeTradeUrl(exchange, symbol, "demo"), exchangeRegistrationHref(exchange, "demo"));
+  }
+  assert.equal(buildExchangeTradeUrl(exchange, "BTC", "bad&ref=other"), undefined);
+}
+assert.equal(buildExchangeTradeUrl("okx", "ANT", "demo"), exchangeRegistrationHref("okx", "demo"));
+assert.equal(buildExchangeTradeUrl("okx", "ETHUSDC", "demo"), exchangeRegistrationHref("okx", "demo"));
+assert.equal(buildExchangeTradeUrl("other", "BTC", "demo"), undefined);
 console.log("Canonical account URLs, activity links and invalid routes checked.");
 
 const { findTopic, topicPath, topicProfiles, topics, matchesTopic } = await import("../lib/topics.ts");

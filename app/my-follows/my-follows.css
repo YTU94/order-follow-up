@@ -35,7 +35,6 @@
 .follow-pairing .follow-hint { flex-basis: 100%; }
 .follow-advanced { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
 .follow-advanced summary { cursor: pointer; width: fit-content; }
-.follow-links, .follow-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.follow-links { justify-content: space-between; margin-top: 12px; }
-.follow-links a, .follow-saved a { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: .8rem; }
+.follow-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.follow-saved a { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: .8rem; }
 .follow-saved { margin-top: 10px; }

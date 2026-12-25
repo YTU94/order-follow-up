@@ -38,7 +38,8 @@ export function myFollowsHref(trader: string, position: string) {
 
 export function exchangeRegistrationHref(platform: FollowPlatform, code?: string) {
   if (!code || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return;
-  return platform === "okx" ? "https://www.okx.com/join/" + code : "https://accounts.binance.com/en/register?ref=" + code;
+  if (platform === "okx") return "https://www.okx.com/join/" + code;
+  if (platform === "binance") return "https://accounts.binance.com/en/register?ref=" + code;
 }
 
 export function reportHref(account: string, instrument: string, section: "current" | "history" | "changes") {
