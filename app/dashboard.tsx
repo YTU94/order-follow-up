@@ -23,7 +23,7 @@ import {
   Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History, ShieldCheck,
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
-import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
+import { channels, okxDocs, originPage, profiles, usesBinanceHistory, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
 import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -195,6 +195,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const performance = snapshot?.performance;
   const closed30d = snapshot?.closed30d;
   const officialWins = performance?.winOrders;
+  const binanceHistory = usesBinanceHistory(selected);
   const reconstructed = snapshot?.source === binanceReplaySource;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && Boolean(snapshot?.storage);
@@ -230,7 +231,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   }, [selected.key, view, initialQuery]);
 
   const signalHistory = history && selected.key === "aoying-binance";
-  const periods = selected.reconstructPositions ? [7, 30, 90, 0] : !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
+  const periods = binanceHistory ? [7, 30, 90, 0] : !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];
   const period = periods.includes(days) ? days : 30;
   const daysAgo = period === 0 ? 0 : Date.now() - period * 86_400_000;
   const term = query.trim().toUpperCase();
@@ -303,7 +304,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         </div>
       </section>
 
-      {!history && <div className={`metrics${performance || selected.reconstructPositions ? " with-performance" : ""}${performance && selected.reconstructPositions ? " with-win-rate" : ""}`}>
+      {!history && <div className={`metrics${performance || binanceHistory ? " with-performance" : ""}${performance && binanceHistory ? " with-win-rate" : ""}`}>
         <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot ? marketValue(rows.length) : "—"} unit={snapshot && language === "zh-CN" ? "笔" : undefined} tone="violet" detail={t(reconstructed ? binanceReplaySource : "合约仓位")} />
         <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
           detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
@@ -314,7 +315,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
             source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
             href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
         </Metric>
-        {selected.reconstructPositions && <Metric icon={History} label={t("近 30 天平仓胜率")}
+        {binanceHistory && <Metric icon={History} label={t("近 30 天平仓胜率")}
           value={closed30d?.total ? sharePercent.format(closed30d.wins / closed30d.total) : "—"} tone="blue"
           detail={!closed30d ? t("完整平仓数据暂缺") : closed30d.total ? (language === "en"
             ? `${closed30d.wins} profitable / ${closed30d.total} fully closed`

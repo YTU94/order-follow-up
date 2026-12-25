@@ -19,8 +19,8 @@ const snapshot = { op:"snapshot", id };
 const detail = { leadPortfolioId:id, nickname:"公开组合", portfolioType:"PUBLIC", positionShow:true };
 const empty = { total:0, list:[] };
 
-test("only the catalog's Binance IDs and replay flags can be sampled", () => {
-  assert.deepEqual([...portfolios], profiles.filter(p => p.platform === "币安").map(p => [p.url.split("/").at(-1), !!p.reconstructPositions]));
+test("only the catalog's Binance IDs and collection modes can be sampled", () => {
+  assert.deepEqual([...portfolios], profiles.filter(p => p.platform === "币安").map(p => [p.url.split("/").at(-1), p.reconstructPositions ? "replay" : p.historySource === "binance" ? "history" : "monitor"]));
 });
 test("deny wrong role, stale requests, tampering, invalid bounds and arbitrary destinations before fetch", async () => {
   let sent = 0;
@@ -72,7 +72,7 @@ test("upstream refusal, hidden portfolios and short pages cannot masquerade as n
   assert.equal(r.status,502);
 });
 test("hidden positions use only requested mark symbols on replay profiles", async () => {
-  const portfolio = [...portfolios].find(([,v])=>v)[0];
+  const portfolio = [...portfolios].find(([,v])=>v==="replay")[0];
   const r = await handle(request({op:"snapshot",id:portfolio}),env,async url=>{
     if (url.includes("detail?")) return ok({...detail,leadPortfolioId:portfolio,positionShow:false});
     if (url.endsWith("premiumIndex")) return Response.json([{symbol:"BTCUSDT",markPrice:"1"},{symbol:"ETHUSDT",markPrice:"2"}]);
@@ -102,4 +102,19 @@ test("invalid returns, oversized results and business errors fail closed", async
   assert.equal(large.status,502);
   const r = await handle(request(snapshot),env,async () => Response.json({code:"123456",message:"must not leak"}));
   assert.deepEqual(await r.json(),{error:"source",endpoint:"detail",status:200,code:"123456"});
+});
+
+test("history-only portfolios paginate orders without requesting hidden holdings or marks", async () => {
+  const id = profiles.find(p => p.key === "chaodi_jiedao").url.split("/").at(-1);
+  const calls = [];
+  const r = await handle(request({op:"snapshot",id}),env,async (url,opts)=>{
+    const path = url.split("/").at(-1).split("?")[0];
+    calls.push(path);
+    if (path === "detail") return ok({...detail,leadPortfolioId:id,positionShow:false});
+    if (path === "performance") return ok({roi:1,timeRange:"30D"});
+    const { pageNumber } = JSON.parse(opts.body);
+    return ok({total:201,list:Array(pageNumber === 1 ? 200 : 1).fill({symbol:"ETHUSDT"})});
+  });
+  assert.equal(r.status,200);
+  assert.deepEqual(calls,["detail","order-history","order-history","position-history","position-history","performance"]);
 });

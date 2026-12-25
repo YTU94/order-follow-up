@@ -67,6 +67,7 @@ export function tradeTrace(position: Position, at: number, book: TradeBook) {
   const priorClose = Math.max(0, ...periods.map(p => p.closedAt && p.closedAt < end ? p.closedAt : 0));
   const trades = book.trades.filter(same);
   const later = closedAt ? [] : trades.filter(t => t.at > at && (!period?.closedAt || t.at <= period.closedAt));
+  const closedVolume = closedAt || (!period?.closedAt && !later.length) ? period?.closedVolume : null;
   const opening = period ? { openedAt: period.openedAt, openingSource: "币安仓位历史" as const } : {};
   const fallback = { ...opening, changes: [] as PositionChange[], later };
   if (start && start > end) return fallback;
@@ -75,7 +76,13 @@ export function tradeTrace(position: Position, at: number, book: TradeBook) {
   const changes: PositionChange[] = [];
   for (const trade of trades) {
     if (trade.at > end) continue;
-    if (trade.at < (start ?? 0) || trade.at <= priorClose) break;
+    if (trade.at <= priorClose) break;
+    // Binance can timestamp the opening order 1 ms before the position. Only accept
+    // a unique opening that balances the remaining size and has volume to reconcile.
+    if (start && trade.at < start) {
+      if (closedVolume == null || trade.at !== start - 1 || !trade.increase || trade.quantity !== after ||
+          trades.filter(t => t.at === trade.at).length !== 1) break;
+    }
     const before = Number((after + (trade.increase ? -trade.quantity : trade.quantity)).toFixed(8));
     if (before < 0 || before === after || (before === 0 && start && trade.at - start > matchWindowMs)) return fallback;
     const kind = !before ? "open" : !after ? "close" : trade.increase ? "add" : "reduce";
@@ -85,12 +92,12 @@ export function tradeTrace(position: Position, at: number, book: TradeBook) {
     if (!before) break;
   }
   if (!changes.length || (closedAt && Math.abs(changes[0].at - end) > 1000)) return fallback;
-  if (!after && period?.closedVolume != null && (closedAt || !period.closedAt && !later.length)) {
+  if (!after && closedVolume != null) {
     const volume = changes.reduce((sum, c) => sum + Math.max(0, c.before - c.after), 0);
-    if (Math.abs(volume - period.closedVolume) > 1e-7) return fallback;
+    if (Math.abs(volume - closedVolume) > 1e-7) return fallback;
   }
   changes.reverse();
-  if (!after && !start) return { ...fallback, changes, openedAt: changes[0].at, openingSource: "币安最新交易记录" as const };
+  if (!after && (!start || changes[0].at < start)) return { ...fallback, changes, openedAt: changes[0].at, openingSource: "币安最新交易记录" as const };
   return { ...fallback, changes };
 }
 

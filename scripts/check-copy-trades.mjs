@@ -2,8 +2,9 @@ import { siteNameEn, siteUrl } from "../lib/site-config.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
-import { profiles, starChannel, xChannel } from "../lib/catalog.ts";
+import { profiles, starChannel, usesBinanceHistory, xChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
+import { buildLifecycle } from "../lib/position-lifecycle.ts";
 import { priceChanges } from "../lib/order-evidence.ts";
 import { binanceClosed30d, binancePositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
@@ -128,8 +129,8 @@ test("blocked Binance portfolios never produce an empty position snapshot or tra
   const unavailable = { state: "unavailable", snapshot: null };
   for (const profile of profiles.filter(p => p.platform === "币安")) {
     assert.deepEqual(await copyTradeFeed(profile), unavailable);
-    if (profile.source === "binance") {
-      assert.deepEqual(await collectPositions(profile, "current"), unavailable);
+    if (profile.source === "binance") assert.deepEqual(await collectPositions(profile, "current"), unavailable);
+    if (usesBinanceHistory(profile)) {
       assert.deepEqual(await collectPositions(profile, "history"), unavailable);
     }
   }
@@ -470,4 +471,23 @@ test("a verified X embed repairs a missing head without dropping older posts or 
   await assert.rejects(publicPost(old.id + "," + photo));
   post.author_url = "https://x.com/another";
   await assert.rejects(publicPost(id + "," + photo));
+});
+
+test("a Binance order may precede its position by exactly 1 ms only when the opening reconciles", () => {
+  const opened = now - 120000;
+  const closed = { ...period, opened, closed:now, status:"All Closed", closedVolume:30 };
+  const row = { ...position, openedAt:opened, closedAt:now };
+  const orders = [trade(30,now,"BUY"),trade(12,now-1000)];
+  const trace = (opening, periods=[closed]) => tradeTrace(row,now,book([...orders,...opening],periods));
+  const early = trade(18,opened-1);
+  const result = trace([early]);
+  assert.equal(result.openedAt,opened-1);
+  assert.equal(result.openingSource,"币安最新交易记录");
+  assert.equal(buildLifecycle({...row, at:now, openedAt:result.openedAt, id:result.changes.at(-1).id,
+    source:"币安最新交易记录"},result.changes).coverage,"complete");
+  for (const candidate of [[trade(18,opened-2)], [trade(17,opened-1)], [early,early], [trade(18,opened-1,"BUY")]]) {
+    assert.equal(trace(candidate).changes[0].kind,"add");
+  }
+  assert.equal(trace([early],[{...closed,closedVolume:31}]).changes.length,0);
+  assert.equal(trace([early],[closed,{...closed,opened:opened-60000,closed:opened-1}]).changes[0].kind,"add");
 });

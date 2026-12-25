@@ -2,7 +2,7 @@ import { eventPageSize as pageSize, publicStatement } from "./d1-public.ts";
 import { marketJson } from "./market-storage.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { profiles, type Profile } from "./catalog.ts";
+import { profiles, usesBinanceHistory, type Profile } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type BookReading, type TradeBook } from "./copy-trades.ts";
 import { databaseStorage, db } from "./db.ts";
 import { d1, d1Json, d1Timestamp, statement as st, type D1 } from "./d1.ts";
@@ -169,7 +169,7 @@ export async function saveTraderArchive(
 
 export async function readBinanceCollectorHealth() {
   const collectors = profiles.filter(profile => profile.platform === "币安");
-  const keys = collectors.flatMap(profile => profile.source === "binance"
+  const keys = collectors.flatMap(profile => usesBinanceHistory(profile)
     ? [tradeBookKey(profile.key), jobKey(profile.key)] : [tradeBookKey(profile.key)]);
   const sqlite = d1();
   const rows = await (sqlite ? sqlite.query(publicStatement("binanceCollectorHealth", JSON.stringify(keys))) :
@@ -182,10 +182,11 @@ export async function readBinanceCollectorHealth() {
     const bookAt = bookMs > 0 && Number.isFinite(book.getTime()) ? book.toISOString() : null;
     const problems: string[] = [];
     if (!bookAt || expired(bookAt)) problems.push("book");
-    if (profile.source !== "binance") return { job: "binance/" + profile.key, bookAt, problems };
+    const job = profile.source === "binance" ? profile.key : "binance/" + profile.key;
+    if (!usesBinanceHistory(profile)) return { job, bookAt, problems };
     const historyAt: string | null = rows.find(row => row.feed_key === jobKey(profile.key))?.history_at ?? null;
     if (!historyAt || expired(historyAt, 10 * 60_000)) problems.push("history");
-    return { job: profile.key, bookAt, historyAt, problems };
+    return { job, bookAt, historyAt, problems };
   });
   return { ok: tasks.length > 0 && tasks.every(task => task.problems.length === 0), tasks };
 }

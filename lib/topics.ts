@@ -36,7 +36,7 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
   chaodi_jiedao: {
     summary: "对照多空共识，查看 Eth孙满仓的最新持仓和加减仓变化。",
     trading: "Eth孙满仓在币安广场简介中将空仓描述为常态，强调等待合适的开仓机会。",
-    coverage: "当前持仓来自币安公开组合或监测快照，按可取得的公开记录统计交易概况。",
+    coverage: "当前持仓来自币安公开组合或监测快照。平仓记录和胜率只计币安仓位历史中已全部平仓的仓位，持仓过程按公开成交核对。",
     squareUrl: "https://www.binance.com/zh-CN/square/profile/Square-Creator-20fb2c78da6c1",
   },
 };

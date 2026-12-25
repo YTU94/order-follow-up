@@ -15,7 +15,7 @@
 
 | 密钥 | op | 参数和返回 |
 | --- | --- | --- |
-| BN_READER_KEY | snapshot | 名单内 id，size 为 20 或默认 200。返回详情、成交、仓位历史、30 天业绩和按可见性选择的持仓或标记价。只有全量回放户最多读三页，各页 total 表示上游总数，超过窗口须视为截断 |
+| BN_READER_KEY | snapshot | 名单内 id，size 为 20 或默认 200。返回详情、成交、仓位历史、30 天业绩和按可见性选择的持仓或标记价。完整历史账户最多读三页。Eth孙满仓只扩展成交与历史，隐藏持仓时不请求标记价或推算当前仓位，各页 total 表示上游总数，超过窗口须视为截断 |
 | BN_READER_KEY | history | 名单内 id 和从 1 开始的 pageNumber，补读一页 100 条仓位历史 |
 | BN_LOOKUP_KEY | search | 公开昵称 name、pageNumber 1 至 3，每页 20 条，仅返回核验字段 |
 | BN_LOOKUP_KEY | detail | 十进制字符串 id，仅返回公开身份。未找到或非公开返回 null |

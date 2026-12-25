@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
-import { profiles, channels } from '../lib/catalog.ts';
+import { profiles, channels, usesBinanceHistory } from '../lib/catalog.ts';
 import { topics, topicPath } from '../lib/topics.ts';
 import { defaultProfile, hasHistory, pageHref, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
 
@@ -133,7 +133,7 @@ for (const profile of profiles) {
   const assets = [...intro.matchAll(/class="trader-asset">([^<]+)/g)];
   assert.ok(assets.length <= 3);
   for (const [, asset] of assets) assert.match(asset, /^\S+ \([\d,]+\)$/);
-  if (profile.reconstructPositions) assert.match(body, /<h2>近 30 天平仓胜率<\/h2>/);
+  if (usesBinanceHistory(profile)) assert.match(body, /<h2>近 30 天平仓胜率<\/h2>/);
   const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1])["@graph"];
   assert.deepEqual(graph.map(node => node["@type"]), ["WebPage", "BreadcrumbList", "FAQPage"]);
   assert.equal(graph[0].url, siteUrl + path.split("?")[0]);
@@ -261,6 +261,12 @@ for (let i=0;i<checks.length;i+=4) {
       } else {
         assert.ok(rows.every(item=>typeof item.instrument==='string' && (group!=='history'||typeof item.closedAt==='number')));
         if (rows.length) await checkLifecycle(key, group === 'history' ? 'history' : 'current', data.snapshot);
+        if (key === 'chaodi_jiedao') {
+          if (group === 'history') {
+            assert.equal(data.snapshot.source, '币安仓位历史');
+            assert.ok(rows.length && new Set(rows.map(row => row.id)).size === rows.length);
+          } else assert.ok(['币安公开组合', '公开监测快照'].includes(data.snapshot.source));
+        }
         if (key === 'liuyuan') assert.ok((group === 'history' ? ['监测平仓记录'] : ['币安公开组合', '公开监测快照']).includes(data.snapshot.source));
       }
       summary[group][key]={ state:data.state,count:rows.length,source:data.snapshot.source,updatedAt:data.snapshot.updatedAt,performance:Boolean(data.snapshot.performance) };

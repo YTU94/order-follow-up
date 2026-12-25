@@ -20,13 +20,14 @@ function addEvent(batch: Batch, event: TraderArchiveEvent) {
   batch.events.set(key, { ...batch.events.get(key), ...event });
 }
 
-function addCloses(batch: Batch, snapshot: Snapshot) {
+function addCloses(profile: Profile, batch: Batch, snapshot: Snapshot) {
   for (const close of snapshot.positions) {
     const at = timeMs(close.closedAt);
     if (!at || !close.id) continue;
     const { id, instrument, side, quantity, unit } = close;
     const event: TraderArchiveEvent = { source: snapshot.source, id, at, kind: "close", close };
-    if (side && quantity && quantity > 0 && unit) {
+    // A separate settlement feed must not synthesize changes already recorded by the monitor.
+    if (!profile.historySource && side && quantity && quantity > 0 && unit) {
       event.change = { id, instrument, side, unit, at, kind: "close", before: quantity, after: 0, source: snapshot.source };
     }
     addEvent(batch, event);
@@ -68,7 +69,7 @@ async function seedFromArchive(profile: Profile, batch: Batch) {
     const reading = row.packet as Reading | null;
     if (!reading?.snapshot) continue;
     if (row.feed_key === historyKey) {
-      addCloses(batch, reading.snapshot);
+      addCloses(profile, batch, reading.snapshot);
       history = { source: reading.snapshot.source, updatedAt: reading.snapshot.updatedAt, state: "stale", ready: false };
     } else {
       batch.snapshots.push(reading.snapshot);
@@ -103,7 +104,7 @@ function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous:
   const changes = compareHoldings({ id: last.updatedAt, at: before, holdings: oldHoldings },
     { id: next.updatedAt, at, holdings: newHoldings });
   for (const row of changes) {
-    if (profile.key !== "aoying-binance" && hasHistory(profile) && (row.kind === "close" || row.kind === "open")) continue;
+    if (profile.key !== "aoying-binance" && !profile.historySource && hasHistory(profile) && (row.kind === "close" || row.kind === "open")) continue;
     const change = { ...row, id: "observed:" + row.id, source: next.source, observed: true };
     addEvent(batch, { source: next.source, id: change.id, at, kind: change.kind, change });
   }
@@ -113,7 +114,7 @@ async function readHistory(profile: Profile, batch: Batch, cursor?: string) {
   const aoying = profile.key === "aoying-binance";
   const page = aoying ? await collectBinanceArchive(cursor) : await collectPositions(profile, "history", cursor);
   if (!page.snapshot) throw new Error("Public trade history unavailable");
-  addCloses(batch, page.snapshot);
+  addCloses(profile, batch, page.snapshot);
   if ("signals" in page) {
     addChanges(batch, page.signals);
     for (const { id, at, ...leverage } of page.leverage) {
