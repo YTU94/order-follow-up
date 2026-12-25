@@ -46,7 +46,6 @@ export function summarizeTraderStats(snapshots: Snapshot[], orderedRows: TraderS
     .flatMap(snapshot => snapshot.positions.filter(row => row.quantity === null || row.quantity > 0));
   const closed: Position[] = [];
   const durations: number[] = [];
-  const settled: Record<string, WinCounts> = {};
   const symbols = new Map<string, number>();
   let assetSamples = 0;
   const open = new Map<string, OpenPosition>();
@@ -59,11 +58,6 @@ export function summarizeTraderStats(snapshots: Snapshot[], orderedRows: TraderS
     if (asset) {
       symbols.set(asset, (symbols.get(asset) ?? 0) + 1);
       assetSamples++;
-    }
-    if ((row.source === "OKX 公开接口" || row.source === "币安仓位历史") && trade.pnl !== null && Number.isFinite(trade.pnl)) {
-      const counts = settled[row.accountKey] ??= { wins: 0, total: 0 };
-      counts.total++;
-      if (trade.pnl > 0) counts.wins++;
     }
     const reportedOpening = row.change?.id === trade.id && row.change.at === trade.closedAt ? opening : null;
     const openedAt = trade.openedAt ?? reportedOpening;
@@ -85,7 +79,7 @@ export function summarizeTraderStats(snapshots: Snapshot[], orderedRows: TraderS
   durations.sort((a, b) => a - b);
   const medianMs = durations.length ? (durations[Math.floor(durations.length / 2)] + durations[Math.floor((durations.length - 1) / 2)]) / 2 : null;
   return {
-    from, to, current: current.length, closed: closed.length, settled, assets, assetSamples, long, short,
+    from, to, current: current.length, closed: closed.length, assets, assetSamples, long, short,
     medianMs, durationSamples: durations.length,
     leverage: leverageSamples ? { low, high, samples: leverageSamples } : null,
   };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
 import { profiles, channels } from '../lib/catalog.ts';
 import { topics, topicPath } from '../lib/topics.ts';
-import { defaultProfile, hasHistory, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
+import { defaultProfile, hasHistory, pageHref, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] === 'site' ? siteUrl : process.argv[2] ?? 'http://localhost:3000');
 const expectedArchive = process.argv[3];
@@ -122,7 +122,18 @@ for (const profile of profiles) {
   assert.match(html, /<meta name="keywords" content="[^"]+持仓/);
   const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
   assert.ok(body.includes(`data-account="${profile.key}"`));
-  for (const label of ["交易风格", "偏好标的 Top 3", "近 30 天平仓胜率", "近 30 天收益率"]) assert.ok(body.includes(label), label);
+  assert.match(body, /class="overview-intro"[^]*?id="position-consensus"[^]*?多空共识汇总/);
+  assert.equal(body.match(/class="profile"/g)?.length, profiles.length);
+  assert.doesNotMatch(body, /近期平仓|查看账户与数据状态/);
+  const history = pageHref("history", profile.key);
+  assert.ok(body.includes(`href="${history}">查看完整交易历史`), path);
+  const intro = body.split('id="trader-profile"')[1]?.split('id="faq"')[0];
+  for (const label of ["交易风格", "偏好标的 Top 3", "多空偏好", "持仓时长中位数", "杠杆区间", "交易所与数据口径"]) assert.ok(intro?.includes(label), label);
+  assert.doesNotMatch(intro, /平仓胜率|收益率|平台订单胜率/);
+  const assets = [...intro.matchAll(/class="trader-asset">([^<]+)/g)];
+  assert.ok(assets.length <= 3);
+  for (const [, asset] of assets) assert.match(asset, /^\S+ \([\d,]+\)$/);
+  if (profile.reconstructPositions) assert.match(body, /<h2>近 30 天平仓胜率<\/h2>/);
   const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1])["@graph"];
   assert.deepEqual(graph.map(node => node["@type"]), ["WebPage", "BreadcrumbList", "FAQPage"]);
   assert.equal(graph[0].url, siteUrl + path.split("?")[0]);

@@ -4,7 +4,7 @@ import { beijingDate } from "./beijing-day";
 import type { Consensus } from "./consensus";
 import { reportRows } from "./telegram/channel-report";
 import { ImageResponse } from "next/og";
-import { hasHistory, siteName, siteUrl } from "./site";
+import { siteName, siteUrl } from "./site";
 import { topicProfiles, type Topic } from "./topics";
 
 export const shareImageSize = { width: 1200, height: 630 };
@@ -74,8 +74,7 @@ export function topicShareImage(topic: Topic, headers?: HeadersInit) {
   if (topic.kind === "trader") {
     const accounts = topicProfiles(topic);
     const platforms = [...new Set(accounts.map(account => account.platform))].join(" / ");
-    const coverage = accounts.some(hasHistory) ? "公开仓位与近期平仓" : "公开仓位与浮动盈亏";
-    return shareImage({ title: topic.name, subtitle: platforms + " · " + coverage, label: "交易员持仓", showBrand: true }, headers);
+    return shareImage({ title: topic.name, subtitle: platforms + " · 公开仓位与多空方向", label: "交易员持仓", showBrand: true }, headers);
   }
   const watch = topic.kind === "watch";
   return shareImage({

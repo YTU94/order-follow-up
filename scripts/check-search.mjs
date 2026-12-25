@@ -13,9 +13,14 @@ test("trader paths identify accounts and share a canonical across exchanges", ()
   const t = key => english[key] ?? key;
   const titles = new Set();
   for (const topic of topics.filter(item => item.kind === "trader")) {
-    const { title } = topicText(topic);
+    const { title, description } = topicText(topic);
+    const translated = topicText(topic, t, true);
+    assert.match(title, /多空共识与加减仓变化/);
+    assert.match(description, /最新持仓/);
+    assert.doesNotMatch(title + description, /近期平仓|历史平仓/);
+    assert.match(translated.description, /long\/short consensus/);
+    assert.match(translated.title, /positions .*consensus/);
     assert.ok(title.includes(positionLabel(topic.name)) || title.includes("熬鹰资本持仓"));
-    assert.ok(topicText(topic, t, true).title.includes("positions"));
     assert.ok(!titles.has(title));
     titles.add(title);
     for (const profile of topicProfiles(topic)) {
