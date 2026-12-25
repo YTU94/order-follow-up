@@ -1,0 +1,15 @@
+{
+  "name": "aoying-binance-shadow",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "minify": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true },
+  "services": [
+    { "binding": "D1_ARCHIVE", "service": "aoying-position-watch-private", "entrypoint": "ArchiveReader" }
+  ],
+  "vars": { "SHADOW_MODE": "off" },
+  "triggers": { "crons": [] }
+}
