@@ -1,0 +1,137 @@
+// This directory is the entire deployable artifact. check.mjs verifies the IDs
+// against the app catalog without shipping the site or its dependencies.
+export const portfolios = new Map([
+  ["5075281354358777856", false],
+  ["4751838302089254401", false],
+  ["5108371059752839168", false],
+  ["5221328836951983617", false],
+  ["5170016259600335617", true],
+  ["4532994172262753536", true],
+]);
+
+const root = "https://www.binance.com/bapi/futures/v1/";
+const copy = root + "friendly/future/copy-trade/";
+const lead = copy + "lead-portfolio/";
+const fields = (row, keys) => Object.fromEntries(keys.map(key => [key, row[key]]));
+const only = (query, keys) => Object.keys(query).every(key => keys.includes(key));
+const orderKeys = ["symbol", "executedQty", "side", "positionSide", "orderUpdateTime", "avgPrice"];
+const historyKeys = ["positionId", "symbol", "side", "opened", "closed", "status", "closedVolume", "updateTime",
+  "avgCost", "avgClosePrice", "closingPnl", "roi", "leverage"];
+const positionKeys = ["symbol", "positionAmount", "positionSide", "collateral", "entryPrice", "markPrice",
+  "leverage", "unrealizedProfit", "positionInitialMargin", "margin", "openTime"];
+
+export class SourceError extends Error {
+  constructor(endpoint, status, retryAfter, code) {
+    super("Binance read failed");
+    this.endpoint = endpoint;
+    this.status = status;
+    if (typeof code === "string" && /^-?\d{1,12}$/.test(code)) this.code = code;
+    if (retryAfter && /^\d{1,6}$/.test(retryAfter)) this.retryAfter = Number(retryAfter);
+  }
+}
+
+async function read(send, endpoint, url, body) {
+  let res;
+  try {
+    res = await send(url, {
+      headers: { Accept: "application/json", ...(body && { "Content-Type": "application/json" }) },
+      ...(body && { method: "POST", body: JSON.stringify(body) }),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok || !res.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+      await res.body?.cancel();
+      throw new SourceError(endpoint, res.status, res.headers.get("retry-after"));
+    }
+    const payload = await res.json();
+    if (endpoint === "premiumIndex" && Array.isArray(payload)) return payload;
+    if (endpoint === "detail" && payload?.code === "11012030" && payload.success === false) return null;
+    if (payload?.code === "000000" && payload.success === true && payload.data != null) return payload.data;
+    throw new SourceError(endpoint, res.status, res.headers.get("retry-after"), payload?.code);
+  } catch (error) {
+    if (error instanceof SourceError) throw error;
+  }
+  throw new SourceError(endpoint, res?.status ?? 0);
+}
+
+function page(data, number, size, keys, endpoint) {
+  if (!Number.isSafeInteger(data.total) || data.total < 0 || !Array.isArray(data.list) ||
+      data.list.length !== Math.min(size, Math.max(0, data.total - (number - 1) * size))) throw new SourceError(endpoint, 200);
+  return { total: data.total, list: data.list.map(row => fields(row, keys)) };
+}
+
+async function detail(send, id) {
+  const row = await read(send, "detail", lead + "detail?portfolioId=" + id);
+  if (row !== null && (row.leadPortfolioId !== id || !["PUBLIC","PRIVATE"].includes(row.portfolioType)))
+    throw new SourceError("detail", 200);
+  return row;
+}
+
+export async function lookup(input, send) {
+  const { op, id, name, pageNumber = 1 } = input;
+  if (op === "detail" && only(input, ["op","id"]) && typeof id === "string" &&
+      /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n) {
+    const row = await detail(send, id);
+    return { op, detail: row?.portfolioType === "PUBLIC" ? fields(row, ["leadPortfolioId","portfolioType","nickname","nickName"]) : null };
+  }
+  if (op !== "search" || !only(input, ["op","name","pageNumber"]) || typeof name !== "string" ||
+      !name.trim() || name.length > 80 || /\p{Cc}/u.test(name) || ![1,2,3].includes(pageNumber)) return;
+  const data = await read(send, "query-list", copy + "home-page/query-list", {
+    pageNumber, pageSize: 20, timeRange: "30D", dataType: "ROI", favoriteOnly: false, hideFull: false,
+    nickname: name.trim().normalize("NFC"), order: "DESC", apiKeyOnly: false,
+  });
+  return { op, pageNumber, search: page(data, pageNumber, 20, ["nickname","leadPortfolioId","portfolioType"], "query-list") };
+}
+
+async function history(send, id, endpoint, pageNumber, pageSize) {
+  const orders = endpoint === "order-history";
+  const data = await read(send, endpoint, lead + endpoint, {
+    portfolioId: id, pageNumber, pageSize, ...(!orders && { sort: "LATEST" }),
+  });
+  return page(data, pageNumber, pageSize, orders ? orderKeys : historyKeys, endpoint);
+}
+
+export async function collect(input, send) {
+  const { op, id, pageNumber = 1, size = 200 } = input;
+  if (!portfolios.has(id)) return;
+  const single = op === "history" && only(input, ["op","id","pageNumber"]) &&
+    Number.isSafeInteger(pageNumber) && pageNumber > 0 && pageNumber <= 999999;
+  if (!single && !(op === "snapshot" && only(input, ["op","id","size"]) && [20,200].includes(size))) return;
+  const row = await detail(send, id);
+  if (row?.portfolioType !== "PUBLIC") throw new SourceError("visibility", 200);
+  if (single) return { op, id, pageNumber, history: await history(send, id, "position-history", pageNumber, 100) };
+  if (typeof row.positionShow !== "boolean") throw new SourceError("detail", 200);
+  const result = { op, id, size, detail: fields(row, ["leadPortfolioId","portfolioType","nickname","nickName",
+    "positionShow","marginBalance","initInvestAsset"]) };
+  const replay = portfolios.get(id);
+  const orders = [await history(send, id, "order-history", 1, size)];
+  result.orders = orders;
+  // Respect the existing three-page replay window and space out successive order reads.
+  if (replay && size === 200) {
+    for (let n = 2; n <= 3 && (n - 1) * size < orders[0].total; n++) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      orders.push(await history(send, id, "order-history", n, size));
+    }
+  }
+  result.periods = [await history(send, id, "position-history", 1, 200)];
+  if (replay && size === 200 && result.periods[0].total <= 600) {
+    for (let n = 2; (n - 1) * 200 < result.periods[0].total; n++)
+      result.periods.push(await history(send, id, "position-history", n, 200));
+  }
+  const perf = await read(send, "performance", root + "public/future/copy-trade/lead-portfolio/performance?portfolioId=" + id + "&timeRange=30D");
+  if (perf.timeRange !== "30D" || !["number","string"].includes(typeof perf.roi) ||
+      !String(perf.roi).trim() || !Number.isFinite(Number(perf.roi))) throw new SourceError("performance", 200);
+  for (const batch of [orders, result.periods]) {
+    if (batch.some(part => part.total !== batch[0].total)) throw new SourceError("pagination", 200);
+  }
+  result.performance = fields(perf, ["roi","timeRange","winOrders","totalOrder"]);
+  if (row.positionShow === true) {
+    const current = await read(send, "positions", copy + "lead-data/positions?portfolioId=" + id);
+    if (!Array.isArray(current)) throw new SourceError("positions", 200);
+    result.positions = current.map(p => fields(p, positionKeys));
+  } else if (replay) {
+    const symbols = new Set([...orders, ...result.periods].flatMap(p => p.list.map(t => t.symbol)));
+    const marks = await read(send, "premiumIndex", "https://www.binance.com/fapi/v1/premiumIndex");
+    result.marks = marks.filter(m => symbols.has(m.symbol)).map(m => fields(m, ["symbol","markPrice","time"]));
+  }
+  return result;
+}
