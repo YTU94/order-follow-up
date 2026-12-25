@@ -40,6 +40,12 @@ base AS (SELECT device,count(DISTINCT visitor_key) AS users FROM e GROUP BY devi
 SELECT device,name,uses,uv,users,round(1.0*uv/nullif(users,0),4) AS usage_rate
 FROM counts JOIN base USING(device) ORDER BY device,name;
 
+-- Outbound clicks, independent of exchange-side registrations or trades.
+SELECT page,location,exchange,symbol,count(*) AS clicks,count(DISTINCT visitor_key) AS uv
+FROM product_events
+WHERE name='cta_click' AND occurred_at>=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-30 days')
+GROUP BY page,location,exchange,symbol ORDER BY clicks DESC;
+
 -- Same browser, session, account or subscription target. Count distinct starting users.
 WITH steps(started,finished) AS (VALUES ('follow_visible','follow_start'),('follow_start','follow_success'),
   ('subscribe_start','subscribe_success'),('request_start','request_success')),

@@ -9,6 +9,7 @@ import type { Profile } from "../lib/catalog";
 import type { Position } from "../lib/model";
 import type { PositionLifecycle } from "../lib/position-lifecycle";
 import { fullNumber, number } from "../lib/numbers";
+import { ExchangeFooter } from "./exchange-referrals";
 import { marketValue, Status, timeText } from "./feed-ui";
 import { useLanguage, type Language } from "./language";
 import "./position-lifecycle.css";
@@ -152,5 +153,6 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
     {data ? <Details data={data} /> : <p role="status">{t(error || "正在读取持仓过程…")} {error && <button className="button" type="button"
       onClick={() => { setError(""); setAttempt(n => n + 1); }}>{t("重试")}</button>}</p>}
     {data && process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <RelatedStatements url={url} account={profile.key}/>}
+    {data && !row.closedAt && <ExchangeFooter exchange={profile.platform === "OKX" ? "okx" : "binance"} />}
   </dialog>;
 }

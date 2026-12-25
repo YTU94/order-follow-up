@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowUpRight, CircleCheck, Send } from "lucide-react";
+import { CircleCheck, Send } from "lucide-react";
 import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
 import { signFollowRequests, type FollowTarget } from "../../lib/position-follow";
-import { exchangeRegistrationHref } from "../../lib/site";
+import { ExchangeFooter } from "../exchange-referrals";
 import { marketValue, timeText } from "../feed-ui";
 import { useLanguage } from "../language";
 import { followError, followKey, type SimulatedFollowWorkspace } from "./follow-state";
@@ -154,14 +154,6 @@ export function FollowBinding({ workspace, inline = false }: { workspace: Simula
   </div>;
 }
 
-function exchangeLinks(target: FollowTarget) {
-  const okx = target.platform === "okx";
-  const code = okx ? process.env.NEXT_PUBLIC_OKX_REFERRAL_CODE : process.env.NEXT_PUBLIC_BINANCE_REFERRAL_CODE;
-  const trade = okx ? `https://www.okx.com/trade-swap/${target.instrument.toLowerCase()}` :
-    `https://www.binance.com/en/futures/${target.instrument}`;
-  return { trade, registration: exchangeRegistrationHref(target.platform, code) };
-}
-
 type FollowProps = {
   trader: string;
   target: FollowTarget;
@@ -176,7 +168,6 @@ export function SimulatedFollowEditor({ trader, target, referencePrice, stale, w
   const [notifyOnExit, setNotifyOnExit] = useState(true);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
-  const links = exchangeLinks(target);
   const key = followKey({ traderId: trader, symbol: target.instrument, side: target.side });
   const watching = workspace.data.follows.some(row => row.status === "OPEN" && followKey(row) === key);
   const count = Math.max(workspace.counts?.get(key) ?? 0, Number(watching));
@@ -226,11 +217,6 @@ export function SimulatedFollowEditor({ trader, target, referencePrice, stale, w
       <summary>{t("高级版 · 核验真实持仓")}</summary>
       {advanced && <VerifiedFollowForm trader={trader} target={target} />}
     </details>
-    <footer className="follow-links">
-      <a href={links.trade} target="_blank" rel="noreferrer">
-        {target.platform === "okx" ? t("去 OKX 下单") : t("去币安下单")}<ArrowUpRight size={14} aria-hidden="true" />
-      </a>
-      {links.registration && <a href={links.registration} target="_blank" rel="sponsored noreferrer">{t("注册链接（含返佣码）")}</a>}
-    </footer>
+    <ExchangeFooter exchange={target.platform} instrument={target.instrument} />
   </div>;
 }

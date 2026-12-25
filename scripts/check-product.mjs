@@ -15,6 +15,17 @@ test("analytics only accepts bounded client actions, never claimed successes or 
   assert.equal(parse({account:"invalid"}),undefined);
   assert.equal(parseEvents({session,events:Array(9).fill(event)}),undefined);
 });
+test("exchange clicks retain only bounded dimensions and never a raw link", () => {
+  const session = crypto.randomUUID();
+  const click = {id:crypto.randomUUID(), name:"cta_click", page:"overview", at:Date.now(),
+    location:"position_row", exchange:"binance", symbol:"1000PEPE"};
+  const parse = fields => parseEvents({session,events:[{...click,...fields}]})?.rows[0];
+  assert.deepEqual(parse({href:"https://example.org", account:"liuyuan"}), {...click, at:new Date(click.at).toISOString()});
+  assert.equal(parse({location:"footer", exchange:"okx", symbol:null}).symbol, null);
+  for (const invalid of [{location:"other"}, {exchange:"unknown"}, {symbol:null}, {symbol:"A".repeat(33)}, {symbol:"BTC?ref=id"}])
+    assert.equal(parse(invalid), undefined);
+  assert.ok(!("symbol" in parse({name:"view"})));
+});
 test("automation, prefetch and unsigned visitors are excluded",async()=>{
   const request=headers=>new Request("https://example.org",{headers});
   assert.equal(device(request({"user-agent":"Googlebot"})),null);

@@ -145,17 +145,23 @@ button:disabled { cursor: wait; opacity: .66; }
 .positions-table tbody tr:is(:hover, :focus-within) { background: #fafbff; }
 .positions-table .numeric-cell { text-align: end; }
 @media (min-width: 636px) {
-  .open-positions :is(th, td) { padding-inline: clamp(5px, 3cqi - 21px, 16px); }
+  .open-positions :is(th, td) { padding-inline: clamp(4px, 3cqi - 25px, 6px); }
   .open-positions .time-cell { white-space: normal; min-width: 6.25em; }
-  @container positions (max-width: 940px) {
+  @container positions (max-width: 1050px) {
     .open-positions { font-size: .813rem; }
     .margin-cell .cell-meta { white-space: normal; }
+    .open-positions .position-actions { gap: 4px; }
+    .open-positions .position-actions a { padding-inline: 5px; }
+  }
+  @container positions (max-width: 940px) {
+    .open-positions .pnl-currency { display: block; }
   }
 }
 .positions-table .actions-cell {
   position: sticky; inset-inline-end: 0; z-index: 1; width: 1%; padding-inline-end: 18px;
   background: inherit; text-align: end; box-shadow: -1px 0 var(--line), -7px 0 10px -8px #25366960;
 }
+.open-positions .actions-cell { padding-inline-end: 8px; }
 .positions-table .instrument { display: block; max-inline-size: 18ch; white-space: normal; overflow-wrap: break-word; }
 .cell-meta { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; font-weight: 500; }
 .direction { display: inline-block; padding: 3px 6px; border-radius: 6px; background: #eff2f7; color: #4c5770; font-size: .813rem; }
@@ -193,6 +199,11 @@ button:disabled { cursor: wait; opacity: .66; }
 .referral-code code { color: var(--ink); font-size: .813rem; font-weight: 650; user-select: all; }
 .referral-offer .referral-copy { display: inline-flex; justify-self: end; align-items: center; gap: 4px; min-height: 32px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; font-size: .75rem; }
 .referral-status:not(:empty) { margin-top: 4px; color: var(--blue); font-size: .75rem; }
+.exchange-footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
+.exchange-footer > div { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: .75rem; }
+.exchange-footer a { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; white-space: nowrap; color: var(--blue); font-size: .8rem; font-weight: 600; }
+.exchange-footer a:hover { text-decoration: underline; }
+.exchange-footer a + span { margin-inline-start: auto; }
 .text-link, .source-links a, .footer a, .footer .privacy-link { color: var(--blue); font-size: .875rem; font-weight: 660; }
 .text-link:hover, .source-links a:hover, .footer a:hover, .privacy-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .post-link { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-top: 13px; padding: 10px; border-radius: 11px; background: #f3f6ff; }
@@ -418,8 +429,11 @@ body:has(.domain-notice[open]) { overflow: hidden; }
 @container positions (max-width: 1079px) {
   .open-positions .report-trigger { min-width: 32px; gap: 0; font-size: 0; background: #f1f5ff; }
 }
-@container positions (min-width: 1080px) {
-  .open-positions:lang(en) :is(th, td) { padding-inline: 6px; }
+@container positions (min-width: 870px) {
+  .open-positions .exchange-trade { gap: 3px; font-size: .78rem; }
+}
+@media (min-width: 636px) {
+  .open-positions:lang(en) button.report-trigger { min-width: 32px; gap: 0; font-size: 0; background: #f1f5ff; }
 }
 .follow-trigger { display: inline-flex; gap: 3px; align-items: center; padding: 4px 7px; border: 1px solid #dbe2f6; border-radius: 8px; background: #f1f5ff; color: #304994; font-size: .78rem; font-weight: 660; }
 .follow-trigger:hover { background: #e6edff; }

@@ -1,6 +1,11 @@
 "use client";
 
-type Fields = {account?:string;channel?:string;target?:string;entry?:string};
+import type { FollowPlatform } from "../position-follow.ts";
+
+type Fields = {
+  account?:string; channel?:string; target?:string; entry?:string;
+  location?:"position_row"|"footer"; exchange?:FollowPlatform; symbol?:string|null;
+};
 type EventRow = Fields & {name:string;page:string;at:number;id:string};
 const endpoint = "/api/analytics";
 const sessionKey = "pw.usage-session";

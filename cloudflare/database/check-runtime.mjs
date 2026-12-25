@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { d1Client, d1Timestamp, statement as st, withD1 } from "../../lib/d1.ts";
+import { parseEvents, saveBatch } from "../../lib/analytics/server.ts";
 import { archiveReader, publicStatement } from "../../lib/d1-public.ts";
 import { storedFeed } from "../../lib/archive.ts";
 import { profiles, starChannel } from "../../lib/catalog.ts";
@@ -37,6 +38,25 @@ before(async () => {
   process.env.CF_PRIVATE_SERVICE="1";
 });
 after(async () => { await mf.dispose(); process.env=env; });
+
+test("D1 deduplicates exchange clicks and erases them on withdrawal", async () => withD1(client, async () => {
+  const key = "click-fixture";
+  await client.query(st`INSERT INTO product_visitors VALUES (${key},'2026-12-25','2026-12-25','mobile')`);
+  const batch = parseEvents({ session: crypto.randomUUID(), events: [
+    { id:crypto.randomUUID(), name:"view", page:"overview", at:Date.now() },
+    { id:crypto.randomUUID(), name:"cta_click", page:"overview", at:Date.now(), location:"position_row", exchange:"binance", symbol:"CL" },
+    { id:crypto.randomUUID(), name:"cta_click", page:"overview", at:Date.now(), location:"footer", exchange:"okx", symbol:null },
+  ]});
+  for (let i=0; i<2; i++) assert.ok(await saveBatch(key, "mobile", batch));
+  const read = () => client.query(st`SELECT name,location,exchange,symbol FROM product_events WHERE visitor_key=${key} ORDER BY rowid`);
+  assert.deepEqual(await read(), [
+    { name:"view", location:null, exchange:null, symbol:null },
+    { name:"cta_click", location:"position_row", exchange:"binance", symbol:"CL" },
+    { name:"cta_click", location:"footer", exchange:"okx", symbol:null },
+  ]);
+  await client.query(st`DELETE FROM product_visitors WHERE visitor_key=${key}`);
+  assert.deepEqual(await read(), []);
+}));
 
 test("D1 rejects a failed batch and protects the archive reader", async () => {
   await assert.rejects(client.batch([

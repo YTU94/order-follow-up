@@ -51,7 +51,7 @@ export async function preference(request: Request, action: "accept" | "reject" |
 }
 
 const pages = ["overview","history","activity","sources","follows","notifications","request","trader","watch","strategy","timeline"];
-const allowed = ["view","trader_switch","lifecycle","history","activity","follow_visible","follow_start","subscribe_start","request_start","related_position"];
+const allowed = ["view","trader_switch","lifecycle","history","activity","follow_visible","follow_start","subscribe_start","request_start","related_position","cta_click"];
 const entries = ["default","direct","link","manual","empty","available","unsupported","telegram","channel","current","history","timeline"];
 export function parseEvents(body: Record<string, unknown>) {
   const { events, session } = body;
@@ -59,13 +59,20 @@ export function parseEvents(body: Record<string, unknown>) {
   const rows = [];
   for (const event of events) {
     if (!event || typeof event !== "object") return;
-    const { id,name,page,at,account,channel,target,entry } = event;
+    const { id,name,page,at,account,channel,target,entry,location,exchange,symbol } = event;
     const profile = profiles.find(p => p.key === account);
     const feed = channels.find(c => c.key === channel);
     if (typeof id !== "string" || !uuid.test(id) || !allowed.includes(name) || !pages.includes(page) ||
         !Number.isSafeInteger(at) || at < Date.now()-1800000 || at > Date.now()+30000 ||
         (account !== undefined && !profile) || (channel !== undefined && !feed) ||
         (target !== undefined && !targetById(target)) || (entry !== undefined && !entries.includes(entry))) return;
+    if (name === "cta_click") {
+      const validSymbol = typeof symbol === "string" && /^[A-Z0-9\p{Script=Han}]{1,32}$/u.test(symbol);
+      if (!["position_row","footer"].includes(location) || !["okx","binance"].includes(exchange) ||
+          !(validSymbol || (location === "footer" && symbol === null))) return;
+      rows.push({ id,name,page,location,exchange,symbol,at:new Date(at).toISOString() });
+      continue;
+    }
     const owner = channel === "btc7875" ? "btc_xingchen" : channel === "x" || channel === "statements" ? "aoying" : null;
     const trader = channel ? owner : profile ? traderSlug(profile) : targetById(target)?.kind === "trader" ? target : null;
     rows.push({ id,name,page,account:channel ? null : account,trader,channel,target,entry,at:new Date(at).toISOString() });
@@ -83,9 +90,10 @@ export async function saveBatch(key: string, type: string, batch: NonNullable<Re
         (SELECT count(*) FROM product_events WHERE visitor_key=${key} AND received_at>${expired})<120) AS accepted`,
       st`WITH permitted AS MATERIALIZED (SELECT visitor_key FROM product_visitors v WHERE visitor_key=${key} AND
         (SELECT count(*) FROM product_events WHERE visitor_key=v.visitor_key AND received_at>${expired})<120)
-        INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,occurred_at)
+        INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,location,exchange,symbol,occurred_at)
         SELECT item.value->>'id',visitor_key,${batch.session},${type},item.value->>'name',item.value->>'page',item.value->>'account',
-          item.value->>'trader',item.value->>'channel',item.value->>'target',item.value->>'entry',item.value->>'at'
+          item.value->>'trader',item.value->>'channel',item.value->>'target',item.value->>'entry',
+          item.value->>'location',item.value->>'exchange',item.value->>'symbol',item.value->>'at'
         FROM permitted CROSS JOIN json_each(${rows}) item WHERE true ON CONFLICT DO NOTHING`,
       st`UPDATE product_visitors SET last_day=date('now','+8 hours')
         WHERE visitor_key=${key} AND last_day<date('now','+8 hours') AND changes()>0`,
@@ -96,10 +104,10 @@ export async function saveBatch(key: string, type: string, batch: NonNullable<Re
     SELECT visitor_key FROM product_visitors WHERE visitor_key=${key} AND
       (SELECT count(*) FROM product_events WHERE visitor_key=${key} AND received_at>now()-interval '1 minute') < 120
   ), saved AS (
-    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,occurred_at)
-    SELECT id,visitor_key,${batch.session}::uuid,${type},name,page,account,trader,channel,target,entry,at
+    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,location,exchange,symbol,occurred_at)
+    SELECT id,visitor_key,${batch.session}::uuid,${type},name,page,account,trader,channel,target,entry,location,exchange,symbol,at
     FROM permitted CROSS JOIN jsonb_to_recordset(${JSON.stringify(batch.rows)}::jsonb)
-    AS x(id uuid,name text,page text,account text,trader text,channel text,target text,entry text,at timestamptz)
+    AS x(id uuid,name text,page text,account text,trader text,channel text,target text,entry text,location text,exchange text,symbol text,at timestamptz)
     ON CONFLICT DO NOTHING RETURNING visitor_key
   ), touch AS (
     UPDATE product_visitors SET last_day=(now() AT TIME ZONE 'Asia/Shanghai')::date

@@ -2,13 +2,53 @@
 
 import { ArrowUpRight, Copy } from "lucide-react";
 import { useState } from "react";
+import { record } from "../lib/analytics/client";
+import { buildExchangeTradeUrl, exchangeContract, referralCodes } from "../lib/exchange-contracts";
+import type { FollowPlatform } from "../lib/position-follow";
 import { exchangeRegistrationHref } from "../lib/site";
 import { useLanguage } from "./language";
 
-const referrals = [
-  { platform: "okx", name: "OKX", code: "XZZ7533Z" },
-  { platform: "binance", name: "币安", code: "48781663" },
-] as const;
+const names = { okx: "OKX", binance: "币安" };
+
+export function ExchangeLink({ exchange, instrument, row = false, className }: {
+  exchange: FollowPlatform; instrument?: string; row?: boolean; className?: string;
+}) {
+  const { t } = useLanguage();
+  const code = referralCodes[exchange];
+  const signup = exchangeRegistrationHref(exchange, code);
+  const href = instrument ? buildExchangeTradeUrl(exchange, instrument, code) : signup;
+  if (!href || (instrument && !row && href === signup)) return null;
+  const name = t(names[exchange]);
+  const label = href === signup ? t("去注册") : t(exchange === "okx" ? "去 OKX 下单" : "去币安下单");
+  const title = [href === signup ? name + " · " + label : label, instrument, t("推广")].filter(Boolean).join(" · ");
+  function track() {
+    const page = window.location.pathname.split("/")[1] || "overview";
+    record("cta_click", page === "my-follows" ? "follows" : page, {
+      location: row ? "position_row" : "footer", exchange, symbol: instrument ? exchangeContract(instrument)?.base ?? "OTHER" : null,
+    });
+  }
+  return <a href={href} className={className} target="_blank" rel="noopener noreferrer sponsored"
+    aria-label={title} title={title} onClick={track}>
+    {row ? t(exchange === "okx" ? "去 OKX" : "去币安") : label}<ArrowUpRight size={14} aria-hidden="true" />
+  </a>;
+}
+
+function ReferralNote() {
+  const { t } = useLanguage();
+  return <p className="referral-note">{t("使用本站邀请码注册，可按平台规则享手续费返现，并可免费申请 Telegram 极速异动提醒。")} {t("通过推广链接注册，本站可能获得佣金。")}</p>;
+}
+
+export function ExchangeFooter({ exchange, instrument }: { exchange: FollowPlatform; instrument?: string }) {
+  const { t } = useLanguage();
+  return <footer className="exchange-footer">
+    <div>
+      {instrument && <ExchangeLink exchange={exchange} instrument={instrument} />}
+      <span>{t(names[exchange])} · {t("推广")}</span>
+      <ExchangeLink exchange={exchange} />
+    </div>
+    <ReferralNote />
+  </footer>;
+}
 
 export function ExchangeReferrals() {
   const { t } = useLanguage();
@@ -28,18 +68,18 @@ export function ExchangeReferrals() {
       <h2 id="exchange-referrals-title">{t("交易所注册")}</h2><small>{t("推广")}</small>
     </header>
     <ul className="referral-list">
-      {referrals.map(({ platform, name, code }) => <li className="referral-offer" key={platform}>
-        <strong>{t(name)}</strong>
-        <a href={exchangeRegistrationHref(platform, code)} className="button" target="_blank" rel="sponsored noreferrer"
-          aria-label={t("去注册") + " · " + t(name)}>
-          {t("去注册")}<ArrowUpRight size={14} aria-hidden="true" />
-        </a>
-        <span className="referral-code">{t("邀请码")} <code>{code}</code></span>
-        <button type="button" className="text-link referral-copy" aria-label={t("复制邀请码") + " · " + t(name)}
-          onClick={() => void copyCode(code)}><Copy size={14} aria-hidden="true" />{t("复制")}</button>
-      </li>)}
+      {(["okx", "binance"] as const).map(platform => {
+        const name = names[platform], code = referralCodes[platform];
+        return <li className="referral-offer" key={platform}>
+          <strong>{t(name)}</strong>
+          <ExchangeLink exchange={platform} className="button" />
+          <span className="referral-code">{t("邀请码")} <code>{code}</code></span>
+          <button type="button" className="text-link referral-copy" aria-label={t("复制邀请码") + " · " + t(name)}
+            onClick={() => void copyCode(code)}><Copy size={14} aria-hidden="true" />{t("复制")}</button>
+        </li>;
+      })}
     </ul>
-    <p className="referral-note">{t("通过推广链接注册，本站可能获得佣金。")}</p>
+    <ReferralNote />
     <p className="referral-status" role="status">{copied && (copied.success ? copied.code + " " + t("已复制") : t("复制失败，可手动选中邀请码。"))}</p>
   </section>;
 }
