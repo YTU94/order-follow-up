@@ -1,4 +1,4 @@
-import { channels, profiles, traderProfile, traderSlug, type Channel, type Profile } from "./catalog.ts";
+import { channels, profiles, traderProfile, traderSlug, usesBinanceHistory, type Channel, type Profile } from "./catalog.ts";
 import type { FollowPlatform } from "./position-follow.ts";
 import { siteName, siteUrl } from "./site-config.ts";
 
@@ -71,7 +71,7 @@ export function resolveSection([section, subject, ...extra]: string[]) {
 }
 
 export function hasHistory(profile: Profile) {
-  return profile.key === defaultProfile.key || profile.source === "binance" || Boolean(profile.archiveKey || profile.okxCode);
+  return profile.key === defaultProfile.key || usesBinanceHistory(profile) || Boolean(profile.archiveKey || profile.okxCode);
 }
 
 export function hasChanges(profile: Profile) {

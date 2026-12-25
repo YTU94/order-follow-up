@@ -1,3 +1,4 @@
+import { usesBinanceHistory } from "../../lib/catalog.ts";
 import { binanceHistory, binanceHistoryPage, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "../../lib/binance.ts";
 import { binancePeriods, binanceTrades, tradeBookKey } from "../../lib/copy-trades.ts";
 import { fromTicks, restoreMarketData } from "../../lib/market-storage.ts";
@@ -75,8 +76,8 @@ export function compare(profile, sample, baseline, progress, now = Date.now()) {
   const current = progress?.current;
   if (!saved || !Number.isSafeInteger(saved.checkedAt) || !current?.snapshot) throw Error("missing baseline");
   const replay = !!profile.reconstructPositions;
-  const trades = pages(sample.orders, replay, true);
-  const periods = pages(sample.periods, replay, false);
+  const trades = pages(sample.orders, usesBinanceHistory(profile), true);
+  const periods = pages(sample.periods, usesBinanceHistory(profile), false);
   const book = { trades, periods, checkedAt:sample.sampledAt, completePeriods:periods.length === sample.periods[0].total };
   const orders = difference(trades, saved.trades, tradeKeys);
   const history = difference(periods, saved.periods, periodKeys);
@@ -136,8 +137,8 @@ export async function compareAccount(env, profile, mode = "full") {
     const history = mode === "history";
     const payload = envelope(history ? sample.history : sample.orders[0]);
     const page = binanceHistoryPage(payload,history ? 100 : 20);
-    if (history && profile.reconstructPositions) binanceHistory(payload,at,1);
-    const rows = history ? binancePeriods(payload,profile.reconstructPositions) : binanceTrades(payload);
+    if (history && usesBinanceHistory(profile)) binanceHistory(payload,at,1);
+    const rows = history ? binancePeriods(payload,usesBinanceHistory(profile)) : binanceTrades(payload);
     if (history && rows.length !== page.list.length) throw Error("invalid period");
     const diff = history ? difference(rows,saved.periods.slice(0,100),periodKeys) :
       difference(rows,saved.trades.slice(0,20),tradeKeys);

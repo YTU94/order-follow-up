@@ -172,7 +172,7 @@ export const english: Readonly<Record<string, string>> = {
   "查看鎏渊公域账户的最新持仓与加减仓变化，对照多空共识。": "Compare the latest positions and size changes in Liuyuan’s public portfolio with the long/short consensus.",
   "可按合约查看开仓、加仓、减仓和平仓。缺少完整成交记录时，持仓过程会标明可核实的区间。": "Review opens, additions, reductions and closes by contract. If trade records are incomplete, the timeline indicates the period covered by available evidence.",
   "对照多空共识，查看 Eth孙满仓的最新持仓和加减仓变化。": "Compare ETH Sun Mancang’s latest positions and size changes with the long/short consensus.",
-  "当前持仓来自币安公开组合或监测快照，按可取得的公开记录统计交易概况。": "Current positions come from the public Binance portfolio or monitoring snapshots. The trading summary uses available public records.",
+  "当前持仓来自币安公开组合或监测快照。平仓记录和胜率只计币安仓位历史中已全部平仓的仓位，持仓过程按公开成交核对。": "Current positions come from the public Binance portfolio or monitoring snapshots. Closed positions and win rate include only fully closed positions in Binance history. Public orders are used to verify position changes.",
   "Eth孙满仓在币安广场简介中将空仓描述为常态，强调等待合适的开仓机会。": "In the Binance Square bio, ETH Sun Mancang describes staying flat as the default while waiting for trading opportunities.",
   "持仓方向": "Position side",
   "近期平仓": "Recent closes",

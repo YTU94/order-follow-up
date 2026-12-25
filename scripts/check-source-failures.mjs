@@ -125,6 +125,7 @@ test("collector health identifies each missing or overdue book and independently
   const rows = new Map(keys.map(key => ["copy-trades/" + key, [String(now), null]]));
   const history = "job/trader-position-archive/shuangfantian";
   rows.set(history, [null, stamp()]);
+  rows.set("job/trader-position-archive/chaodi_jiedao", [null, stamp()]);
   rows.set("job/trader-position-archive/sky", [null, stamp()]);
   fixture(t, ({query, params}) => {
     assert.match(query, /history,updatedAt/);
@@ -181,7 +182,7 @@ test("Trader health separates queue liveness from sample age, history failures a
     assert.equal(report.alive, alive);
     assert.equal(report.accounts.liuyuan.alive, alive);
     assert.equal(report.accounts.liuyuan.ready, ok);
-    assert.equal(report.accounts.chaodi_jiedao.history, "unsupported");
+    assert.equal(report.accounts.chaodi_jiedao.history, "fresh");
     assert.equal(report.accounts.chaodi_jiedao.ready, true);
     assert.equal(report.accounts.shuangfantian.currentState, "unsupported");
     assert.equal(report.accounts.shuangfantian.ready, true);

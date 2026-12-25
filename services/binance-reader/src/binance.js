@@ -1,12 +1,12 @@
 // This directory is the entire deployable artifact. check.mjs verifies the IDs
 // against the app catalog without shipping the site or its dependencies.
 export const portfolios = new Map([
-  ["5075281354358777856", false],
-  ["4751838302089254401", false],
-  ["5108371059752839168", false],
-  ["5221328836951983617", false],
-  ["5170016259600335617", true],
-  ["4532994172262753536", true],
+  ["5075281354358777856", "monitor"],
+  ["4751838302089254401", "monitor"],
+  ["5108371059752839168", "monitor"],
+  ["5221328836951983617", "history"],
+  ["5170016259600335617", "replay"],
+  ["4532994172262753536", "replay"],
 ]);
 
 const root = "https://www.binance.com/bapi/futures/v1/";
@@ -102,18 +102,19 @@ export async function collect(input, send) {
   if (typeof row.positionShow !== "boolean") throw new SourceError("detail", 200);
   const result = { op, id, size, detail: fields(row, ["leadPortfolioId","portfolioType","nickname","nickName",
     "positionShow","marginBalance","initInvestAsset"]) };
-  const replay = portfolios.get(id);
+  const mode = portfolios.get(id);
+  const fullHistory = mode !== "monitor" && size === 200;
   const orders = [await history(send, id, "order-history", 1, size)];
   result.orders = orders;
   // Respect the existing three-page replay window and space out successive order reads.
-  if (replay && size === 200) {
+  if (fullHistory) {
     for (let n = 2; n <= 3 && (n - 1) * size < orders[0].total; n++) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       orders.push(await history(send, id, "order-history", n, size));
     }
   }
   result.periods = [await history(send, id, "position-history", 1, 200)];
-  if (replay && size === 200 && result.periods[0].total <= 600) {
+  if (fullHistory && result.periods[0].total <= 600) {
     for (let n = 2; (n - 1) * 200 < result.periods[0].total; n++)
       result.periods.push(await history(send, id, "position-history", n, 200));
   }
@@ -128,7 +129,7 @@ export async function collect(input, send) {
     const current = await read(send, "positions", copy + "lead-data/positions?portfolioId=" + id);
     if (!Array.isArray(current)) throw new SourceError("positions", 200);
     result.positions = current.map(p => fields(p, positionKeys));
-  } else if (replay) {
+  } else if (mode === "replay") {
     const symbols = new Set([...orders, ...result.periods].flatMap(p => p.list.map(t => t.symbol)));
     const marks = await read(send, "premiumIndex", "https://www.binance.com/fapi/v1/premiumIndex");
     result.marks = marks.filter(m => symbols.has(m.symbol)).map(m => fields(m, ["symbol","markPrice","time"]));

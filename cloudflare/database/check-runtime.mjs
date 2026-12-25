@@ -257,3 +257,71 @@ test("Binance supplements require both ownership and a live monitor lease, and r
     assert.equal((await readStored(book)).snapshot.periods.length,1);
   });
 });
+
+test("Eth Sun keeps monitored changes separate from paginated Binance settlements and repeated backfills", async t => {
+  const { collectTrader } = await import("../../lib/trader-collector.ts");
+  const { refreshBinancePublic } = await import("../../lib/upstream.ts");
+  const { readTraderChanges } = await import("../../lib/trader-archive.ts");
+  const { observationEvents, quantities } = await import("../../lib/telegram/events.ts");
+  t.mock.property(process,"env",{...process.env,CF_COLLECTOR:"1",BN_READER_KEY:"ab".repeat(32)});
+  const profile = profiles.find(p => p.key === "chaodi_jiedao"), key=profile.key;
+  const now=Date.now(), source="公开监测快照", iso=ms=>new Date(ms).toISOString();
+  const row = {symbol:"ETHUSDT",side:"Short",opened:now-600000,closed:now-300000,status:"All Closed",
+    positionId:"1001", closedVolume:3, closingPnl:4, avgCost:100, avgClosePrice:99, leverage:10, roi:0.1};
+  const partial = {...row,closed:null,status:"Partially Closed"};
+  const list = [row,...Array.from({length:99},(_,i)=>({...partial,positionId:String(i+1)})),
+    {...row,positionId:"1002",opened:now-900000,closed:now-700000,closingPnl:-1}];
+  let fail=false, flat=false;
+  const pages=[];
+  t.mock.method(globalThis,"fetch",async (url,opts)=>{
+    if (url.endsWith("/leader-positions")) return Response.json({leaders:{[key]:{
+      key, observedAt:iso(flat ? now : now-1000), positions:flat ? [] : [{symbol:"ETHUSDT",side:"SHORT",quantity:2}]
+    }}});
+    assert.equal(url,"https://aoying-binance-reader.vercel.app/api/binance");
+    const q=JSON.parse(opts.body);
+    assert.equal(q.id,profile.url.split("/").at(-1));
+    const reply = extra=>Response.json({...q,version:1,sampledAt:q.at,...extra});
+    if (q.op==="snapshot") return reply({detail:{leadPortfolioId:q.id,portfolioType:"PUBLIC",positionShow:false},
+      orders:[{total:0,list:[]}],periods:[{total:list.length,list}],performance:{timeRange:"30D",roi:1}});
+    assert.equal(q.op,"history");
+    pages.push(q.pageNumber);
+    if(fail && q.pageNumber===2) return new Response(null,{status:503});
+    return reply({history:{total:list.length,list:list.slice((q.pageNumber-1)*100,q.pageNumber*100)}});
+  });
+  const previous={checkedAt:iso(now-2000),current:{state:"fresh",snapshot:{source,updatedAt:iso(now-2000),
+    positions:[{instrument:"ETHUSDT",unit:"ETH",side:"short",quantity:2}]}}};
+  const observed={id:"fixture-observed",source,at:row.closed+60000,kind:"close"};
+  observed.change={...observed,observed:true,instrument:"ETHUSDT",unit:"ETH",side:"short",before:3,after:0};
+  const observation = ({current:{snapshot:s}})=>({at:s.updatedAt,source:s.source,holdings:quantities(s)});
+  await withD1(scopedDatabase(binding,"collector"),async()=>{
+    await saveTraderArchive(profile,undefined,previous,[],[observed]);
+    assert.equal((await refreshBinancePublic(profile,async()=>true)).book,"fresh");
+    const tick=async()=>{
+      const prior=await traderProgress(profile);
+      if(prior.history) prior.history.checkedAt=iso(now-300000);
+      const result=await collectTrader(profile,prior);
+      assert.equal(result.saved,true);
+      return result;
+    };
+    fail=true;
+    assert.equal((await tick()).history,"stale");
+    fail=false;
+    assert.equal((await tick()).backfilled,true);
+    assert.equal((await tick()).events,0);
+    assert.deepEqual(pages,[1,2,1,2,1,2]);
+    const saved=await traderProgress(profile);
+    assert.equal(saved.current.snapshot.source,source);
+    assert.equal(saved.current.snapshot.closed30d.wins,1);
+    assert.equal(saved.current.snapshot.closed30d.total,2);
+    assert.deepEqual(observationEvents(profile,observation(previous),observation(saved)),[]);
+    const closed=await readTraderPositions(profile,"history");
+    assert.equal(closed.state,"fresh");
+    assert.deepEqual(closed.snapshot.positions.map(p=>p.id),["1001","1002"]);
+    assert.deepEqual((await readTraderChanges(profile)).snapshot.changes.map(c=>c.id),[observed.id]);
+    flat=true;
+    assert.equal((await tick()).events,1);
+    assert.equal((await readTraderChanges(profile)).snapshot.changes.length,2);
+    assert.equal(observationEvents(profile,observation(saved),observation(await traderProgress(profile)))
+      .filter(e=>e.targetId===key && e.action==="平仓").length,1);
+  });
+});
