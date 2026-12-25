@@ -20,7 +20,7 @@
 .consensus-metrics strong { font-size: 1.3rem; margin-inline: 2px; vertical-align: -.04em; }
 .consensus .split, .consensus-warning { color: #8a5814; }
 .consensus .both { color: #624797; }
-.consensus-assets { min-width: 0; table-layout: fixed; font-size: .82rem; }
+.consensus-assets { min-width: 0; table-layout: fixed; border-spacing: 0; font-size: .82rem; }
 .consensus-assets :is(th,td) { white-space: normal; overflow-wrap: anywhere; padding: 5px 8px; }
 .consensus-assets thead th { font-size: .77rem; font-weight: 550; border-top: 0; }
 .consensus-assets th:first-child { width: 29%; }
@@ -46,3 +46,58 @@
 .consensus-sources li strong { color: var(--ink); }
 .report-caption { margin-top: 13px; font-size: .85rem; color: var(--muted); }
 .report-caption textarea { display: block; width: 100%; margin-top: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--canvas); resize: vertical; font: inherit; }
+
+.consensus-assets th { text-align: start; }
+.consensus-assets tbody tr { position: relative; }
+.consensus-assets tbody tr:is(:hover, :focus-within) { background: #eef3ff; }
+.consensus-assets button { display: flex; align-items: center; gap: 3px; border: 0; background: none; padding: 0; color: var(--blue); font-weight: 700; text-align: start; }
+.consensus-assets button::after { content: ""; position: absolute; inset: 0; }
+.consensus-assets button svg { flex: none; opacity: .7; }
+
+body:has(.consensus-dialog[open]) { overflow: hidden; }
+.report-dialog.consensus-dialog { width: min(960px, 100vw - 24px); padding: 0; overscroll-behavior: contain; overflow: auto; }
+.consensus-content { padding: 0 clamp(14px, 3vw, 26px) 18px; overflow-wrap: anywhere; }
+.consensus-dialog .report-heading { position: sticky; top: 0; z-index: 1; flex-wrap: nowrap; padding: 16px 0 10px; background: white; }
+.consensus-dialog .report-heading button { flex: none; }
+.consensus-overview { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: .83rem; color: var(--muted); }
+.consensus-overview b { color: var(--ink); }
+.consensus-overview span:last-child { margin-left: auto; font-size: .78rem; }
+.consensus-dialog h3 { margin: 20px 0 9px; font-size: .94rem; }
+.cost-bands { padding: 2px 14px; border-radius: 12px; background: var(--canvas); }
+.cost-bands > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; padding: 11px 0; font-size: .85rem; }
+.cost-bands > div + div { border-top: 1px solid var(--line); }
+.cost-bands dt { font-weight: 650; }
+.cost-bands dd { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: baseline; }
+.cost-bands strong { font-size: 1.06rem; }
+.cost-bands dd:last-child { margin-left: auto; font-size: .78rem; color: var(--muted); }
+.consensus-dialog .consensus-meta { margin-top: 7px; }
+.consensus-dialog .table-scroll { container-name: positions position-cards; }
+.consensus-positions :is(th, td) { padding-inline: 8px; }
+.consensus-positions a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; color: var(--blue); }
+.consensus-positions a:hover { text-decoration: underline; }
+.consensus-positions a small { color: var(--muted); background: var(--canvas); border: 1px solid var(--line); padding: 1px 4px; border-radius: 5px; font-weight: 500; }
+.consensus-dialog .report-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.consensus-dialog .button { color: white; background: var(--blue); border: 0; }
+.consensus-dialog .button:hover { background: #263e91; }
+@container position-cards (max-width: 839px) {
+  .mobile-ui .consensus-positions tbody tr { padding-inline: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .mobile-ui .consensus-positions tbody th { display: flex; align-items: center; grid-column: 1/3; }
+  .mobile-ui .consensus-positions tbody td:nth-child(2) { grid-area: 1/3; justify-self: end; }
+  .mobile-ui .consensus-positions tbody .pnl-cell { grid-area: 3/1; text-align: start; }
+  .mobile-ui .consensus-positions tbody .time-cell { grid-area: 3/2/auto/-1; }
+  .mobile-ui .consensus-positions tbody .time-cell::before, .mobile-ui .consensus-positions .time-cell small { display: block; margin-inline: 0; }
+}
+@media (max-width: 635px) {
+  .consensus-assets tbody th { height: 44px; }
+  .consensus-dialog .report-heading { padding: 9px 0; }
+  .consensus-dialog .report-heading h2 { font-size: 1rem; }
+  .consensus-overview span:last-child { margin-left: 0; }
+  .cost-bands > div { gap: 5px; }
+  .cost-bands dd:first-of-type { order: 1; width: 100%; }
+  .consensus-dialog .report-actions { gap: 4px 12px; }
+  .consensus-dialog :is(.report-trigger, .button, .consensus-positions a) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .consensus-dialog[open] { animation: show-consensus .15s ease-out; }
+  @keyframes show-consensus { from { opacity: 0; transform: translateY(6px); } }
+}

@@ -9,19 +9,21 @@ import { databaseAvailable, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
-type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" | "openedAt" | "closedAt" | "source">;
+type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" |
+  "currency" | "margin" | "marginEstimated" | "pnl" | "openedAt" | "closedAt" | "source">;
 type SavedPosition = {
   state: Reading["state"];
   checkedAt: string | null;
   updatedAt?: string;
   source?: Snapshot["source"];
+  account?: Snapshot["account"];
   positions?: PublicPosition[];
 };
 export type SavedPositions = Record<string, SavedPosition | undefined>;
 export type SnapshotCache = Pick<ReturnType<typeof getCache>, "get" | "set">;
 
 // The dashboard, simulations and Telegram inline queries share this saved snapshot.
-const cacheKey = "positions/public-snapshots/v4";
+const cacheKey = "positions/public-snapshots/v5";
 export const savedPositionCacheSeconds = 45;
 
 // OpenNext bundles the SSR module before Wrangler applies its entry-point aliases.
@@ -30,8 +32,10 @@ const snapshotCache = () => process.env.CF_ARCHIVE_READER === "1" ? workerCache(
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt, source }) =>
-      ({ instrument, side, quantity, unit, leverage, entry, price, openedAt, closedAt, ...(source && { source }) })) : undefined,
+    account: snapshot?.account,
+    positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({
+      instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
+    }) => ({ instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source })) : undefined,
   };
 }
 
@@ -62,7 +66,7 @@ export async function savedPositions(cache?: SnapshotCache) {
 export async function savedCloses(now: number, cache?: SnapshotCache) {
   const midnight = beijingMidnight(now);
   const days = [beijingDate(midnight - dayMs), beijingDate(midnight - 2 * dayMs)];
-  const key = "positions/consensus-close/v1/" + days[0];
+  const key = "positions/consensus-close/v2/" + days[0];
   const closes = { yesterday: {} as SavedPositions, previous: {} as SavedPositions };
   if (!databaseAvailable()) return closes;
   try {

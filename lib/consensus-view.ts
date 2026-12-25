@@ -1,10 +1,65 @@
-import type { Consensus } from "./consensus.ts";
+import type { Consensus, ConsensusTrader } from "./consensus.ts";
 import type { Report } from "./report-image.ts";
 import { beijingDate } from "./beijing-day.ts";
 import { siteUrl } from "./site.ts";
+import { fullNumber } from "./numbers.ts";
 
 type Summary = Consensus["current"];
-type Counts = Pick<Summary["instruments"][number], "long" | "short" | "both">;
+type Instrument = Summary["instruments"][number];
+type Counts = Pick<Instrument, "long" | "short" | "both">;
+
+export function summarizeConsensusCost(traders: readonly Pick<ConsensusTrader, "side" | "entryPrice">[]) {
+  function cost(side: ConsensusTrader["side"]) {
+    const prices = traders.flatMap(row => row.side === side && row.entryPrice != null &&
+      Number.isFinite(row.entryPrice) && row.entryPrice > 0 ? [row.entryPrice] : []);
+    const count = prices.length;
+    return {
+      count, min: count ? Math.min(...prices) : null, max: count ? Math.max(...prices) : null,
+      average: count ? prices.reduce((sum, price) => sum + price, 0) / count : null,
+    };
+  }
+  return { long: cost("long"), short: cost("short") };
+}
+
+const smallPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 7 });
+export function costPrice(price: number | null) {
+  if (price == null || !Number.isFinite(price) || price <= 0) return "—";
+  return (price < 100 ? smallPrice : fullNumber).format(price);
+}
+
+export function missingConsensusDetails({ traders = [], long, short, both }: Instrument) {
+  return new Set(traders.map(row => row.accountSlug)).size < long + short + both ||
+    traders.some(row => row.entryPrice == null && row.markPrice == null && row.unrealizedPnl == null && row.positionRatio == null);
+}
+
+export function consensusDetailView(item: Instrument, report: Report, en: boolean, t: (text: string) => string) {
+  const { instrument, traders = [], long, short, both } = item;
+  const costs = summarizeConsensusCost(traders);
+  const bands = (["long", "short"] as const).filter(side => item[side] || both).map(side => {
+    const { count, min, max, average } = costs[side];
+    const label = t(side === "long" ? "多头成本区间" : "空头成本区间");
+    const range = min === max ? costPrice(min) : costPrice(min) + " – " + costPrice(max);
+    const mean = count > 1 ? t("均值") + " " + costPrice(average) : "";
+    const estimate = traders.some(row => row.side === side && row.isEstimated) ? t("含成交推算") : "";
+    const samples = en ? `${count} valid ${count === 1 ? "entry" : "entries"}` : `${count} 笔有效`;
+    return { side, label, range, mean, estimate, samples };
+  });
+  let latest: ConsensusTrader | undefined;
+  for (const trader of traders) {
+    if (trader.markPrice != null && trader.markPrice > 0 && Number.isFinite(trader.markPrice) &&
+      (!latest || Date.parse(trader.updatedAt) > Date.parse(latest.updatedAt))) latest = trader;
+  }
+  const counts = en ? `${long} long · ${short} short` + (both ? ` · ${both} both sides` : "") :
+    `${long} 多 · ${short} 空` + (both ? ` · ${both} 双向` : "");
+  const url = new URL(report.href, siteUrl);
+  url.searchParams.set("asset", instrument);
+  const caption = [
+    `${instrument} ${t("多空共识")} · ${beijingDate(Number(report.at))}`, counts,
+    ...bands.map(band => [band.label + " " + band.range, band.mean, band.estimate].filter(Boolean).join(" · ")),
+    url.href, "TG @poswatch_live",
+  ].join("\n");
+  return { bands, latest, counts, caption };
+}
 
 export function consensusView(data: Summary, yesterday: boolean, en: boolean,
   t: (text: string) => string, time: (at: number) => string) {
@@ -67,5 +122,5 @@ export function consensusView(data: Summary, yesterday: boolean, en: boolean,
     account: period, title, label: scope, value, detail, source, timeLabel, at: asOf, href, caption,
     consensus: { yesterday, rows, range, comparison, column, metrics },
   };
-  return { title, metrics, detail, range, comparison, column, empty, rows, report };
+  return { title, metrics, detail, range, comparison, column, empty, rows, report, kinds };
 }

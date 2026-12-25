@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { beijingDate, beijingMidnight, dayMs } from "../lib/beijing-day.ts";
 import { summarizePositions } from "../lib/consensus.ts";
-import { consensusView } from "../lib/consensus-view.ts";
+import { consensusDetailView, consensusView, missingConsensusDetails, summarizeConsensusCost } from "../lib/consensus-view.ts";
+import { siteUrl } from "../lib/site.ts";
 import { savedCloses } from "../lib/saved-positions.ts";
 import { closeKey, consensusCloseDay } from "../lib/trader-archive.ts";
 import { renderReport } from "../lib/report-image.ts";
@@ -22,6 +23,59 @@ const eth = position("ETHUSDC", "short");
 const okx = { source: "OKX 公开接口" };
 const view = (data, yesterday = false, en = false) =>
   consensusView(data, yesterday, en, text => en ? english[text] ?? text : text, at => iso(at));
+const counts = ({ traders: _traders, ...row }) => row;
+
+test("consensus costs separate sides, give each valid entry equal weight and preserve single prices", () => {
+  const none = { count: 0, min: null, max: null, average: null };
+  const long = { side: "long", entryPrice: 0.000015 };
+  const single = { count: 1, min: long.entryPrice, max: long.entryPrice, average: long.entryPrice };
+  const shorts = [48800, 49413, 49000].map(entryPrice => ({ side: "short", entryPrice }));
+  const multiple = { count: 3, min: 48800, max: 49413, average: 49071 };
+  assert.deepEqual(summarizeConsensusCost([]), { long: none, short: none });
+  assert.deepEqual(summarizeConsensusCost([long]), { long: single, short: none });
+  assert.deepEqual(summarizeConsensusCost(shorts), { long: none, short: multiple });
+  const missing = [null, undefined, 0, -1, NaN, Infinity, "100"].map(entryPrice => ({ side: "short", entryPrice }));
+  assert.deepEqual(summarizeConsensusCost(missing), { long: none, short: none });
+  assert.deepEqual(summarizeConsensusCost([long, ...missing, ...shorts]), { long: single, short: multiple });
+});
+
+test("consensus details and share links use the selected snapshot, per-account ratios and latest valid mark", () => {
+  const short = { ...position("BTCUSDT", "short"), entry: 48800, price: 49000, currency: "USDT",
+    margin: 25, pnl: -200, openedAt: now - 120_000 };
+  const account = { equity: 200, currency: "USDT" };
+  const { current, yesterday } = summarizePositions({
+    "aoying-okx": snapshot([short], now, { ...okx, account }),
+    liuyuan: snapshot([{ ...short, entry: 49413, price: 49001, source: binanceReplaySource }], now,
+      { account: { ...account, currency: "USDC" }, updatedAt: iso(now - 60_000) }),
+    btc_xingchen: snapshot([{ ...btc, entry: 0, price: -1 }], now, { updatedAt: iso(now - 50_000) }),
+  }, now, { liuyuan: snapshot([{ ...btc, entry: 40000, price: 41000 }], midnight) });
+  const item = current.instruments[0];
+  assert.deepEqual(item.traders[0], {
+    accountSlug: "aoying", accountKey: "aoying-okx", traderName: "熬鹰", exchange: "OKX", side: "short",
+    entryPrice: 48800, markPrice: 49000, currency: "USDT", unrealizedPnl: -200, positionRatio: .125,
+    ratioEstimated: true, isEstimated: false, openedAt: short.openedAt, updatedAt: iso(now - 90_000),
+  });
+  assert.equal(item.traders[1].entryPrice, null);
+  assert.equal(item.traders[2].positionRatio, null);
+  const detail = consensusDetailView(item, view(current).report, false, s => s);
+  assert.equal(detail.latest.markPrice, 49001);
+  assert.equal(detail.caption, [
+    "BTC 多空共识 · 2026-12-14", "1 多 · 2 空", "多头成本区间 —", "空头成本区间 48,800 – 49,413 · 均值 49,106.5 · 含成交推算",
+    siteUrl + "/?asset=BTC#position-consensus", "TG @poswatch_live",
+  ].join("\n"));
+  const old = yesterday.instruments[0];
+  const report = view(yesterday, true, true).report;
+  const prior = consensusDetailView(old, report, true, s => english[s] ?? s);
+  assert.equal(prior.latest.markPrice, 41000);
+  assert.equal(prior.bands.length, 1);
+  assert.match(prior.caption, /Long entry range 40,000\n.*\?consensus=2026-12-13&asset=BTC#position-consensus/);
+  assert.doesNotMatch(prior.caption, /[\p{Script=Han}]|49,106|Mean/u);
+  const legacy = consensusDetailView(counts(old), report, true, s => english[s] ?? s);
+  assert.equal(missingConsensusDetails(counts(old)), true);
+  assert.equal(missingConsensusDetails(old), false);
+  assert.equal(legacy.latest, undefined);
+  assert.equal(legacy.bands[0].range, "—");
+});
 
 test("one vote per trader per asset, including repeated subpositions and cross-platform hedges", () => {
   const { current } = summarizePositions({
@@ -33,7 +87,8 @@ test("one vote per trader per asset, including repeated subpositions and cross-p
   assert.deepEqual([current.included, current.traders, current.unknown], [4, 3, 1]);
   assert.equal(current.accounts.length, 7);
   assert.equal(current.accounts.find(account => account.key === "btc_xingchen").flat, true);
-  assert.deepEqual(current.instruments, [
+  assert.deepEqual(current.instruments.map(row => row.traders.length), [4, 4]);
+  assert.deepEqual(current.instruments.map(counts), [
     { instrument: "BTC", long: 2, short: 0, both: 0, kind: "long", delta: null },
     { instrument: "ETH", long: 0, short: 1, both: 1, kind: "both", delta: null },
   ]);
@@ -101,7 +156,8 @@ test("compares both periods on common accounts and retains symbols that have gon
     liuyuan: snapshot([eth], midnight), chaodi_jiedao: snapshot([position("ANTUSDT", "long")], midnight),
   }, { liuyuan: snapshot([], midnight - dayMs) });
   assert.deepEqual([current.compared, yesterday.compared], [3, 1]);
-  assert.deepEqual(current.instruments, [
+  assert.deepEqual(current.instruments[1].traders, []);
+  assert.deepEqual(current.instruments.map(counts), [
     { instrument: "BTC", long: 2, short: 0, both: 0, kind: "long", delta: { long: 1, short: 0, both: -1 } },
     { instrument: "ETH", long: 0, short: 0, both: 0, kind: "flat", delta: { long: 0, short: -1, both: 0 } },
   ]);
@@ -142,15 +198,20 @@ test("closing cache changes at Beijing midnight, reads only the last two days an
     queries.push(params[0]);
     const { state, checkedAt, ...sample } = snapshot([], midnight);
     const packet = { checkedAt, current: { state, snapshot: sample } };
+    const detail = { ...sample, account: { equity: 100, currency: "USDT" },
+      positions: [{ ...btc, entry: .012345, price: .023456, pnl: 5, margin: 1.25, currency: "USDT" }] };
     return Response.json({
       fields: ["day", "feed_key", "packet"].map(name => ({ name, dataTypeID: name === "packet" ? 3802 : 25 })),
-      rows: [["2026-12-13", closeKey("liuyuan"), JSON.stringify(packet)]],
+      rows: [["2026-12-13", closeKey("liuyuan"), JSON.stringify(packet)],
+        ["2026-12-13", closeKey("btc_xingchen"), JSON.stringify({ checkedAt, current: { state, snapshot: detail } })]],
     });
   };
   const entries = new Map();
   const cache = { get: async key => entries.get(key), set: async (key, value) => entries.set(key, value) };
   assert.deepEqual((await savedCloses(now, cache)).yesterday.liuyuan.positions, []);
-  await savedCloses(now, cache);
+  const cached = await savedCloses(now, cache);
+  const [trader] = summarizePositions({}, now, cached.yesterday).yesterday.instruments[0].traders;
+  assert.deepEqual([trader.entryPrice, trader.markPrice, trader.positionRatio, trader.unrealizedPnl], [.012345, .023456, .0125, 5]);
   assert.deepEqual((await savedCloses(midnight + dayMs, cache)).previous.liuyuan.positions, []);
   assert.equal(queries.length, 2);
   assert.match(queries[0], /2026-12-13.*2026-12-12/);
