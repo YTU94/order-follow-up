@@ -1,15 +1,16 @@
 import { channels, profiles, type Channel, type Profile } from "./catalog.ts";
 import type { FollowPlatform } from "./position-follow.ts";
+import { siteName, siteUrl } from "./site-config.ts";
 
-export const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://linyi798.xyz";
-export const siteName = "熬鹰仓位观察";
+export { siteName, siteNameEn, siteUrl } from "./site-config.ts";
+
 export const siteDescription = "持仓方向、浮动盈亏与平仓历史，一处查看";
 export const myFollowsPath = "/my-follows";
 export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
 export type View = "overview" | "history" | "activity" | "sources";
 
 export function migrationTarget(hostname: string) {
-  return /\.vercel\.app\.?$/i.test(hostname) ? "https://linyi798.xyz" : null;
+  return /\.vercel\.app\.?$/i.test(hostname) && hostname !== new URL(siteUrl).hostname ? siteUrl : null;
 }
 
 export function pageHref(view: View, account = defaultProfile.key, channel: Channel["key"] = "x") {
@@ -86,7 +87,7 @@ export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s
 
 export function dashboardMetadata(view: View, profile: Profile, channel: Channel) {
   const positions = view === "overview" || view === "history";
-  const canonical = siteUrl + pageHref(view, positions ? profile.key : defaultProfile.key, channel.key);
+  const path = pageHref(view, positions ? profile.key : defaultProfile.key, channel.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" && profile.key === defaultProfile.key ?
     "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天和 Sky株式会社在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
@@ -94,5 +95,5 @@ export function dashboardMetadata(view: View, profile: Profile, channel: Channel
     view === "history" ? `按合约和方向查看${profile.name}在${profile.platform}的最近交易与仓位变动，核对${hasHistory(profile) ? "平仓记录、" : ""}开仓和加减仓的时间与来源。` :
     view === "activity" ? `浏览${channel.name}的${channel.kind === "post" ? "X 原帖" : channel.kind === "signal" ? "交易员信号" : "公开消息"}，按北京时间查看摘录、配图和来源。` :
     "了解公开仓位、平仓信号、收益和动态的来源，区分交易所结算记录、检测快照与估算数据。";
-  return { title, description, canonical };
+  return { title, description, path, canonical: siteUrl + path };
 }

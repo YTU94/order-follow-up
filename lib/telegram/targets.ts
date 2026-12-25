@@ -1,3 +1,4 @@
+import { siteOrigin } from "../site-config.ts";
 import { topics, topicPath } from "../topics.ts";
 
 export const subscriptionTargets = topics.filter(t => t.kind !== "strategy");
@@ -12,9 +13,9 @@ export function deepLink(id: string, bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT_
   return targetById(id) && bot && /^[a-z0-9_]{5,32}$/i.test(bot) ? `https://t.me/${bot}?start=sub_${id}` : null;
 }
 export function appLink(path: string) {
-  const base = new URL(process.env.NEXT_PUBLIC_APP_URL!);
+  const base = new URL(siteOrigin());
   const url = new URL(path, base);
-  if (!path.startsWith("/") || url.origin !== base.origin || !["http:","https:"].includes(base.protocol)) throw new Error("Invalid website link");
+  if (!path.startsWith("/") || url.origin !== base.origin) throw new Error("Invalid website link");
   return url.href;
 }
 export function targetLink(id: string) {

@@ -1,5 +1,5 @@
 import { encode } from "uqr";
-import { siteUrl } from "./site.ts";
+import { siteName, siteNameEn, siteUrl } from "./site.ts";
 import { beijingDate } from "./beijing-day.ts";
 
 export type Report = {
@@ -31,7 +31,7 @@ export async function renderReport(report: Report, language: "en" | "zh-CN") {
   background.addColorStop(0, "#142242"); background.addColorStop(1, "#334c84");
   ctx.fillStyle = background; ctx.fillRect(0, 0, 1200, canvas.height);
   ctx.fillStyle = "#9bb7ff"; ctx.fillRect(56, 49, 7, 34);
-  line(en ? "Aoying Position Watch" : "熬鹰仓位观察", 79, 78, 31, "#fff", 550, 700);
+  line(en ? siteNameEn : siteName, 79, 78, 31, "#fff", 550, 700);
   ctx.textAlign = "right";
   line(report.account, 1144, 78, 29, "#d5e4ff", 480);
   ctx.textAlign = "left";

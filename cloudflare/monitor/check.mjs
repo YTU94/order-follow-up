@@ -1,3 +1,4 @@
+import { siteName, siteUrl } from "../../lib/site-config.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -34,7 +35,7 @@ test("both production schedules use read-only health checks and persistent failu
   assert.deepEqual(config.triggers.crons, ["8,23,38,53 * * * *", "17 2 * * *"]);
   const seen = [];
   const request = t.mock.method(globalThis, "fetch", (url, init) => {
-    assert.equal(url.origin + url.pathname, "https://linyi798.xyz/api/health");
+    assert.equal(url.origin + url.pathname, siteUrl + "/api/health");
     assert.equal(init.method, undefined);
     const check = url.searchParams.get("check");
     seen.push(check);
@@ -48,6 +49,8 @@ test("both production schedules use read-only health checks and persistent failu
   await assert.rejects(worker.scheduled({ cron: config.triggers.crons[1] }, env), /Health check failed: archive/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, env.HEALTH_EMAIL);
-  assert.match(sent[0].text, /check=archive/);
+  assert.equal(sent[0].from, config.send_email[0].allowed_sender_addresses[0]);
+  assert.ok(sent[0].subject.includes(siteName));
+  assert.ok(sent[0].text.includes(siteUrl + "/api/health?check=archive"));
   assert.equal(request.mock.callCount(), 6);
 });

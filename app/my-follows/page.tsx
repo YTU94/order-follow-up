@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "../../lib/page-metadata";
 import { cookies } from "next/headers";
 import { profiles } from "../../lib/catalog";
 import { followBindingCookieNames, followSessionCookieNames } from "../../lib/follows/identity";
@@ -10,8 +11,8 @@ import { FollowWorkspace } from "./follow-workspace";
 import "./my-follows.css";
 
 export const metadata: Metadata = {
-  title: `我的跟单 | ${siteName}`,
-  description: "创建和管理模拟跟单，查看模拟盈亏及 Telegram 逃顶提醒。",
+  ...pageMetadata("/my-follows", `我的跟单 | ${siteName}`,
+    `创建和管理模拟跟单，查看模拟盈亏及 Telegram 逃顶提醒。`),
   robots: { index: false },
   referrer: "no-referrer",
 };

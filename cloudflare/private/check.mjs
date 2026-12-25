@@ -8,7 +8,7 @@ const worker = await unstable_dev("worker.mjs", {
   testScheduled: true,
   experimental: { disableExperimentalWarning: true },
   vars: {
-    PRIVATE_MODE: "production", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:18796",
+    PRIVATE_MODE: "production", SITE_URL: "http://127.0.0.1:18796",
     DATABASE_BACKEND: "neon",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "fixture_bot",
     CF_PRIVATE_DATABASE_URL: "postgresql://aoying_cf_private:fixture@fixture.invalid.neon.tech/test?sslmode=require",

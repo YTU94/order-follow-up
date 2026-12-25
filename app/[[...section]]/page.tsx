@@ -1,4 +1,5 @@
-import type { Metadata, ResolvingMetadata } from "next";
+import type { Metadata } from "next";
+import { pageMetadata } from "../../lib/page-metadata";
 import { notFound, permanentRedirect } from "next/navigation";
 import { findTopic } from "../../lib/topics";
 import { topicMetadata } from "../../lib/topic-route";
@@ -6,7 +7,7 @@ import { readTopic } from "../../lib/topic-data";
 import { TopicView } from "../topic-view";
 import Dashboard from "../dashboard";
 import { profiles } from "../../lib/catalog";
-import { dashboardMetadata, defaultProfile, historyTab, pageHref, resolveSection, siteName, siteUrl } from "../../lib/site";
+import { dashboardMetadata, defaultProfile, historyTab, pageHref, resolveSection, siteUrl } from "../../lib/site";
 import { activityFeed, overviewFeed, positionFeed } from "../../lib/upstream";
 import { readConsensus } from "../../lib/consensus";
 
@@ -33,17 +34,12 @@ async function readRoute({ params, searchParams }: RouteProps) {
   return { view, profile, channel, tab: view === "history" ? historyTab(profile, tab) : undefined };
 }
 
-export async function generateMetadata(props: RouteProps, parent: ResolvingMetadata): Promise<Metadata> {
+export async function generateMetadata(props: RouteProps): Promise<Metadata> {
   const topic = findTopic((await props.params).section ?? []);
   if (topic) return topicMetadata(topic);
   const { view, profile, channel } = await readRoute(props);
-  const { title, description, canonical } = dashboardMetadata(view, profile, channel);
-  const { openGraph, twitter } = await parent;
-  return {
-    description, alternates: { canonical },
-    openGraph: { type: "website", locale: "zh_CN", siteName, url: canonical, title, description, images: openGraph?.images },
-    twitter: { card: "summary_large_image", title, description, images: twitter?.images },
-  };
+  const { title, description, path } = dashboardMetadata(view, profile, channel);
+  return pageMetadata(path, title, description);
 }
 
 export default async function Page(props: RouteProps) {

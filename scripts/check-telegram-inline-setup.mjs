@@ -10,7 +10,7 @@ const menuCalls = ["getMyCommands", "getMyCommands", "setMyCommands", "getMyComm
 const env = {
   VERCEL_ENV: "production", DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture",
   TELEGRAM_BOT_TOKEN: "fixture-token", TELEGRAM_WEBHOOK_SECRET: "fixture_secret",
-  NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot", NEXT_PUBLIC_APP_URL: app,
+  NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot", SITE_URL: app,
 };
 
 function fixture(t, settings = {}) {

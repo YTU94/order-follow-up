@@ -9,7 +9,6 @@ import { profiles } from "../lib/catalog.ts";
 import { followExitEvents, messageFor, observationEvents } from "../lib/telegram/events.ts";
 import { simulatedPnl } from "../lib/follows/quotes.ts";
 
-process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
 
 test("margin shares use full precision and positive same-currency equity, even above 100%", () => {
   const sample = { account: accountEquity("0.12345", "USDT"), margin: 0.012345 };

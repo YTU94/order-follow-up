@@ -24,7 +24,6 @@
     "TG_CHANNEL_ENABLED": "true",
     "TG_CHANNEL_ID": "@poswatch_live",
     "DATABASE_BACKEND": "d1",
-    "NEXT_PUBLIC_APP_URL": "https://linyi798.xyz",
     "NEXT_PUBLIC_TELEGRAM_BOT_USERNAME": "positionWatchUp_bot"
   }
 }

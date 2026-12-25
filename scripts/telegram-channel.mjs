@@ -10,7 +10,6 @@ const id = values.channel, token = process.env.TELEGRAM_BOT_TOKEN;
 if (values.send && (values["dry-run"] || !id || !validChannelId(id) || !token || id.toLowerCase() === process.env.TG_CHANNEL_ID?.toLowerCase())) {
   throw Error("Use --send --channel @test_channel with TELEGRAM_BOT_TOKEN and a separate test channel.");
 }
-process.env.NEXT_PUBLIC_APP_URL ||= "https://linyi798.xyz";
 process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||= "positionWatchUp_bot";
 const now = Date.now(), at = new Date(now).toISOString(), source = "币安公开组合";
 const profile = profiles.find(p => p.key === "shuangfantian");

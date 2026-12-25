@@ -1,4 +1,5 @@
 "use client";
+import { feishuKeyword, tgChannelUrl } from "../../lib/site-config";
 import { number } from "../../lib/numbers";
 import { defaultDingTalkKeyword, maxDingTalkKeywordLength } from "../../lib/notifications/dingtalk";
 import type { NotificationProvider as Provider, WebhookResult } from "../../lib/notifications/providers";
@@ -207,7 +208,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const wechat = provider === "pushplus";
 
   const telegram = [
-    { icon: Radio, title: say("TG 异动频道", "TG alerts channel"), href: process.env.NEXT_PUBLIC_TG_CHANNEL_URL,
+    { icon: Radio, title: say("TG 异动频道", "TG alerts channel"), href: tgChannelUrl,
       description: say("单向播报关键异动和每日多空共识战报，减少打扰。", "Key position changes and daily consensus reports. Broadcasts only.") },
     { icon: MessagesSquare, title: say("TG 交流群（讨论组）", "TG discussion group"), href: process.env.NEXT_PUBLIC_TG_GROUP_URL,
       description: say("讨论行情、交流策略，提名想追踪的交易员。", "Discuss markets, share strategies and nominate traders to track.") },
@@ -270,7 +271,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
                   autoCapitalize="none" spellCheck={false} aria-describedby="notification-secret-hint" />
                 <span id="notification-secret-hint" className="notification-hint">{provider === "dingtalk"
                   ? say("仅用关键词时留空。开启加签时请同时填写地址和密钥。", "Leave blank for keyword-only bots. For signed webhooks, enter both URL and secret.")
-                  : say("加签机器人需同时填写地址和密钥。关键词校验请添加「持仓观察」。", "For signed webhooks, enter both URL and secret. For keyword checks, allow “持仓观察”.")}</span>
+                  : say(`加签机器人需同时填写地址和密钥。关键词校验请添加「${feishuKeyword}」。`, `For signed webhooks, enter both URL and secret. For keyword checks, allow “${feishuKeyword}”.`)}</span>
               </label>}
               <div className="notification-full notification-panel-title">
                 <div className="segments" role="group" aria-label={say("监控对象", "Watch target")}>

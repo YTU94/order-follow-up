@@ -1,28 +1,30 @@
-# 熬鹰仓位观察
+# 仓位观察 · PosWatch
 
 在一个看板里查看币安和 OKX 交易员的公开合约仓位、加减仓过程与平仓历史。可以按交易员或标的订阅异动，也可以用虚拟本金记录跟单表现。网站不代用户下单。
 
-[打开看板](https://linyi798.xyz/) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
+[站点配置](lib/site-config.ts) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
 
-> 正式域名为 **[linyi798.xyz](https://linyi798.xyz/)**。在 `*.vercel.app` 打开网页时，点击迁移提示中的「确定」会进入新站首页。浏览器不会跨域复制 Cookie 和本地记录，旧站订阅仍可能继续推送，迁移时请先核对已有订阅。
+> 正式域名由 `SITE_URL` 指定，默认值见[站点配置](lib/site-config.ts)。在 `*.vercel.app` 打开网页时，点击迁移提示中的「确定」会进入新站首页。浏览器不会跨域复制 Cookie 和本地记录，旧站订阅仍可能继续推送，迁移时请先核对已有订阅。
+
+查看当前配置的看板地址，在仓库根目录运行 `node --input-type=module -e 'import { siteUrl } from "./lib/site-config.ts"; console.log(siteUrl)'`。下表路径均相对于该地址。
 
 ## 功能入口
 
 | 入口 | 可以做什么 |
 | --- | --- |
-| [仓位概览](https://linyi798.xyz/) | 切换账户，按合约和方向筛选持仓，查看资金占比、多空共识和持仓过程，生成战报。 |
-| [交易历史](https://linyi798.xyz/history) | 在平仓记录、[最近交易](https://linyi798.xyz/history?tab=trades)和[仓位变动](https://linyi798.xyz/history?tab=changes)之间切换，按合约和方向筛选。 |
-| [公开动态](https://linyi798.xyz/activity) | 浏览 X 原帖、群消息和交易员信号，按时间轴核对发言与仓位变化。 |
-| [通知渠道](https://linyi798.xyz/notifications) | 选择多位交易员或一个标的，设置仓位数量变动阈值，发送测试通知。 |
-| [我的跟单](https://linyi798.xyz/my-follows) | 从持仓行点击「我跟了」，保存模拟仓位、跟踪盈亏或开启逃顶提醒。 |
-| [申请追踪交易员](https://linyi798.xyz/request-trader) | 提交币安交易员完整名称或 OKX 带单员代码，查看历史申请与提交次数。 |
-| [数据来源](https://linyi798.xyz/sources) | 从页脚进入，核对公开账户、原帖和数据覆盖范围。 |
+| 仓位概览 `/` | 切换账户，按合约和方向筛选持仓，查看资金占比、多空共识和持仓过程，生成战报。 |
+| 交易历史 `/history` | 在平仓记录、最近交易 `/history?tab=trades` 和仓位变动 `/history?tab=changes` 之间切换，按合约和方向筛选。 |
+| 公开动态 `/activity` | 浏览 X 原帖、群消息和交易员信号，按时间轴核对发言与仓位变化。 |
+| 通知渠道 `/notifications` | 选择多位交易员或一个标的，设置仓位数量变动阈值，发送测试通知。 |
+| 我的跟单 `/my-follows` | 从持仓行点击「我跟了」，保存模拟仓位、跟踪盈亏或开启逃顶提醒。 |
+| 申请追踪交易员 `/request-trader` | 提交币安交易员完整名称或 OKX 带单员代码，查看历史申请与提交次数。 |
+| 数据来源 `/sources` | 从页脚进入，核对公开账户、原帖和数据覆盖范围。 |
 
 ### 搜索入口
 
-可按[标的](https://linyi798.xyz/watch/btc)、[交易员](https://linyi798.xyz/trader/aoying)或[仓位方向](https://linyi798.xyz/strategy/short)进入专题。专题展示各账户最近一页历史。要继续翻页，可通过 `?account=` 进入指定账户的看板，例如[熬鹰的 OKX 交易历史](https://linyi798.xyz/history?account=aoying-okx)。
+可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。专题展示各账户最近一页历史。要继续翻页，可通过 `?account=` 进入指定账户的看板，例如熬鹰的 OKX 交易历史 `/history?account=aoying-okx`。
 
-公开页面提供服务端 HTML、规范网址和分享摘要。[站点地图](https://linyi798.xyz/sitemap.xml) 列出公开页面，[llms.txt](https://linyi798.xyz/llms.txt) 汇总栏目与口径，[robots.txt](https://linyi798.xyz/robots.txt) 声明抓取规则。
+公开页面提供服务端 HTML、规范网址和分享摘要。站点地图 `/sitemap.xml` 列出公开页面，`/llms.txt` 汇总栏目与口径，`/robots.txt` 声明抓取规则。
 
 ## 运行和验证
 
@@ -32,6 +34,8 @@
 npm ci
 npm run dev
 ```
+
+公开网址、中英文品牌和 Telegram 频道统一读取 [站点配置](lib/site-config.ts)。覆盖默认值可设置 `SITE_URL`、`SITE_NAME_ZH`、`SITE_NAME_EN` 和 `TG_CHANNEL_URL`。变更后重新构建，独立服务见[部署说明](MAINTENANCE.md#环境变量与数据库)。
 
 需要本地配置时，在仓库根目录用 `(umask 077; cp -n .env.example .env.local)` 创建私有文件。只在 `.env.local` 填值，已有文件会保留。
 
@@ -45,7 +49,7 @@ npm run dev
 | `npm run build:cf` | 为正式站生成 OpenNext 网页 Worker 和分享图资源。 |
 | `npm run build:pages` | 为 Pages 备用入口运行检查并构建分享图资源。 |
 
-检查正式站时运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，检查公开页面、接口、持仓过程和分享图。详见[分环境验证](MAINTENANCE.md#分环境验证)。
+检查正式站时运行 `node scripts/verify-live.mjs site d1`，检查公开页面、接口、持仓过程和分享图。详见[分环境验证](MAINTENANCE.md#分环境验证)。
 
 ## 数据来源与存储
 
@@ -63,14 +67,14 @@ npm run dev
 - **仓位资金占比** = 单仓保证金 ÷ 同一合约账户的权益 × 100%。汇总卡片合计该账户的全部公开持仓，筛选不改变合计或分母。分母排除跟单资金，浮亏可能使占比超过 100%。
 - **`≈` 表示估算值或监测值**，缺少有效数据或币种不一致时显示 `—`。币安使用[带单保证金余额](https://www.binance.com/en/support/faq/detail/54aa6d3b43bc4f6eb4a3a6e3aea40acd)，不重复计入浮盈。适用的线性合约缺少保证金时按绝对数量 × 标记价 ÷ 杠杆估算。OKX 取仓位保证金及同账户有效监测权益。
 - **多空共识**按标的统计独立交易员，同一人跨平台去重。至少两人同向且无人反向才算共识。双向、分歧和单人持仓单独显示。空仓计入覆盖数，未披露方向或标的的仓位不计人数。
-- **人数变化**以北京时间午夜前的最后一份有效快照为基准。当前与昨天结束时比较，昨天与前天结束时比较。只比较两期均有效、来源相同且披露完整的账户，再按交易员去重。缺少基准时不推算，可在[共识接口](https://linyi798.xyz/api/consensus)查看样本时间和覆盖范围。
+- **人数变化**以北京时间午夜前的最后一份有效快照为基准。当前与昨天结束时比较，昨天与前天结束时比较。只比较两期均有效、来源相同且披露完整的账户，再按交易员去重。缺少基准时不推算，可在共识接口 `/api/consensus` 查看样本时间和覆盖范围。
 - **提交次数**按平台和交易员 ID 合并。每次核验通过且尚未纳入追踪的提名计一次，按次数和最近提交时间降序排列。旧版仅保存首次申请的记录从 1 次起算。
 
 Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存持仓结构变化及每日样本，`position_events` 保存平仓和异动，`watch_daily` 保存日归档和共识基准。详见[采集与数据精度](MAINTENANCE.md#采集与数据精度)。
 
 ## 仓位异动通知
 
-在仓位概览或专题点击「订阅异动」，也可以直接进入[通知渠道](https://linyi798.xyz/notifications)。网页渠道无需 Telegram 登录。开仓记为 +100%，平仓记为 −100%，加减仓按相对上次持仓的数量变化计算。首次观察、切换来源或采样间隔超过 30 分钟时只建立新基准。
+在仓位概览或专题点击「订阅异动」，也可以直接进入通知渠道 `/notifications`。网页渠道无需 Telegram 登录。开仓记为 +100%，平仓记为 −100%，加减仓按相对上次持仓的数量变化计算。首次观察、切换来源或采样间隔超过 30 分钟时只建立新基准。
 
 ### 飞书、钉钉、微信、Discord 和 Bark 通知
 
@@ -92,7 +96,7 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 
 在 [@positionWatchUp_bot](https://t.me/positionWatchUp_bot) 私聊发送 `/list` 查看订阅，`/open_notif` 开启全量通知，`/close_notif` 暂停该私聊的仓位推送和模拟跟单提醒。
 
-[通知渠道](https://linyi798.xyz/notifications)提供三种 Telegram 入口。[异动频道 @poswatch_live](https://t.me/poswatch_live) 单向播报关键仓位变化、多空共识和每日战报。交流群用于讨论行情和提名交易员。Bot 私聊可按交易员或标的定制提醒。公开链接未配置的入口会标明状态。
+通知渠道 `/notifications` 提供三种 Telegram 入口。[异动频道 @poswatch_live](https://t.me/poswatch_live) 单向播报关键仓位变化、多空共识和每日战报。交流群用于讨论行情和提名交易员。Bot 私聊可按交易员或标的定制提醒。公开链接未配置的入口会标明状态。
 
 「TG 订阅」优先打开已配置的频道，未配置时仍打开原专题的 Bot 私聊。只关注特定交易员或标的时，点「订阅异动」后选择「TG 机器人」，也可以点频道消息中的「定制专属提醒」并在私聊点 Start。专题默认阈值为 5%，可改为 10% 或 20%，冷却 15 分钟。全量模式跳过专题阈值和冷却。
 

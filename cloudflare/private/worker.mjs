@@ -1,3 +1,4 @@
+import { siteUrl } from "../../lib/site-config.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import * as analytics from "../../app/api/analytics/route.ts";
 import * as login from "../../app/api/notifications/login/route.ts";
@@ -112,9 +113,9 @@ export default class PrivateApi extends WorkerEntrypoint {
   async fetch(request) {
     const url = new URL(request.url);
     // The original Workers hostname is also used by the Pages service binding.
-    if (url.origin !== this.env.NEXT_PUBLIC_APP_URL && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
+    if (url.origin !== siteUrl && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
       return reject(403);
-    if (url.pathname === legacyDatabasePath && url.origin === this.env.NEXT_PUBLIC_APP_URL) {
+    if (url.pathname === legacyDatabasePath && url.origin === siteUrl) {
       return legacyDatabaseRequest(this.env,request);
     }
     if (!ready(this.env)) return reject(503);

@@ -1,6 +1,6 @@
 import { AnalyticsPreferences } from "./analytics-preferences";
 import type { Metadata } from "next";
-import { siteDescription, siteName, siteUrl } from "../lib/site";
+import { siteUrl } from "../lib/site";
 import { DomainNotice } from "./domain-notice";
 import { ReportProvider } from "./report-button";
 import { LanguageProvider } from "./language";
@@ -12,10 +12,7 @@ import "./select.css";
 export const viewport = { viewportFit: "cover" };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || siteUrl),
-  description: siteDescription,
-  openGraph: { type: "website", locale: "zh_CN", siteName, title: siteName, description: siteDescription },
-  twitter: { card: "summary_large_image", title: siteName, description: siteDescription },
+  metadataBase: new URL(siteUrl),
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

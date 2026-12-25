@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
+import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
 import { profiles, channels } from '../lib/catalog.ts';
 import { defaultProfile, hasHistory, pageTitle, resolveSection, siteUrl } from '../lib/site.ts';
 
-const base = new URL(process.argv[2] ?? 'http://localhost:3000');
+const base = new URL(process.argv[2] === 'site' ? siteUrl : process.argv[2] ?? 'http://localhost:3000');
 const expectedArchive = process.argv[3];
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
+function checkMetadata(html, path) {
+  const canonical = new URL(path, siteUrl).href;
+  const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+  assert.ok(title?.endsWith(" | " + siteName), path);
+  assert.equal(html.match(/<title>/g)?.length, 1, path);
+  const meta = key => html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]+)"`))?.[1];
+  assert.equal(new URL(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).href, canonical, path);
+  assert.equal(new URL(meta("og:url")).href, canonical, path);
+  assert.equal(meta("og:site_name"), siteName, path);
+  assert.equal(meta("og:title"), title, path);
+  assert.ok(meta("description"), path);
+  assert.equal(meta("og:description"), meta("description"), path);
+  assert.equal(meta("twitter:card"), "summary_large_image", path);
+  for (const tag of ["og:image", "twitter:image"]) assert.equal(new URL(meta(tag)).origin, siteUrl, path);
+}
 async function checkShareImages(html, path) {
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   const images = await Promise.all(['og', 'twitter'].map(async (kind) => {
@@ -31,13 +47,13 @@ async function checkShareImages(html, path) {
 const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
-if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
+if (base.origin === siteUrl || base.hostname === "aywatch.pages.dev") {
   const history = await get("/request-trader");
   assert.equal(history.status, 200);
   const page = await history.text();
+  checkMetadata(page, "/request-trader");
   assert.match(page, /id="request-history-title"/);
   assert.doesNotMatch(page, /暂时无法读取申请记录/);
-  assert.equal(new URL(homeHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).origin, siteUrl);
   assert.ok(!homeHtml.includes("aoying-position-watch.yuanjiankang94.workers.dev"));
   assert.doesNotMatch(homeHtml, /static\.cloudflareinsights\.com|\/_vercel\/(?:insights|speed-insights)/);
   for (const path of ["position-follows", "trader-requests", "health?check=polls", "health?check=archive"]) {
@@ -48,7 +64,9 @@ if (["linyi798.xyz", "aywatch.pages.dev"].includes(base.hostname)) {
     await response.body?.cancel();
   }
 }
-assert.match(homeHtml, /熬鹰仓位观察/);
+checkMetadata(homeHtml, "/");
+assert.ok(homeHtml.includes(`<h1 id="title">${siteName}</h1>`));
+assert.match(homeHtml, /href="\/trader\/aoying"[^>]*>熬鹰持仓</);
 assert.match(homeHtml, /class="overview-intro"[^]*?id="position-consensus"/);
 assert.doesNotMatch(homeHtml, /class="position-changes"/);
 const consensus = await get('/api/consensus');
@@ -83,15 +101,23 @@ assert.equal((await get('/api/activity?channel=anything')).status, 400);
 const sitemap = await (await get('/sitemap.xml')).text();
 assert.ok(sitemap.includes('/activity/statements</loc>') && sitemap.includes('/sources</loc>'));
 assert.ok(!sitemap.includes('#'));
+const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
+assert.ok(locations.every(url => new URL(url).origin === siteUrl));
+assert.equal(new Set(locations).size, locations.length);
+assert.ok(locations.includes(siteUrl + "/request-trader"));
+assert.ok(!locations.some(url => /\/(notifications|my-follows)/.test(url)));
 for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu', 'liuyuan_private']) {
   assert.ok(!sitemap.includes('account=' + removed) && !sitemap.includes('/trader/' + removed));
 }
-assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/[^\s]+\/sitemap\.xml/);
-assert.ok((await (await get('/llms.txt')).text()).includes('/sources'));
+assert.ok((await (await get('/robots.txt')).text()).includes("Sitemap: " + siteUrl + "/sitemap.xml"));
+const llms = await (await get('/llms.txt')).text();
+assert.ok(llms.includes(siteUrl + '/sources') && llms.includes(`${siteName} (${siteNameEn})`));
 for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows', '我的跟单']]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
+  checkMetadata(html, path);
+  assert.match(html, /name="robots" content="noindex/);
   const nav = html.match(/<nav class="navigation"[^>]*>(.*?)<\/nav>/s)?.[1];
   const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
   assert.equal(current?.length, 1, path);
@@ -113,13 +139,15 @@ for (const path of ['/sources', '/activity/shuqin', '/?account=liuyuan', '/histo
   const html = await response.text();
   if (path === '/sources') {
     assert.ok(html.includes('5108371059752839168'));
+    assert.match(html, /不构成投资建议/);
+    for (const link of [officialX, developerTelegram, tgChannelUrl].filter(Boolean)) assert.ok(html.includes(`href="${link}"`));
     assert.doesNotMatch(html, /t\.me\/s\/|Telegram @/);
   }
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
   const url = new URL(path, base);
   const tab = url.searchParams.get('tab');
   url.searchParams.delete('tab');
-  assert.equal(canonical, siteUrl + url.pathname + url.search);
+  checkMetadata(html, url.pathname + url.search);
   const { view, channel } = resolveSection(url.pathname.split('/').filter(Boolean));
   if (view === 'history') {
     const label = tab === 'trades' ? '最近交易' : tab === 'changes' ? '仓位变动' : '平仓记录';
@@ -150,7 +178,8 @@ for (const path of ["/watch/btc", "/trader/aoying", "/strategy/short"]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.ok(html.includes('href="' + siteUrl + path + '"'));
+  checkMetadata(html, path);
+  if (path === "/trader/aoying") assert.match(html, /<h1>熬鹰持仓/);
   assert.match(html, /<h1>[^<]+<\/h1>/);
   assert.ok(!(await checkShareImages(html, path)).equals(homeImage));
 }

@@ -1,3 +1,4 @@
+import { siteNameEn, siteUrl } from "./site-config.ts";
 import assert from "node:assert/strict";
 import { rememberStatement } from "./statement-source.ts";
 import type { ActivitySource } from "./catalog.ts";
@@ -27,7 +28,7 @@ async function request(url: string, accept: string, signal: AbortSignal, limits:
   const host = new URL(url).hostname;
   if (limits[host] > Date.now()) throw new Error("Source cooling down");
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal,
-    headers: { Accept: accept, "User-Agent": "AoyingPositionWatch/1.0 (+https://linyi798.xyz/sources)" } });
+    headers: { Accept: accept, "User-Agent": `${siteNameEn.replace(/[^a-z0-9_-]/gi, "")}/1.0 (+${siteUrl}/sources)` } });
   if (response.status === 429) {
     const retry = response.headers.get("Retry-After")?.trim() ?? "";
     const until = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);

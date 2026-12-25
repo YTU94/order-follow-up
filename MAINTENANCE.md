@@ -1,4 +1,4 @@
-# 熬鹰仓位观察维护手册
+# 仓位观察维护手册
 
 [返回项目首页](README.md) · [数据库](#环境变量与数据库) · [验证](#分环境验证) · [健康检查](#生产健康检查) · [补录动态](#补录公开动态) · [Telegram](#telegram-配置与检查) · [部署与回退](cloudflare/site/README.md)
 
@@ -19,8 +19,14 @@
 | 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。旧站定时任务也用它鉴权。 |
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
 | Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
-| 公开链接 | `NEXT_PUBLIC_APP_URL` 指向对应部署的入口。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
+| 公开链接 | `SITE_URL` 只含协议和主机，生产环境使用 HTTPS。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
 | 可选邀请入口 | `NEXT_PUBLIC_BINANCE_REFERRAL_CODE`、`NEXT_PUBLIC_OKX_REFERRAL_CODE` 分别控制两个平台的邀请链接。 |
+
+### 公开站点配置
+
+[默认配置](lib/site-config.ts)供 Next.js、Worker 和 Node 脚本共用。网页构建仅公开 `SITE_URL`、`SITE_NAME_ZH`、`SITE_NAME_EN` 和经校验的 `TG_CHANNEL_URL` 等公开值。未设置频道时使用官方频道，显式置空可关闭链接。频道的投递目标仍由私有服务的 `TG_CHANNEL_ID` 和发送权限控制。
+
+换域名只需修改共享发布环境的 `SITE_URL`。在同一环境重新构建网页和分享图，并将该值传给各独立服务。网页发布脚本已传入，独立 Worker 发布时在原 Wrangler 命令追加 `--var "SITE_URL:$SITE_URL"`。品牌覆盖同理。原端 Vercel 的 `NEXT_PUBLIC_APP_URL` 仅用于回调自身，不能改成新站。域名绑定、证书、Telegram Webhook 注册和已验证的发信域名由平台单独管理。切换时按[发布手册](cloudflare/site/README.md#发布与采集交接)核对。
 
 ### 新建 PostgreSQL 业务表
 
@@ -60,7 +66,7 @@ PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表
 | 网页、定时器与 Pages | `node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs cloudflare/pages/check.mjs` |
 | 私有 API | `node cloudflare/private/check.mjs` 使用本地 Worker 和测试配置。 |
 | 本地站点 | `npm start` 后另开终端执行 `node scripts/verify-live.mjs http://localhost:3000`。需要可用的账户快照、历史和动态。 |
-| 正式站 | `node scripts/verify-live.mjs https://linyi798.xyz d1` 同时核对规范网址、接口来源和健康检查。 |
+| 正式站 | `node scripts/verify-live.mjs site d1` 同时核对规范网址、接口来源和健康检查。 |
 | D1 事务与切换 | `node --test cloudflare/database/check.mjs cloudflare/database/check-runtime.mjs` 使用隔离 D1。 |
 | Cloudflare 构建与发布预检 | 参见[构建和核对](cloudflare/site/README.md#构建和核对)。网页使用根目录的 [wrangler.jsonc](wrangler.jsonc)，采集与私有服务各自发布。 |
 
@@ -83,16 +89,16 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 [独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
 
-独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发信域为 `health.linyi798.xyz`。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
+独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发件地址须保留[已核验的白名单](cloudflare/monitor/wrangler.jsonc)。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
 
 网页发布由 Workers Builds 使用[部署脚本](scripts/deploy-site.sh)核对构建提交、版本、流量和正式域名。失败时查看构建日志，定时巡检故障通过独立运维邮箱告警。若需临时恢复双跑，通过 PR 恢复[原工作流](https://github.com/YTU94/order-follow-up/blob/8037833e83ca7c5ffce4c4610bbe6eeb84e3cb0c/.github/workflows/production-health.yml)，无需改动采集归属。
 
 | 检查 | 如何判断 |
 | --- | --- |
-| [币安采集停更](https://linyi798.xyz/api/health?check=collectors) | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
-| [账户采集](https://linyi798.xyz/api/health?check=traders) | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
-| [连续轮询](https://linyi798.xyz/api/health?check=polls) | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
-| [每日归档](https://linyi798.xyz/api/health?check=archive) | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
+| 币安采集停更 `/api/health?check=collectors` | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
+| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
+| 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
+| 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
 
 HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。
 
@@ -145,7 +151,7 @@ node scripts/repair-btc7875.mjs --backfill
 
 [频道配置与验收](TELEGRAM-NOTIFICATIONS.md#频道配置与验收)单独管理私有 Worker 的频道开关、D1 基线、日报时间和网页公开链接。生产配置启用 [@poswatch_live](https://t.me/poswatch_live)，沿用现有 Bot，无需重新注册 Webhook。未配置开关的环境默认关闭。可运行 `node --test scripts/check-telegram-channel.mjs` 验证隔离的 SQLite 和模拟 Telegram 发送。
 
-正式站的 Webhook 为 `https://linyi798.xyz/api/telegram/webhook`。测试请使用独立 Bot。`scripts/register-telegram.mjs` 根据 `NEXT_PUBLIC_APP_URL` 生成地址，先核对环境变量，再运行只读检查。
+正式站的 Webhook 为 `${SITE_URL}/api/telegram/webhook`。测试请使用独立 Bot。`scripts/register-telegram.mjs` 根据 `SITE_URL` 生成地址，先核对环境变量，再运行只读检查。
 
 ```sh
 node --env-file=.env.local scripts/register-telegram.mjs --check

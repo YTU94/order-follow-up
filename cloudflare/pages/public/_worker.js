@@ -10,7 +10,7 @@ export default {
     if (request.method === "POST" && request.headers.get("Origin") !== site)
       return new Response(null, { status: 403 });
 
-    // Serve the covers built with the Pages hostname, without rendering PNGs on each request.
+    // Serve the covers built with the canonical hostname, without rendering PNGs on each request.
     const cover = url.pathname.match(/^\/(watch|trader)\/([\w-]+)\/(?:opengraph|twitter)-image$/) ??
       url.pathname.match(/^\/cards\/(watch|trader|strategy)\/([\w-]+)$/);
     if (request.method !== "POST" && (cover || /^\/(?:opengraph|twitter)-image$/.test(url.pathname))) {

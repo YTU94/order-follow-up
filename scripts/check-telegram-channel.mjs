@@ -10,7 +10,7 @@ import { channelSettings, channelTick, reportDue } from "../lib/telegram/channel
 import { positionMessage, sendChannelMessage } from "../lib/telegram/channel-message.ts";
 import { processUpdate } from "../lib/telegram/webhook.ts";
 
-process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
+process.env.SITE_URL = "https://example.com";
 process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME = "example_bot";
 const env = { TG_CHANNEL_ENABLED: "true", TG_CHANNEL_ID: "@test_channel", TELEGRAM_BOT_TOKEN: "fixture" };
 const start = Date.parse("2026-12-24T00:59:00Z");
@@ -62,6 +62,7 @@ test("opt-in, channel id, daily Beijing schedule and dry-run", () => {
   assert.equal(reportDue("0 9,21 * * *", start + 721 * 60000), true);
   const preview = JSON.parse(execFileSync(process.execPath, ["scripts/telegram-channel.mjs", "--dry-run"], { encoding: "utf8" }));
   assert.equal(preview.length, 2);
+  for (const message of preview) assert.equal(new URL(message.reply_markup.inline_keyboard[0][0].url).origin, process.env.SITE_URL);
   assert.match(preview[1].text, /SOL 1\(-1\) \/ 1\(\+1\)/);
   assert.ok(preview.every(p => p.text.startsWith("【模拟测试】") && p.reply_markup.inline_keyboard.flat().length === 2));
 });
@@ -178,6 +179,7 @@ test("daily report once per slot, photo 400 falls back to identical text", async
   await tick(1, 1);
   await tick(1, 1);
   assert.deepEqual(calls.map(c => c.method), ["sendPhoto", "sendMessage"]);
+  assert.equal(new URL(calls[0].photo).origin, process.env.SITE_URL);
   assert.match(calls[0].photo, /\/cards\/consensus\/[a-f0-9]{20}$/);
   assert.match(calls[0].caption, /每日多空共识战报/);
   assert.equal(calls[1].text, calls[0].caption);

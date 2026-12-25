@@ -10,7 +10,6 @@ import { deliverAlerts, deliverFollowExits } from "../lib/telegram/notifier.ts";
 import { deliverWebhooks } from "../lib/notifications/delivery.ts";
 import { encryptCredentials } from "../lib/notifications/credentials.ts";
 
-process.env.NEXT_PUBLIC_APP_URL ||= "https://example.com";
 const target = targetById("aoying");
 assert.equal(deepLink(target.slug, "positionWatchUp_bot"), "https://t.me/positionWatchUp_bot?start=sub_aoying");
 assert.equal(parseAction("threshold_btc_xingchen_20",true).threshold,20);

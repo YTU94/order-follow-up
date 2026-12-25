@@ -20,7 +20,7 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
     coverage: monitoredCoverage,
   },
   aoying: {
-    title: "熬鹰资本持仓查询：币安与 OKX 历史交易记录",
+    title: "熬鹰持仓查询与币安、OKX 历史交易记录",
     summary: "对照熬鹰资本（@thankUcrypto）在币安和 OKX 的最新公开仓位，查看合约方向、数量与近期平仓。两边的账户分别统计，更新时间以各平台为准。",
     trading: "熬鹰在币安组合简介里提到使用较高杠杆，组合也标有 TradFi。下方记录可按合约核对方向和已披露的杠杆。",
     coverage: "币安平仓以公开交易信号为主。OKX 优先读取交易所公开带单记录，监测数据单独标注来源。",

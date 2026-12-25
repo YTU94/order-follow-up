@@ -118,12 +118,6 @@ test("Liuyuan uses shared archive cursors, ignores unrelated events and resets a
     const rows = last.snapshot.positions ?? last.snapshot.changes;
     assert.deepEqual(rows.map(row => [row.id, row.source]), [["1", source]]);
   }
-  const base = process.env.NEXT_PUBLIC_APP_URL;
-  process.env.NEXT_PUBLIC_APP_URL = "https://example.org";
-  t.after(() => {
-    if (base === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
-    else process.env.NEXT_PUBLIC_APP_URL = base;
-  });
   const before = { source: "previous", at: new Date(start).toISOString(),
     holdings: [{ instrument: "BTCUSDT", side: "short", unit: "BTC", quantity: 2 }] };
   const after = { source: "公开监测快照", at: new Date(start + 60_000).toISOString(), holdings: [] };
@@ -133,8 +127,6 @@ test("Liuyuan uses shared archive cursors, ignores unrelated events and resets a
 
 test("Telegram renews its tick beyond message retention and resumes collection when Neon recovers", async t => {
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  const previousAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-  process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
   t.mock.timers.enable({ apis: ["Date"], now: start });
   const queued = [];
   t.mock.module("@vercel/queue", { namedExports: { QueueClient: class {
@@ -148,8 +140,6 @@ test("Telegram renews its tick beyond message retention and resumes collection w
   const originalFetch = neonConfig.fetchFunction;
   t.after(() => {
     neonConfig.fetchFunction = originalFetch;
-    if (previousAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
-    else process.env.NEXT_PUBLIC_APP_URL = previousAppUrl;
   });
 
   let databaseAvailable = false;

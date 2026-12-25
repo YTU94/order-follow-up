@@ -1,3 +1,4 @@
+import { siteUrl } from "../lib/site-config.ts";
 import {
   acceptsTelegramUpdates, inlinePlaceholder, readTelegramCommands, syncTelegramCommands, telegramSetupApi, telegramUpdateTypes,
 } from "../lib/telegram/configure-inline.ts";
@@ -8,7 +9,7 @@ const username = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
 const api = (method, body) => telegramSetupApi(token, method, body);
 try {
   if (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret) || !username) throw new Error("Missing or invalid Telegram configuration");
-  const url = new URL("/api/telegram/webhook",process.env.NEXT_PUBLIC_APP_URL);
+  const url = new URL("/api/telegram/webhook", siteUrl);
   if (url.protocol !== "https:") throw new Error("The webhook must have a public HTTPS URL");
   let bot = await api("getMe");
   if (bot.username.toLowerCase() !== username.toLowerCase()) throw new Error("Configured username does not match the token");

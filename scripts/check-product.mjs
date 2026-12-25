@@ -178,7 +178,7 @@ test("Cloudflare owns opt-in, signed batches and withdrawal, old origin can only
     queries.push(JSON.parse(body).query);
     return Response.json({ fields:[{name:"accepted",dataTypeID:16}], rows:[["t"]] });
   };
-  const origin = "https://linyi798.xyz";
+  const origin = "https://positions.example.com";
   const post = (data,cookie="") => POST(new Request(origin+"/api/analytics", {
     method:"POST", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify(data),
   }));

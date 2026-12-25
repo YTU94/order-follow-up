@@ -87,6 +87,6 @@ PGDATABASE=isolated_restore psql -X --set=ON_ERROR_STOP=1 --file=/path/to/recove
 1. 在隔离 D1 导入 `snapshot.mjs seed <清单> <快照 SQL> <输出 SQL>` 的输出，回导后用 `verify-runtime` 对照所有业务列和主键，另查 `sqlite_sequence`、通知设备序列及 `PRAGMA foreign_key_check`。三类 Worker 均通过项目构建和打包预检。
 2. 提前上传私有和采集 Worker 的 D1 版本并记录当前生产版本。旧端用同一提交部署到 Vercel 的待提升版本，保留生产队列、定时器及旧域名配置。在 Cloudflare 私有 Worker 和 Vercel 分别配置同一随机中继密钥。
 3. 使用 `source-control.mjs hold <所有者文件>` 保存原归属并让旧任务停止续排。等待租约和旧端执行窗口结束，通过 `inspect` 核对。使用 `freeze` 锁住源表写入和浏览器设备序列。以此时点重新抓取一致快照并导入正式 D1 `aoying-position-watch-d1`，复核所有表及序列。D1 的写入开关初始关闭。
-4. 切换私有服务与采集版本，提升 Vercel 目标版本。网页按主线发布流程启用 D1，核对归档接口的 `X-Aoying-Source` 为 `d1`。核对线上读路径后执行 `activate-sql` 生成的 SQL，恢复原任务归属并开放写入。等待轮询和五户币安成交簿推进，再用 `node scripts/verify-live.mjs https://linyi798.xyz d1` 验收。
+4. 切换私有服务与采集版本，提升 Vercel 目标版本。网页按主线发布流程启用 D1，核对归档接口的 `X-Aoying-Source` 为 `d1`。核对线上读路径后执行 `activate-sql` 生成的 SQL，恢复原任务归属并开放写入。等待轮询和五户币安成交簿推进，再用 `node scripts/verify-live.mjs site d1` 验收。
 
 开放 D1 写入前需要回退时，先恢复已记录的各端版本，并通过 `source-control.mjs resume-source <所有者文件>` 恢复 Neon 的写入权限、设备序列和任务归属。临时文件按受限权限保存至验收结束。

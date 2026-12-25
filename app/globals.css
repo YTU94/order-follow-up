@@ -207,9 +207,9 @@ button:disabled { cursor: wait; opacity: .66; }
 .source-matrix h3 { font-size: 1rem; }
 .source-matrix p { margin-top: 5px; color: var(--muted); font-size: .938rem; line-height: 1.65; }
 .source-links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 9px; }
-.footer { display: flex; justify-content: space-between; gap: 15px; padding: 19px 2px 11px; color: var(--muted); font-size: .813rem; }
+.footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 15px; padding: 19px 2px 11px; color: var(--muted); font-size: .813rem; }
 .footer span { display: flex; align-items: center; gap: 6px; }
-.footer-links { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.footer-links { display: flex; margin-left: auto; align-items: center; gap: 14px; white-space: nowrap; }
 .footer a, .footer .privacy-link { font-size: inherit; }
 .footer .privacy-link { background: none; border: none; padding: 10px 0; margin-block: -10px; }
 @media(max-width: 375px) {

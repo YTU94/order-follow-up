@@ -1,3 +1,5 @@
+import { siteUrl } from "../../lib/site-config.ts";
+
 // Keep serialized copies: restoring market precision mutates the returned object.
 const slot = Symbol.for("aoying-position-watch/public-snapshot-cache");
 const entries = globalThis[slot] ??= new Map();
@@ -6,8 +8,7 @@ const expiresHeader = "X-Aoying-Snapshot-Expires";
 
 function cacheUrl(key) {
   const backend = process.env.DATABASE_BACKEND === "d1" ? "d1" : "neon";
-  return new URL("/.aoying-snapshots/" + backend + "/" + encodeURIComponent(key),
-    process.env.NEXT_PUBLIC_APP_URL || "https://linyi798.xyz").href;
+  return new URL("/.aoying-snapshots/" + backend + "/" + encodeURIComponent(key), siteUrl).href;
 }
 
 function remember(url, entry) {

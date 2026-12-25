@@ -8,7 +8,8 @@ node -e 'if (require("./.open-next/release.json").sha !== process.env.WORKERS_CI
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if ! npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc >"$log" 2>&1; then
+origin=$(node --input-type=module -e 'import { siteUrl } from "./lib/site-config.ts"; console.log(siteUrl)')
+if ! npx wrangler deploy --no-autoconfig --keep-vars --var "SITE_URL:$origin" -c wrangler.jsonc >"$log" 2>&1; then
   cat "$log" >&2
   exit 1
 fi

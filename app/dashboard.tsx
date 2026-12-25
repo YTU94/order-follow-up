@@ -7,6 +7,7 @@ import { switchTrader } from "../lib/analytics/client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
+import { developerTelegram, officialX, tgChannelUrl } from "../lib/site-config";
 import { traderSlug } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
@@ -15,11 +16,11 @@ import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import { mergeChanges, type Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
-import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, siteName, siteUrl, type View } from "../lib/site";
+import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, positionLabel, siteName, siteNameEn, siteUrl, type View } from "../lib/site";
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, Check, ChevronDown, CircleDollarSign, Database, History,
+  Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History, ShieldCheck,
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
@@ -52,8 +53,13 @@ function Metric({ icon: Icon, label, value, unit, tone, detail, children }: {
 function Sources() {
   const { t } = useLanguage();
   return <section className="dashboard-section" aria-labelledby="source-title">
-    <div className="section-heading"><h2 id="source-title">{t("数据来源")}</h2></div>
+    <div className="section-heading"><h2 id="source-title">{t("数据来源与口径")}</h2></div>
     <div className="panel source-matrix">
+      <article><span className="icon-tile blue"><Clock3 size={18} /></span><div>
+        <h3>{t("更新频率")}</h3>
+        <p>{t("通常每分钟检查一次仓位，每 4 分钟检查一次交易历史，每 2 分钟检查一次 X 动态。来源或缓存可能延迟，请以各账户的更新时间为准。")}</p>
+        <p>{t("读取失败时会标明快照已过期或数据暂不可用。未公开或缺失的数据不代表空仓。")}</p>
+      </div></article>
       <article><span className="icon-tile blue"><History size={18} /></span><div>
         <h3>{t("跟单 · 最新交易记录")}</h3><p>{t("优先使用交易平台公开的跟单记录。开仓时间优先取平台仓位历史，其次用成交数量与持仓核对。无法确认时保留缺失标记。")}</p>
         <div className="source-links">{profiles.map(profile => <OriginLink key={profile.key} href={profile.url}>
@@ -69,12 +75,22 @@ function Sources() {
         <div className="source-links"><OriginLink href={defaultProfile.url}>{t("查看平台账户")}</OriginLink></div>
       </div><Status tone="blue" text={t("交易所直连")} /></article>
       <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("币安未公开持仓时，使用可用的公开监测快照。熬鹰币安另有公开交易信号。快照变化按同源数据计算，监测平仓显示检测时间、标记价和浮盈。")}</p>
+        <p>{t("推算仓位依据公开成交和仓位历史还原。两次快照之间的交易可能遗漏，估算盈亏可能与实际结算不同。")}</p>
         <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
         <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
         <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink><OriginLink href={starChannel.source}>{t("btc星辰 X 主页")}</OriginLink></div>
       </div><Status tone="blue" text={t("原帖索引")} /></article>
+      <article><span className="icon-tile violet"><ShieldCheck size={18} /></span><div>
+        <h3>{t("风险提示与官方入口")}</h3>
+        <p>{t("本站仅整理公开信息，不构成投资建议。历史表现不代表未来收益。")}</p>
+        <div className="source-links">
+          <OriginLink href={officialX}>{t("官方 X")} · @y_jianking</OriginLink>
+          {tgChannelUrl && <OriginLink href={tgChannelUrl}>{t("官方 Telegram 频道")}</OriginLink>}
+          <OriginLink href={developerTelegram}>{t("联系开发者")} · @linyi017</OriginLink>
+        </div>
+      </div></article>
     </div>
   </section>;
 }
@@ -106,7 +122,7 @@ function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile
       ['meta[property="og:url"]', canonical],
     ]) document.querySelectorAll<HTMLMetaElement>(selector).forEach(tag => { tag.content = content; });
   }, [canonical, description, title]);
-  const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: "Aoying Position Watch" };
+  const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: siteNameEn };
   const webpage = { "@type": view === "sources" ? "AboutPage" : "CollectionPage", url: canonical, name: title, description,
     inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(view === "activity" ? { isBasedOn: channel.source } : {}) };
   return <>{noindex && <meta name="robots" content="noindex, follow" />}
@@ -254,10 +270,12 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
 
   const hero = view !== "activity" && <DashboardHero
     title={view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
-      selected.key === defaultProfile.key ? t("熬鹰仓位观察") : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
-    description={t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
-      "按合约和方向核对交易时间、仓位变化与平仓结果。" : selected.key === defaultProfile.key ?
-      "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>
+      selected.key === defaultProfile.key ? t(siteName) : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
+    description={view === "overview" && selected.key === defaultProfile.key ? <>
+      {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}{" "}
+      <Link prefetch={false} className="text-link" href={`/trader/${traderSlug(defaultProfile)}`}>{positionLabel(defaultProfile.name, t)}</Link>
+    </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
+      "按合约和方向核对交易时间、仓位变化与平仓结果。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
   </DashboardHero>;
 
