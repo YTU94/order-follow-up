@@ -138,4 +138,4 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 2. 在分支上运行 `npm run build` 和相关回归，推送该分支并发起 PR。验收后合并到 `main`，由 Cloudflare Workers Builds 自动构建并发布网页 Worker。禁止直推主干、追加空提交或调整 CI 来触发发布。
 3. 切到已合并的提交，核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
 
-私有服务、采集器和 Pages 各自发布。旧部署上的采集任务以 `cf_jobs.owner` 为准，退役步骤见[交接与回退](cloudflare/site/README.md#交接与回退)。
+私有服务、采集器和 Pages 各自发布。[独立 Node.js 服务](services/binance-reader/)仅从币安读取公开数据，Cloudflare 负责调度、归档、申请核验和通知。采集任务以 `cf_jobs.owner` 为准，退役步骤见[交接与回退](cloudflare/site/README.md#交接与回退)。

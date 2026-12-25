@@ -52,3 +52,34 @@ test("unclaimed slots cannot run and a failed slot is recorded without reporting
   assert.equal(await runJob(sql, "x", 3, work), "skipped");
   assert.equal(calls,1);
 });
+
+test("Cloudflare replay shares one signed snapshot, preserves cursors and rejects unavailable data", async t => {
+  const { collectPositions } = await import("../../lib/upstream.ts");
+  const profile = profiles.find(p => p.key === "sky");
+  t.mock.property(process,"env",{CF_COLLECTOR:"1",BN_READER_KEY:"af".repeat(32)});
+  const calls = [];
+  let failed = false;
+  t.mock.method(globalThis,"fetch",async (url,opts)=>{
+    assert.equal(url,"https://aoying-binance-reader.vercel.app/api/binance");
+    const query = JSON.parse(opts.body);
+    calls.push([query.op,query.pageNumber]);
+    if (failed) return new Response(null,{status:502});
+    const now = query.at;
+    const row = {symbol:"ETHUSDT",side:"Long",opened:now-5000,closed:null,status:"Partially Closed",
+      closedVolume:1,updateTime:now-1000,leverage:5,avgCost:123};
+    return Response.json({...query,version:1,sampledAt:now,
+      detail:{leadPortfolioId:query.id,portfolioType:"PUBLIC",positionShow:false},
+      orders:[{total:0,list:[]}],periods:[{total:1,list:[row]}],performance:{timeRange:"30D",roi:2},
+      marks:[{symbol:"ETHUSDT",markPrice:175,time:now}],history:{total:101,list:[row]}});
+  });
+  const first = await collectPositions(profile,"current");
+  assert.equal(first.state,"fresh");
+  assert.equal(first.snapshot.positions[0].price,175);
+  assert.equal(first.snapshot.performance.rate,0.02);
+  assert.equal((await collectPositions(profile,"history","binance:2")).state,"fresh");
+  assert.deepEqual(calls,[["snapshot",undefined],["history",2]]);
+  failed = true;
+  for (const feed of ["current","history"]) {
+    assert.deepEqual(await collectPositions(profile,feed),{state:"unavailable",snapshot:null});
+  }
+});

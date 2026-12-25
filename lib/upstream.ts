@@ -1,6 +1,7 @@
 import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
+import { readBinance } from "./binance-reader.mjs";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeBookKey, tradeTrace, type BookReading } from "./copy-trades.ts";
 import { priceChanges } from "./order-evidence.ts";
 import { collectXPosts, publicXItems, xRefreshSeconds, type XChannel, type XReading } from "./x-posts.ts";
@@ -108,10 +109,16 @@ async function copyHistory(id: string, type: "order-history" | "position-history
   return response.json();
 }
 
-async function copyPeriods(profile: Profile, id: string) {
+type ReaderSnapshot = { sampledAt: number; detail: unknown; orders: unknown[]; periods: unknown[];
+  performance: unknown; positions?: unknown; marks?: unknown };
+const publicResponse = (data: unknown) => ({ code: "000000", success: true, data });
+
+async function copyPeriods(profile: Profile, id: string, sample?: ReaderSnapshot) {
   const size = 200;
-  const first = await copyHistory(id, "position-history", size);
+  const read = (page: number) => sample ? publicResponse(sample.periods[page-1]) : copyHistory(id, "position-history", size, page);
+  const first = await read(1);
   const periods = binancePeriods(first, profile.reconstructPositions);
+  if (sample && periods.length !== binanceHistoryPage(first, size).list.length) throw Error("Invalid Binance periods");
   if (!profile.reconstructPositions) return { periods };
   const { list, total } = binanceHistoryPage(first, size);
   // shortcut: cap history reads at three pages per tick, use archived closes for larger portfolios if needed.
@@ -120,7 +127,7 @@ async function copyPeriods(profile: Profile, id: string) {
   const olderPeriods = [];
   try {
     for (let page = 2; rows.length < total; page++) {
-      const payload = await copyHistory(id, "position-history", size, page);
+      const payload = await read(page);
       const older = binanceHistoryPage(payload, size, page);
       if (older.total !== total) throw Error("Binance history changed during pagination");
       rows.push(...older.list);
@@ -129,32 +136,43 @@ async function copyPeriods(profile: Profile, id: string) {
     if (rows.length > size && new Set(rows.map(row => row?.positionId)).size !== total) {
       throw Error("Binance history pages overlap");
     }
+    if (sample && periods.length + olderPeriods.length !== total) throw Error("Incomplete Binance periods");
     const closed30d = binanceClosed30d(rows, new Date().toISOString());
     return { periods: [...periods, ...olderPeriods], completePeriods: true, closed30d };
-  } catch {
+  } catch (error) {
+    if (sample) throw error;
     // Partial history can still support an anchored replay, but not a win rate.
     return { periods, completePeriods: total <= size };
   }
 }
 
 // Current positions, the changes panel and on-demand lifecycles share one account-specific book.
-export function copyTradeFeed(profile: Profile) {
+export function copyTradeFeed(profile: Profile, load?: (size: number) => Promise<ReaderSnapshot>) {
   const id = portfolioId(profile);
   return storedFeed<BookReading>(tradeBookKey(profile.key), 110, async previous => {
     try {
-      if (!/^\d{1,19}$/.test(id) || !(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
+      if (!/^\d{1,19}$/.test(id) || (!load && !(await visibility(id)).publicProfile)) return { state: "unsupported", snapshot: null };
       const last = previous?.snapshot;
       // Binance can reject consecutive requests to order-history for the same portfolio.
-      const incremental = last && (!profile.reconstructPositions || last.completePeriods !== undefined) && Date.now() - last.fullAt < 3_600_000;
+      const incremental = last && (!profile.reconstructPositions ||
+        (last.completePeriods !== undefined && (!load || last.periods.length <= 200))) && Date.now() - last.fullAt < 3_600_000;
       const size = incremental ? 20 : 200;
-      const firstPage = await copyHistory(id, "order-history", size);
+      const sample = await load?.(size);
+      const firstPage = sample ? publicResponse(sample.orders[0]) : await copyHistory(id, "order-history", size);
+      if (sample && incremental && profile.reconstructPositions &&
+          binanceHistoryPage(publicResponse(sample.periods[0]), 200).total > 200) {
+        // The incremental response only carries one history page. Refill on the next tick.
+        return { state: "stale", snapshot: { ...last, fullAt: 0 } };
+      }
       let trades = binanceTrades(firstPage);
-      const total = profile.reconstructPositions ? binanceHistoryPage(firstPage, size).total : 0;
+      const total = profile.reconstructPositions || sample ? binanceHistoryPage(firstPage, size).total : 0;
       if (last?.trades.length && (!trades.length || trades[0].at < last.trades[0].at)) return { state: "stale", snapshot: last };
       if (incremental) {
         // JSONB does not preserve the original property order. Compare the actual records.
         if (isDeepStrictEqual(trades, last.trades.slice(0, size))) {
-          return { state: "fresh", snapshot: { ...last, checkedAt: Date.now() } };
+          // A close can become visible after the last fill. Refresh periods even when orders are unchanged.
+          const history = sample ? await copyPeriods(profile, id, sample) : {};
+          return { state: "fresh", snapshot: { ...last, ...history, checkedAt: Date.now() } };
         }
         // Only append old orders if the overlap is exact. Otherwise refill on the next tick.
         const overlap = trades.findIndex(t => t.at <= last.trades[0]?.at);
@@ -165,16 +183,16 @@ export function copyTradeFeed(profile: Profile) {
         }
       }
       // shortcut: retain at most three pages, increase the window if a longer replay is needed.
-      for (let page = 2; !incremental && page <= 3 && total > (page - 1) * size; page++) {
-        await setTimeout(2000);
-        const older = await copyHistory(id, "order-history", size, page);
+      for (let page = 2; profile.reconstructPositions && !incremental && page <= 3 && total > (page - 1) * size; page++) {
+        if (!sample) await setTimeout(2000);
+        const older = sample ? publicResponse(sample.orders[page-1]) : await copyHistory(id, "order-history", size, page);
         const rows = binanceTrades(older);
         if (binanceHistoryPage(older, size, page).total !== total || (rows[0]?.at ?? 0) > (trades.at(-1)?.at ?? Infinity)) {
           throw Error("Binance orders changed during pagination");
         }
         trades.push(...rows);
       }
-      const history = await copyPeriods(profile, id).catch(() => null);
+      const history = sample ? await copyPeriods(profile, id, sample) : await copyPeriods(profile, id).catch(() => null);
       if (profile.reconstructPositions && !history) throw Error("Binance reconstruction needs position history");
       const now = Date.now();
       return { state: "fresh", snapshot: { trades, periods: [], ...history, checkedAt: now, fullAt: !history || incremental ? 0 : now } };
@@ -206,26 +224,65 @@ async function monitoredPerformance(profile: Profile): Promise<Performance | und
   }
 }
 
-async function binanceCurrent(profile: Profile, book?: Promise<BookReading | null>) {
+async function binanceCurrent(profile: Profile, book?: Promise<BookReading | null>, sample?: ReaderSnapshot) {
   const id = portfolioId(profile);
   // A stale metadata cache must not supply the denominator for a new position snapshot.
-  const portfolio = await visibility(id, 0);
+  const portfolio = sample ? binanceVisibility(publicResponse(sample.detail), id) : await visibility(id, 0);
   if (!portfolio.positions) {
     if (!portfolio.publicProfile || !profile.reconstructPositions || !book) return;
     const reading = await book;
     if (reading?.state !== "fresh" || reading.snapshot.completePeriods === undefined) throw Error("Binance reconstruction needs fresh replay history");
-    const marks = await json("https://www.binance.com/fapi/v1/premiumIndex", 0, 3000).catch(() => null);
+    const marks = sample ? sample.marks : await json("https://www.binance.com/fapi/v1/premiumIndex", 0, 3000).catch(() => null);
     return binanceReconstructedPositions(reading.snapshot, portfolio.account, marks);
   }
-  const payload = await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
+  const payload = sample ? publicResponse(sample.positions) : await json(binance + "friendly/future/copy-trade/lead-data/positions?portfolioId=" + id, 0, 3500);
   return binancePositions(payload, new Date().toISOString(), portfolio.account);
 }
 
-// Keep the exchange-only source on its existing collector. Only the archive owner derives events.
+// One signed snapshot per job. A cached book still needs current account data and marks.
+async function readerFeeds(profile: Profile, owns?: () => Promise<boolean>) {
+  const id = portfolioId(profile);
+  let pending: Promise<ReaderSnapshot> | undefined;
+  const load = (size: number) => pending ??= readBinance(process.env, { op: "snapshot", id, size }).then(async sample => {
+    if (owns && !await owns()) throw Error("Supplement lease changed");
+    const detail = binanceVisibility(publicResponse(sample.detail), id);
+    if (!detail.publicProfile || typeof sample.detail.positionShow !== "boolean" ||
+        (detail.positions && !Array.isArray(sample.positions)) ||
+        (!detail.positions && profile.reconstructPositions && !Array.isArray(sample.marks))) throw Error("Invalid Binance source");
+    return sample;
+  });
+  const book = await copyTradeFeed(profile, load);
+  if (book.state !== "fresh") throw Error("Binance trade book delayed");
+  const sample = await load(20);
+  const performance = binancePerformance(publicResponse(sample.performance), new Date(sample.sampledAt).toISOString());
+  const current = await binanceCurrent(profile, Promise.resolve(book), sample);
+  if (profile.reconstructPositions && (!current?.snapshot || current.snapshot.positions.some(p => p.price === null)))
+    throw Error("Incomplete Binance replay");
+  if (current?.snapshot) {
+    current.snapshot.performance = performance;
+    if (profile.reconstructPositions) current.snapshot.closed30d = book.snapshot.closed30d;
+    if (current.snapshot.source !== binanceReplaySource) enrichOpenings(current.snapshot, book.snapshot);
+  }
+  return { current, performance };
+}
+
+// Supplements never create archive events or deliver notifications.
 const exchangeKey = (profile: Profile) => "positions/" + profile.key + "/binance-public";
 type ExchangePacket = { state: "fresh" | "stale"; snapshot: { current?: Reading; performance?: Performance; checkedAt: number } }
   | { state: "unavailable"; snapshot: null };
-export async function refreshBinancePublic(profile: Profile) {
+export async function refreshBinancePublic(profile: Profile, owns?: () => Promise<boolean>) {
+  if (process.env.CF_COLLECTOR === "1") {
+    if (!owns) throw Error("Supplement lease required");
+    const packet = await storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
+      try {
+        const feeds = await readerFeeds(profile, owns);
+        return { state: "fresh", snapshot: { ...feeds, checkedAt: Date.now() } };
+      } catch {
+        return { state: "unavailable", snapshot: null };
+      }
+    });
+    return { book: packet.state, performance: packet.state === "fresh" && Boolean(packet.snapshot?.performance) };
+  }
   const [book, packet] = await Promise.all([
     copyTradeFeed(profile),
     storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
@@ -261,8 +318,12 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string, book
   if (feed === "history" && profile.source === "binance") {
     if (cursor && !binanceHistoryCursor.test(cursor)) throw new Error("Invalid Binance history cursor");
     const id = portfolioId(profile);
-    if (!(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
     const page = cursor ? Number(cursor.slice("binance:".length)) : 1;
+    if (process.env.CF_COLLECTOR === "1") {
+      const sample = await readBinance(process.env, { op: "history", id, pageNumber: page });
+      return binanceHistory(publicResponse(sample.history), new Date(sample.sampledAt).toISOString(), page);
+    }
+    if (!(await visibility(id)).publicProfile) return { state: "unsupported", snapshot: null };
     const payload = await copyHistory(id, "position-history", binanceHistoryPageSize, page);
     return binanceHistory(payload, new Date().toISOString(), page);
   }
@@ -301,8 +362,10 @@ async function readPositions(profile: Profile, feed: Feed, cursor?: string, book
 
 export async function collectPositions(profile: Profile, feed: Feed, cursor?: string): Promise<Reading> {
   try {
-    if (feed === "current" && profile.platform === "币安" && profile.source !== "binance" &&
-        process.env.CF_COLLECTOR === "1") return await monitoredBinance(profile);
+    if (feed === "current" && profile.platform === "币安" && process.env.CF_COLLECTOR === "1") {
+      if (profile.source !== "binance") return await monitoredBinance(profile);
+      return (await readerFeeds(profile)).current ?? { state: "unavailable", snapshot: null };
+    }
     const book = feed === "current" && profile.platform === "币安" ? copyTradeFeed(profile).catch(() => null) : undefined;
     const [reading, roi, copyTrades] = await Promise.all([
       readPositions(profile, feed, cursor, book),

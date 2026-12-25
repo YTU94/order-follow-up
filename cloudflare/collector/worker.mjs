@@ -5,10 +5,10 @@ import { d1, statement as st } from "../../lib/d1.ts";
 import { hasChanges, hasHistory } from "../../lib/site.ts";
 import { traderProgress } from "../../lib/trader-archive.ts";
 import { collectTrader } from "../../lib/trader-collector.ts";
-import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshXActivity } from "../../lib/upstream.ts";
+import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshBinancePublic, refreshXActivity } from "../../lib/upstream.ts";
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
-import { compareLegacyJob, jobs, recoverTraders, runJob, validRole } from "./jobs.mjs";
+import { compareLegacyJob, jobs, recoverTraders, runJob, supplementOwned, validRole } from "./jobs.mjs";
 import { scope } from "./runtime.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 
@@ -16,6 +16,17 @@ function enabled(env) {
   return env.COLLECTOR_MODE === "production" && !env.DATABASE_URL && !env.TELEGRAM_BOT_TOKEN &&
     (env.DATABASE_BACKEND === "d1" ? Boolean(env.D1_COLLECTOR) : validRole(env.CF_COLLECTOR_DATABASE_URL, "aoying_cf_collector") &&
       env.CF_COLLECTOR_DATABASE_URL === process.env.DATABASE_URL);
+}
+
+async function supplement(profile, slot) {
+  const owns = () => supplementOwned(profile, slot);
+  try {
+    if (!await owns()) return;
+    const { book, performance } = await refreshBinancePublic(profile, owns);
+    if (book !== "fresh" || !performance) console.warn("Binance supplement delayed", profile.key);
+  } catch {
+    console.warn("Binance supplement failed", profile.key);
+  }
 }
 
 export class Collector extends WorkerEntrypoint {
@@ -56,7 +67,10 @@ export class Collector extends WorkerEntrypoint {
       const profile = profiles.find(p => p.key === job);
       const previous = await traderProgress(profile);
       if (!previous) throw Error("No committed baseline");
-      const result = await collectTrader(profile, previous);
+      // Preserve the monitor and hold the lease until both reads finish, including on failure.
+      const [primary] = await Promise.allSettled([collectTrader(profile, previous), supplement(profile, slot)]);
+      if (primary.status === "rejected") throw primary.reason;
+      const result = primary.value;
       if (!result.saved) return "conflict";
       if (hasHistory(profile) && result.history !== "fresh") return "history_delayed";
       return result.current;
@@ -98,7 +112,7 @@ export default {
       return sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (
         job IN (SELECT value FROM json_each(${JSON.stringify(due)})) OR (slot=-1 AND job IN (SELECT value FROM json_each(${JSON.stringify(initial)})))
         OR (job='trader-recovery' AND EXISTS (SELECT 1 FROM cf_jobs WHERE owner='vercel' AND
-          (job='shuangfantian' OR (job LIKE 'binance/%' AND substr(job,9) IN (SELECT job FROM cf_jobs WHERE owner='cloudflare'))))
+          (job IN ('shuangfantian','sky') OR (job LIKE 'binance/%' AND substr(job,9) IN (SELECT job FROM cf_jobs WHERE owner='cloudflare'))))
           AND (slot=-1 OR NOT EXISTS (SELECT 1 FROM watch_feed WHERE feed_key='job/trader-archive-schedule'
             AND refresh_after>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-15 seconds')))))`) :
         db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
