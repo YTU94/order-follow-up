@@ -1,3 +1,4 @@
+import { defaultSiteUrl, siteName, siteUrl } from "../../lib/site-config.ts";
 import { profiles } from "../../lib/catalog.ts";
 
 const collectors = profiles.filter(p => p.platform === "币安");
@@ -29,7 +30,7 @@ export function validate(check, data, release, now = Date.now()) {
 }
 
 export async function verify(check, release) {
-  const url = new URL("https://linyi798.xyz/api/health");
+  const url = new URL("/api/health", siteUrl);
   url.searchParams.set("check", check);
   if (release) url.searchParams.set("sha", release.sha);
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000) });
@@ -44,11 +45,11 @@ export async function verify(check, release) {
 
 export async function alert(env, checks) {
   await env.EMAIL.send({
-    from: "monitor@health.linyi798.xyz",
+    from: `monitor@health.${new URL(defaultSiteUrl).hostname}`,
     to: env.HEALTH_EMAIL,
-    subject: "[熬鹰仓位观察] " + checks.join("、") + " 健康检查失败",
+    subject: `[${siteName}] ` + checks.join("、") + " 健康检查失败",
     text: new Date().toISOString() + " 重试后仍未通过，请检查以下接口和监控 Worker 日志。\n" +
-      checks.map(check => "https://linyi798.xyz/api/health?check=" + check).join("\n"),
+      checks.map(check => siteUrl + "/api/health?check=" + check).join("\n"),
   });
 }
 

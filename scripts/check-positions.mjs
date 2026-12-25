@@ -220,7 +220,7 @@ assert.equal(feeds.get('0'), refreshed);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { exchangeRegistrationHref, migrationTarget, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { siteUrl, exchangeRegistrationHref, migrationTarget, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -363,9 +363,19 @@ for (const channel of siteChannels) {
   assert.equal(resolveSection(url.split("/").filter(Boolean)).channel.key, channel.key);
 }
 assert.equal(pageHref("activity", undefined, "x"), "/activity");
-assert.equal(migrationTarget("aoying-position-watch.vercel.app"), "https://linyi798.xyz");
-assert.equal(migrationTarget("preview.vercel.app."), "https://linyi798.xyz");
-for (const host of ["linyi798.xyz", "localhost", "notvercel.app", "preview.vercel.app.example.org"]) {
+const { siteOrigin, publicTelegramUrl, siteName, siteNameEn } = await import("../lib/site-config.ts");
+const { english } = await import("../lib/english.ts");
+assert.equal(english[siteName], siteNameEn);
+assert.equal(siteOrigin("https://example.org/"), "https://example.org");
+for (const value of ["javascript:alert(1)", "http://example.org", "https://user@example.org", "https://example.org/path", "https://example.org/?token=x", "https://example.org/#fragment"]) {
+  assert.throws(() => siteOrigin(value));
+}
+assert.equal(publicTelegramUrl("https://t.me/example_bot"), "https://t.me/example_bot");
+assert.equal(publicTelegramUrl("https://t.me/example_bot?token=x"), "");
+assert.equal(publicTelegramUrl(""), "");
+assert.equal(migrationTarget("aoying-position-watch.vercel.app"), siteUrl);
+assert.equal(migrationTarget("preview.vercel.app."), siteUrl);
+for (const host of [new URL(siteUrl).hostname, "localhost", "notvercel.app", "preview.vercel.app.example.org"]) {
   assert.equal(migrationTarget(host), null);
 }
 assert.equal(resolveSection(["activity", "unknown"]), null);

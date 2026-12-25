@@ -96,8 +96,8 @@ async function enableInline(token: string, secret: string, username: string, url
 
 export async function configureTelegramBot() {
   const { VERCEL_ENV, DATABASE_URL, TELEGRAM_BOT_TOKEN: token, TELEGRAM_WEBHOOK_SECRET: secret,
-    NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: username, NEXT_PUBLIC_APP_URL } = process.env;
-  if (VERCEL_ENV !== "production" || !DATABASE_URL || !token || !secret || !username || !NEXT_PUBLIC_APP_URL) return true;
+    NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: username, SITE_URL } = process.env;
+  if (VERCEL_ENV !== "production" || !DATABASE_URL || !token || !secret || !username || !SITE_URL) return true;
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(secret) || !/^[A-Za-z0-9_]{5,32}$/.test(username)) {
     throw new TelegramInlineSetupError("Invalid Telegram Inline configuration");
   }

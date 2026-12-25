@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "../../lib/page-metadata";
 import { siteName } from "../../lib/site";
 import { listTraderRequests } from "../../lib/trader-request-store";
 import TraderRequestForm from "./trader-request-form";
 import "./request.css";
 
 export const metadata: Metadata = {
-  title: `申请追踪交易员 | ${siteName}`,
-  description: "申请将币安或 OKX 的公开带单账户加入熬鹰仓位观察。",
+  ...pageMetadata("/request-trader", `申请追踪交易员 | ${siteName}`,
+    `申请将币安或 OKX 的公开带单账户加入${siteName}。`),
 };
 
 export const dynamic = "force-dynamic";

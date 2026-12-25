@@ -1,3 +1,4 @@
+import { feishuKeyword, siteName } from "../site-config.ts";
 import { percentagePoints } from "../numbers.ts";
 import { createHmac } from "node:crypto";
 import { positionAlertContent, positionDetailsLabel, type Alert } from "../telegram/events.ts";
@@ -58,7 +59,7 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
   } else if (provider === "bark") {
     destination = `https://${hosts.bark}/push`;
     payload = { device_key: new URL(config.url).pathname.slice(1), title: message.title, body: message.body,
-      url: message.link, group: "持仓观察" };
+      url: message.link, group: siteName };
   } else if (provider === "dingtalk") {
     const keyword = dingTalkKeyword(credentials.keyword);
     if (!keyword) return { status: "rejected" };
@@ -82,7 +83,7 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
   } else {
     const timestamp = String(Math.floor(Date.now() / 1000));
     const sign = config.secret && createHmac("sha256", `${timestamp}\n${config.secret}`).digest("base64");
-    payload = { ...(sign ? { timestamp, sign } : {}), msg_type: "text", content: { text: content } };
+    payload = { ...(sign ? { timestamp, sign } : {}), msg_type: "text", content: { text: content + "\n" + feishuKeyword } };
   }
   try {
     const response = await fetch(destination, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -112,7 +113,7 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
 
 export function sendWebhookTest(provider: NotificationProvider, credentials: NotificationCredentials) {
   return sendWebhook(provider, credentials, {
-    title: "持仓观察 · 测试通知", body: "通知渠道已连通。", link: appLink("/notifications"),
+    title: `${siteName} · 测试通知`, body: "通知渠道已连通。", link: appLink("/notifications"),
   });
 }
 
@@ -120,7 +121,7 @@ export function sendPositionWebhook(provider: NotificationProvider, credentials:
   const percentage = percentagePoints.format(event.changePct);
   const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false });
   return sendWebhook(provider, credentials, {
-    title: `持仓观察 · ${event.action} · ${event.symbol}`,
+    title: `${siteName} · ${event.action} · ${event.symbol}`,
     body: `${event.targetName} · 仓位数量变动 ${percentage}%\n${event.summary}\n${time.format(new Date(event.at))}（北京时间）`,
     link: appLink(event.detailUrl), event,
   });

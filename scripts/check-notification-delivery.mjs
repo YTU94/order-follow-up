@@ -1,3 +1,4 @@
+import { siteName } from "../lib/site-config.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -29,8 +30,9 @@ test("notification destinations are limited to official provider credential path
   assert.equal(parseNotificationCredentials("feishu", "https://open.larksuite.com/open-apis/bot/v2/hook/f99fed8d-9b01-4dfe-ab56-21eafc850680"), null);
 });
 
+process.env.SITE_URL = "https://positions.example.com";
+
 test("DingTalk uses the saved keyword for tests and alerts, defaulting to DT for old subscriptions", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const messages = [];
   t.mock.method(globalThis, "fetch", async (_, init) => {
     const payload = JSON.parse(init.body);
@@ -44,10 +46,10 @@ test("DingTalk uses the saved keyword for tests and alerts, defaulting to DT for
     await sendWebhookTest("dingtalk", { url: ding, keyword });
     await sendPositionWebhook("dingtalk", { url: ding, keyword }, event);
     const [testMessage, positionMessage] = messages.splice(0);
-    assert.equal(testMessage.title, `【${expected}】持仓观察 · 测试通知`);
+    assert.equal(testMessage.title, `【${expected}】${siteName} · 测试通知`);
     assert.equal(positionMessage.title, `【${expected}】熬鹰 · 开仓 · ETHUSDC`);
     const tag = `【${expected.replaceAll("_", "\\_")}】`;
-    assert.ok(testMessage.text.startsWith(`### ${tag}持仓观察 · 测试通知`));
+    assert.ok(testMessage.text.startsWith(`### ${tag}${siteName} · 测试通知`));
     assert.ok(positionMessage.text.includes(`**熬鹰** ${tag}`));
     assert.match(positionMessage.text, /- \*\*详情\*\* 多仓\n- \*\*事件时间\*\* 2026\/12\/14 08:00:00（北京时间）/);
   }
@@ -58,7 +60,6 @@ test("DingTalk uses the saved keyword for tests and alerts, defaulting to DT for
 });
 
 test("DingTalk renders observed position fields and labels the pre-close snapshot", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const messages = [];
   t.mock.method(globalThis, "fetch", async (_, init) => {
     messages.push(JSON.parse(init.body));
@@ -92,7 +93,6 @@ test("DingTalk renders observed position fields and labels the pre-close snapsho
 });
 
 test("DingTalk distinguishes keyword failures from other 310000 errors without exposing provider messages", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const fetcher = t.mock.method(globalThis, "fetch");
   const mismatch = { status: "rejected", reason: "keyword_mismatch" };
   for (const [errmsg, expected] of [
@@ -105,7 +105,6 @@ test("DingTalk distinguishes keyword failures from other 310000 errors without e
 });
 
 test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixed endpoint", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const token = "ab12".repeat(8);
   const secret = "SEC-fixture";
   for (const invalid of [ding + "&sign=1", ding + "#x", ding.replace("oapi.", "user@oapi."),
@@ -126,7 +125,7 @@ test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixe
   assert.match(timestamp, /^\d{13}$/);
   assert.equal(url.searchParams.get("sign"), createHmac("sha256", secret).update(timestamp + "\n" + secret).digest("base64"));
   assert.equal(payload.msgtype, "markdown");
-  assert.match(payload.markdown.text, /^### 【DT】持仓观察 · 测试通知\n\n通知渠道已连通。\n\n\[打开通知设置\]\(https:\/\/positions.example.com\/notifications\)$/);
+  assert.equal(payload.markdown.text, `### 【DT】${siteName} · 测试通知\n\n通知渠道已连通。\n\n[打开通知设置](https://positions.example.com/notifications)`);
   assert.deepEqual(await sendWebhookTest("dingtalk", { url: ding }), { status: "rejected" });
   assert.equal(requests[1][0].href, ding);
   const wechat = parseNotificationCredentials("pushplus", token);
@@ -138,7 +137,6 @@ test("DingTalk signs the timestamp and PushPlus sends only to WeChat at the fixe
 });
 
 test("provider requests use confirmation, safe mentions, a fixed Bark endpoint and official Feishu signatures", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const requests = [];
   const fetcher = t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
@@ -165,13 +163,13 @@ test("provider requests use confirmation, safe mentions, a fixed Bark endpoint a
   const { payload } = requests[2];
   assert.equal(payload.msg_type, "text");
   assert.equal(payload.sign, createHmac("sha256", `${payload.timestamp}\nfixture-secret`).digest("base64"));
-  assert.match(payload.content.text, /^持仓观察 · 测试通知/);
+  assert.ok(payload.content.text.startsWith(`${siteName} · 测试通知`));
+  assert.ok(payload.content.text.includes("持仓观察"));
   assert.deepEqual(await sendWebhookTest("discord", { url: "https://wrong.example.com/" }), { status: "rejected" });
   assert.equal(fetcher.mock.callCount(), 3);
 });
 
 test("provider application errors, rate limits and uncertain sends are distinguished", async t => {
-  process.env.NEXT_PUBLIC_APP_URL = "https://positions.example.com";
   const responses = [Response.json({ code: 19021 }), Response.json({ StatusCode: 0 }), Response.json({ code: 11232 }),
     Response.json({ code: 400 }), new Response(null, { status: 429, headers: { "retry-after": "45" } }),
     new Response(null, { status: 502 }), Response.json({ unexpected: true })];

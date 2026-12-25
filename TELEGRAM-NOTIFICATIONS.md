@@ -70,14 +70,14 @@
 
 ## 频道配置与验收
 
-在[通知渠道](https://linyi798.xyz/notifications)可以分别进入异动频道、讨论组和私聊 Bot。频道消息有两个按钮。仓位消息回到账户概览，共识消息回到多空共识。「定制专属提醒」在私聊打开交易员和标的选择器，用户选择后沿用现有订阅流程。
+在通知渠道 `/notifications` 可以分别进入异动频道、讨论组和私聊 Bot。频道消息有两个按钮。仓位消息回到账户概览，共识消息回到多空共识。「定制专属提醒」在私聊打开交易员和标的选择器，用户选择后沿用现有订阅流程。
 
 ### 发布顺序
 
 1. 在 Telegram 将 Bot 加为频道管理员并授予发布消息权限。在频道设置的「讨论」中关联已有交流群，核对发帖与评论权限。仅填写网站链接不会自动绑定讨论组。
-2. 私有 Worker 复用 `TELEGRAM_BOT_TOKEN`、`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`、`NEXT_PUBLIC_APP_URL` 和 D1。网站合并后由 Workers Builds 发布，私有 Worker 使用 [独立配置](cloudflare/private/wrangler.jsonc) 单独发布。保留原有密钥、D1 和服务绑定，不改采集任务归属。
+2. 私有 Worker 复用 `TELEGRAM_BOT_TOKEN`、`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`、`SITE_URL` 和 D1。网站合并后由 Workers Builds 发布，私有 Worker 使用 [独立配置](cloudflare/private/wrangler.jsonc) 单独发布。保留原有密钥、D1 和服务绑定，不改采集任务归属。
 3. 先用独立测试 Bot 和测试频道验证。核对两条模拟消息、按钮、讨论组评论，以及私聊定制入口。再配置正式频道并启用。未配置或关闭时，定时任务直接返回。回退时将私有 Worker 开关改回 `false`，网页构建显式设置空值 `TG_CHANNEL_URL=` 后恢复原 Bot 订阅入口。
-4. 正式站 [build:cf](package.json) 的 `TG_CHANNEL_URL` 默认为 [https://t.me/poswatch_live](https://t.me/poswatch_live)，与私有 Worker 的 `TG_CHANNEL_ID=@poswatch_live` 对应。网页构建可用 `TG_CHANNEL_URL` 和 `TG_GROUP_URL` 分别指定公开频道和讨论组的 `https://t.me/用户名`。链接将在构建时写入客户端。不要放入私人邀请、查询参数、数字 ID 或令牌。未配置的链接不可点击。私有 Worker 的变量不会自动传给网站。
+4. `TG_CHANNEL_URL` 的默认值见[站点配置](lib/site-config.ts)，与私有 Worker 的 `TG_CHANNEL_ID=@poswatch_live` 对应。网页构建可用 `TG_CHANNEL_URL` 和 `TG_GROUP_URL` 分别指定公开频道和讨论组的 `https://t.me/用户名`。链接将在构建时写入客户端。不要放入私人邀请、查询参数、数字 ID 或令牌。显式置空的链接不可点击。私有 Worker 的变量不会自动传给网站。
 
 | 私有 Worker 变量 | 默认值 | 说明 |
 | --- | --- | --- |

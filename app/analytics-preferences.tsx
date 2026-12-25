@@ -3,7 +3,7 @@ import { createContext, Suspense, useContext, useEffect, useRef, useState, type 
 import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
 import { profiles, channels } from "../lib/catalog";
-import { defaultProfile } from "../lib/site";
+import { defaultProfile, siteUrl } from "../lib/site";
 import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
 import { useLanguage } from "./language";
 
@@ -135,7 +135,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}
     {mode==="accept" && <>
       <Suspense fallback={null}><Visits/></Suspense>
-      {location.origin === "https://linyi798.xyz" && <Script id="cf-analytics" type="module"
+      {location.origin === siteUrl && <Script id="cf-analytics" type="module"
         src="https://static.cloudflareinsights.com/beacon.min.js"
         data-cf-beacon='{"token":"714d1b074f874372a493014717a943f7"}' />}
     </>}

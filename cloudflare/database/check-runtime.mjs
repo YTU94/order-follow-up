@@ -1,3 +1,4 @@
+import { siteUrl } from "../../lib/site-config.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
@@ -34,7 +35,6 @@ before(async () => {
   await binding.batch(schema.split(";").map(text=>text.trim()).filter(Boolean).map(text=>binding.prepare(text)));
   process.env.NOTIFICATION_CREDENTIALS_KEY="19".repeat(32);
   process.env.CF_PRIVATE_SERVICE="1";
-  process.env.NEXT_PUBLIC_APP_URL="https://linyi798.xyz";
 });
 after(async () => { await mf.dispose(); process.env=env; });
 
@@ -53,7 +53,7 @@ test("D1 rejects a failed batch and protects the archive reader", async () => {
 test("the authenticated legacy relay opens only after cutover and executes authorized statements", async () => {
   const key="12".repeat(32);
   const env={D1_DB:binding,D1_RELAY_KEY:key,DATABASE_BACKEND:"d1"};
-  const call=(authorization,queries)=>legacyDatabaseRequest(env,new Request("https://linyi798.xyz/api/database/legacy",{
+  const call=(authorization,queries)=>legacyDatabaseRequest(env,new Request(siteUrl + "/api/database/legacy",{
     method:"POST",headers:{authorization},body:JSON.stringify(queries),
   }));
   const read=publicStatement("feedPacket","job/private-fixture");
@@ -150,7 +150,7 @@ test("D1 merges paired follow accounts atomically and retains the duplicate as h
   const input={traderId:profiles[0].key,ref:"fixture",symbol:"BTCUSDT",side:"long",price:0.0000123,margin:1000};
   await createSimulatedFollow(target.id,{...input,notify:false});
   await createSimulatedFollow(source.id,{...input,notify:true});
-  const pairing=await startFollowBinding(new Request("https://linyi798.xyz"),source,"fixture_bot");
+  const pairing=await startFollowBinding(new Request(siteUrl),source,"fixture_bot");
   const token=pairing.url.split("bind_")[1];
   const confirmation=await prepareFollowConfirmation(token,chat);
   const proof=confirmation.callback.split(".")[1];

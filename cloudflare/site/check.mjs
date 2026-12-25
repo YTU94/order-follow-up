@@ -1,3 +1,4 @@
+import { siteUrl } from "../../lib/site-config.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
@@ -5,12 +6,12 @@ import { site } from "./worker.mjs";
 import { getCache } from "./cache.mjs";
 
 const worker = site({ fetch() { throw Error("unexpected render"); } });
-const host = "https://linyi798.xyz";
+const host = siteUrl;
 
 test("public HTTP pages redirect to their HTTPS equivalent without losing account selection", async () => {
   for (const path of ["/trader/btc_xingchen", "/?account=aoying-okx", "/watch/eth", "/sitemap.xml"]) {
     for (const method of ["GET", "HEAD"]) {
-      const response = await worker.fetch(new Request("http://linyi798.xyz" + path, { method }), {});
+      const response = await worker.fetch(new Request(host.replace(/^https:/, "http:") + path, { method }), {});
       assert.equal(response.status, 308);
       assert.equal(response.headers.get("location"), host + path);
     }
@@ -24,7 +25,7 @@ test("the second hostname never dispatches jobs, webhooks, cross-site writes or 
     "/api/%74elegram/webhook", "//example.com", "/_next/data/test"]) {
     for (const method of ["GET", "POST"]) assert.equal((await send(path, { method })).status, 404);
   }
-  for (const origin of ["", "null", "https://other.example", "https://linyi798.xyz.example"]) {
+  for (const origin of ["", "null", "https://other.example", host + ".example"]) {
     assert.equal((await send("/api/notifications", { method: "POST", headers: { origin } })).status, 403);
   }
   assert.equal((await send("/api/consensus", { method: "POST" })).status, 405);

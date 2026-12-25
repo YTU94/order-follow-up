@@ -1,3 +1,4 @@
+import { siteNameEn, siteUrl } from "../lib/site-config.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { neonConfig } from "@neondatabase/serverless";
@@ -330,7 +331,7 @@ test("X repairs only original media, independently of the timeline, with persist
       return Response.json({ author_url:xChannel.source, url, html:'<p><a href="https://t.co/ABC">pic.twitter.com/ABC</a></p>' });
     }
     if (path === "https://api.fxtwitter.com/2/status/" + id) {
-      assert.match(options.headers["User-Agent"], /AoyingPositionWatch.*linyi798\.xyz/);
+      assert.equal(options.headers["User-Agent"], `${siteNameEn.replace(/[^a-z0-9_-]/gi, "")}/1.0 (+${siteUrl}/sources)`);
       requests++;
       if (requests === 1) return new Response(null,{status:429,headers:{"Retry-After":"400"}});
       return Response.json({ code:200, status:data });

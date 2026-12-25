@@ -1,4 +1,5 @@
 "use client";
+import { tgChannelUrl } from "../lib/site-config";
 import { record } from "../lib/analytics/client";
 import Link from "next/link";
 import { Bell, Send } from "lucide-react";
@@ -7,7 +8,7 @@ import { useLanguage } from "./language";
 
 export function SubscribeLink({ targetId }: { targetId: string }) {
   const { language } = useLanguage();
-  const channel = process.env.NEXT_PUBLIC_TG_CHANNEL_URL;
+  const channel = tgChannelUrl;
   const href = channel || deepLink(targetId);
   return <div className="subscribe-actions">
     <Link className="subscribe-link" prefetch={false} href={`/notifications?target=${encodeURIComponent(targetId)}`}

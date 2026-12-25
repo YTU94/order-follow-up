@@ -1,10 +1,12 @@
 import type { NextConfig } from "next";
-
-const publicTelegramUrl = (url = "") => /^https:\/\/t\.me\/[a-z][a-z0-9_]{4,31}\/?$/i.test(url) ? url : "";
+import { publicTelegramUrl, siteName, siteNameEn, siteUrl, tgChannelUrl } from "./lib/site-config.ts";
 
 const config: NextConfig = {
   env: {
-    NEXT_PUBLIC_TG_CHANNEL_URL: publicTelegramUrl(process.env.TG_CHANNEL_URL),
+    SITE_URL: siteUrl,
+    SITE_NAME_ZH: siteName,
+    SITE_NAME_EN: siteNameEn,
+    TG_CHANNEL_URL: tgChannelUrl,
     NEXT_PUBLIC_TG_GROUP_URL: publicTelegramUrl(process.env.TG_GROUP_URL),
   },
   outputFileTracingIncludes: {

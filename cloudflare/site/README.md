@@ -1,6 +1,6 @@
 # Cloudflare 正式站
 
-[线上站点](https://linyi798.xyz/) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，共用[正式 D1 数据库](../database/#2026-12-22-正式切换)。
+[正式域名](../../lib/site-config.ts) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，共用[正式 D1 数据库](../database/#2026-12-22-正式切换)。
 
 [维护手册](../../MAINTENANCE.md) · [构建和核对](#构建和核对) · [数据库授权](#数据库授权与部署顺序) · [发布](#发布与采集交接) · [回退](#交接与回退) · [Pages](#aywatchpagesdev) · [历史记录](#历史交接记录)
 
@@ -13,7 +13,7 @@
 - 币安官方成交簿在 Cloudflare 的四个监测账户上都返回 unavailable，爽翻天组合详情返回 HTTP 403。保留原端公开交易所采集，不能将拒绝或断档解释为清仓。
 - 申请追踪时，币安的名称搜索与详情核验由现有 Vercel 币安采集服务的 `POST /api/trader-requests/verify` 执行。私有 Worker 先校验并消费验证码，仅发送公开名称或 ID 与时间戳，用双方已有的 `D1_RELAY_KEY` 生成用途独立的签名，有效期 30 秒。OKX 核验和所有申请写入仍在私有 Worker。首次发布先启用 Vercel 核验接口，再发布私有 Worker。历史页经 `ArchiveReader` 读取公开申请摘要。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
-- Telegram 回调固定为 `https://linyi798.xyz/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
+- Telegram 回调固定为 `${SITE_URL}/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
 - Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
 
 ## 构建和核对
@@ -29,7 +29,7 @@ npm run build:cf
 npx wrangler deploy --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/collector/wrangler.jsonc --dry-run --no-autoconfig
 npx wrangler deploy -c cloudflare/private/wrangler.jsonc --dry-run --no-autoconfig
-node scripts/verify-live.mjs https://linyi798.xyz d1
+node scripts/verify-live.mjs site d1
 ```
 
 网页的本地 Wrangler 命令用于打包预检。网页生产发布统一由推送至 `origin/main` 触发的 Workers Builds 执行。采集器和私有服务分别核实 Wrangler 账户、现有版本和绑定，再使用各自的配置发布。网页通过 `D1_ARCHIVE` 读存档，采集器经 `D1_COLLECTOR` 提交采样，私有服务通过 `D1_DB` 访问数据库。不要在已接管任务的采集端发布探针或空的 triggers。
@@ -50,11 +50,11 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 
 ## 发布与采集交接
 
-网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。生产部署命令优先执行 [`sh scripts/deploy-site.sh`](../../scripts/deploy-site.sh)。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。没有该脚本的历史版本沿用 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`，须手工验收。正式域名 `linyi798.xyz` 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
+网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。生产部署命令优先执行 [`sh scripts/deploy-site.sh`](../../scripts/deploy-site.sh)。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。没有该脚本的历史版本沿用 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`，须手工验收。`SITE_URL` 对应的正式域名 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
 
 | 发布对象 | 触发方式和核对项 |
 | --- | --- |
-| 网页 `aoying-position-watch` | Workers Builds 的 PR 预览默认执行 `npm run build`，检测到 `WORKERS_CI_BRANCH` 后进入 `build:cf` 生成 OpenNext 入口。预览仅核对构建与静态资源，不绑定生产服务，不接收 Telegram 回调。依赖 D1 或私有服务的页面和接口会返回 503。合并到 `origin/main` 触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在 `linyi798.xyz` 验收。 |
+| 网页 `aoying-position-watch` | Workers Builds 的 PR 预览默认执行 `npm run build`，检测到 `WORKERS_CI_BRANCH` 后进入 `build:cf` 生成 OpenNext 入口。预览仅核对构建与静态资源，不绑定生产服务，不接收 Telegram 回调。依赖 D1 或私有服务的页面和接口会返回 503。合并到 `origin/main` 触发 Workers Builds。使用根目录的 `wrangler.jsonc`，在正式域名验收。 |
 | 私有服务 `aoying-position-watch-private` | 独立使用 `cloudflare/private/wrangler.jsonc` 发布。关闭公网入口，通过 `PRIVATE_API` 调用；改动接口时先发布兼容现有调用方的服务。 |
 | 采集器 `aoying-position-watch-collector` | 独立使用 `cloudflare/collector/wrangler.jsonc` 发布。关闭公网入口，每分钟 Cron；核对任务归属、两轮连续写入和历史进度。 |
 | 巡检 `aoying-position-watch-health` | 独立使用 `cloudflare/monitor/wrangler.jsonc`，核对[定时检查和告警](../../MAINTENANCE.md#生产健康检查)。 |
@@ -62,7 +62,7 @@ node scripts/verify-live.mjs https://linyi798.xyz d1
 
 1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 成功构建的完整 SHA。使用该提交的干净检出构建，`build:cf` 将 Git SHA 随入口打包。
 2. Workers Builds 使用 `WORKERS_CI_COMMIT_SHA` 和部署日志的版本 ID 自动检查正式域名。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
-3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs https://linyi798.xyz d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
+3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs site d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
 [vercel.json](../../vercel.json) 关闭 Vercel 的 Git 自动部署。所有币安任务由 Cloudflare 接手并验证连续两轮写入后，记录最后一个任务的交接时间，从此保留 Vercel 旧实例一个自然月。到期复核 `cf_jobs.owner`、币安停更告警、在途请求及重试队列，确认币安申请核验已迁走、旧域名订阅管理已有安排且旧端没有剩余工作后停用。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
 
@@ -92,7 +92,7 @@ FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key 
 
 ## aywatch.pages.dev
 
-Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接受发往 `aywatch.pages.dev` 的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram Webhook 仍指向 `linyi798.xyz`，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
+Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接受发往 `aywatch.pages.dev` 的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram Webhook 仍指向正式域名，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
 
 更新网页 Worker 后，Pages 自动访问新版本。调整域名入口、专题或分享图时，在仓库根目录运行以下命令。第二条命令仅发布 Pages，不会推送 Git 分支。
 

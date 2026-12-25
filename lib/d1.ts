@@ -1,3 +1,4 @@
+import { siteUrl } from "./site-config.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { parseMarketJson } from "./market-storage.ts";
 
@@ -54,7 +55,7 @@ const legacyDatabase: D1 = {
   async batch(list) {
     const key = process.env.D1_RELAY_KEY;
     if (!key || !/^[0-9a-f]{64}$/.test(key)) throw Error("Legacy D1 credential unavailable");
-    const response = await fetch("https://linyi798.xyz"+legacyDatabasePath, {
+    const response = await fetch(siteUrl + legacyDatabasePath, {
       method:"POST", headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"}, body:JSON.stringify(list),
       cache:"no-store", redirect:"error", signal:AbortSignal.timeout(8000),
     });

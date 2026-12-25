@@ -2,6 +2,7 @@
 import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 import type { TraderRequestSummary } from "../../lib/trader-request-store";
+import { siteName } from "../../lib/site";
 import { SiteFooter } from "../dashboard-layout";
 
 import { ArrowLeft, CircleCheck } from "lucide-react";
@@ -111,6 +112,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
   }
 
   return <main className="trader-request-page">
+    <title>{t("申请追踪交易员") + " | " + t(siteName)}</title>
     <header className="trader-request-nav">
       <Link prefetch={false} href="/" className="trader-request-back">
         <ArrowLeft size={17} aria-hidden="true" />{t("返回仓位概览")}

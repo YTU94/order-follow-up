@@ -3,11 +3,11 @@ import { neonConfig } from "@neondatabase/serverless";
 import { answerInlineQuery } from "../lib/telegram/inline.ts";
 
 const dbUrl = process.env.DATABASE_URL;
-const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+const appUrl = process.env.SITE_URL;
 const neonFetch = neonConfig.fetchFunction;
 const fetcher = globalThis.fetch;
 process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
+process.env.SITE_URL = "https://example.com";
 globalThis.fetch = () => assert.fail("Inline queries may only read saved data");
 
 const observedAt = "2026-12-10T10:40:00.000Z";
@@ -99,8 +99,8 @@ try {
 } finally {
   if (dbUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = dbUrl;
-  if (appUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
-  else process.env.NEXT_PUBLIC_APP_URL = appUrl;
+  if (appUrl === undefined) delete process.env.SITE_URL;
+  else process.env.SITE_URL = appUrl;
   neonConfig.fetchFunction = neonFetch;
   globalThis.fetch = fetcher;
 }

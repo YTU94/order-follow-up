@@ -1,3 +1,4 @@
+import { siteName } from "../site-config.ts";
 import { number } from "../numbers.ts";
 import { telegramConversion } from "../analytics/server.ts";
 import { db } from "../db.ts";
@@ -151,7 +152,7 @@ export async function processUpdate(update: Update) {
       : "已关闭此聊天的仓位异动和模拟跟单提醒。发送 /open_notif 可重新开启全量通知。";
     return { wake, reply: { method: "sendMessage", chat_id: id, text } };
   }
-  let text = "欢迎使用持仓观察。发送 /open_notif 接收全部交易员异动，/close_notif 关闭通知，/list 查看状态和专题订阅。";
+  let text = `欢迎使用${siteName}。发送 /open_notif 接收全部交易员异动，/close_notif 关闭通知，/list 查看状态和专题订阅。`;
   let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }],
     [{ text: "配置 Webhook 通知", url: appLink("/notifications") }]];
   if (cmd === "list") {
