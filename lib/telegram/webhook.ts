@@ -7,7 +7,7 @@ import { authorizeNotificationLogin } from "../notifications/auth.ts";
 import { telegramCommands } from "./commands.ts";
 import { answerInlineQuery } from "./inline.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
-import { allTradersTarget, appLink, subscriptionTargetIds, targetById, targetLink } from "./targets.ts";
+import { allTradersTarget, appLink, deepLink, subscriptionTargetIds, subscriptionTargets, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
 type User = { id?: number; username?: string; is_bot?: boolean };
@@ -38,6 +38,16 @@ export async function processUpdate(update: Update) {
   const input = cb?.data ?? update.message?.text;
   const textInput = typeof input === "string" ? input.slice(0,220).trim() : "";
   const id = String(chat.id);
+  if (!cb && textInput === "/start from_channel") {
+    const buttons = subscriptionTargets.flatMap(({ slug, name }) => {
+      const url = deepLink(slug);
+      return url ? [{ text: name, url }] : [];
+    });
+    const keyboard = [];
+    for (let i = 0; i < buttons.length; i += 2) keyboard.push(buttons.slice(i, i + 2));
+    if (keyboard.length) return { reply: { method: "sendMessage", chat_id: id,
+      text: "选择交易员或标的，按提示订阅专属提醒。发送 /list 管理已有订阅。", reply_markup: { inline_keyboard: keyboard } } };
+  }
   const followBinding = !cb && /^\/start\s+bind_([\w-]{32})$/.exec(textInput);
   if (followBinding && chat.id! > 0) {
     const pending = await prepareFollowConfirmation(followBinding[1], id);

@@ -6,16 +6,11 @@ import { enqueueD1 } from "./d1-enqueue.ts";
 import { followExitEvents, messageFor, prepareEvent, telegramEvents, type Alert, type PositionEvent } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
 import { allTradersTarget, telegramTargetIds } from "./targets.ts";
+import { telegramPost, type TelegramResult as Result } from "./api.ts";
 
-type Result = { ok: boolean; error_code?: number; parameters?: { retry_after?: number } };
 type Sender = (chat: string, event: Alert) => Promise<Result>;
 async function sendMessage(chat: string, event: Alert, followExit: boolean): Promise<Result> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) throw new Error("Telegram token not configured");
-  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, ...messageFor(event, followExit) }),
-    signal: AbortSignal.timeout(8000), cache: "no-store", redirect: "error" });
-  return response.json();
+  return telegramPost(process.env.TELEGRAM_BOT_TOKEN ?? "", "sendMessage", { chat_id: chat, ...messageFor(event, followExit) });
 }
 const sendAlert: Sender = (chat, event) => sendMessage(chat, event, false);
 const sendFollowExit: Sender = (chat, event) => sendMessage(chat, event, true);

@@ -6,6 +6,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "minify": true,
+  "triggers": { "crons": ["* * * * *"] },
   "placement": { "mode": "smart" },
   "observability": {
     "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true,
@@ -20,6 +21,7 @@
   },
   "vars": {
     "PRIVATE_MODE": "production",
+    "TG_CHANNEL_ENABLED": "false",
     "DATABASE_BACKEND": "d1",
     "NEXT_PUBLIC_APP_URL": "https://linyi798.xyz",
     "NEXT_PUBLIC_TELEGRAM_BOT_USERNAME": "positionWatchUp_bot"

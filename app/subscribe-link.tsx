@@ -7,7 +7,8 @@ import { useLanguage } from "./language";
 
 export function SubscribeLink({ targetId }: { targetId: string }) {
   const { language } = useLanguage();
-  const href = deepLink(targetId);
+  const channel = process.env.NEXT_PUBLIC_TG_CHANNEL_URL;
+  const href = channel || deepLink(targetId);
   return <div className="subscribe-actions">
     <Link className="subscribe-link" prefetch={false} href={`/notifications?target=${encodeURIComponent(targetId)}`}
       title={language === "en" ? "Feishu, DingTalk, WeChat, Discord, Bark" : "飞书、钉钉、微信、Discord、Bark"}>
@@ -16,7 +17,7 @@ export function SubscribeLink({ targetId }: { targetId: string }) {
     {href && <a className="subscribe-link subscribe-telegram" href={href} onClick={event => {
       const id = record("subscribe_start", "overview", { target: targetId, entry: "telegram" });
       const link = event.currentTarget;
-      if (id) {
+      if (id && !channel) {
         link.href = href + "-" + id;
         setTimeout(() => { if (link.href.endsWith(id)) link.href = href; }, 0);
       }

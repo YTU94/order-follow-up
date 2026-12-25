@@ -5,6 +5,9 @@ export const subscriptionTargetIds = subscriptionTargets.map(t => t.slug);
 export const allTradersTarget = "all_traders";
 export const telegramTargetIds = [...subscriptionTargetIds, allTradersTarget];
 export const targetById = (id: string) => subscriptionTargets.find(t => t.slug === id);
+export function botLink(bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME) {
+  return bot && /^[a-z0-9_]{5,32}$/i.test(bot) ? `https://t.me/${bot}?start=from_channel` : null;
+}
 export function deepLink(id: string, bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME) {
   return targetById(id) && bot && /^[a-z0-9_]{5,32}$/i.test(bot) ? `https://t.me/${bot}?start=sub_${id}` : null;
 }

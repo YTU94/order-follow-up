@@ -5,6 +5,7 @@ import { unstable_dev } from "wrangler";
 process.chdir(import.meta.dirname);
 const worker = await unstable_dev("worker.mjs", {
   config: "wrangler.jsonc", local: true, ip: "127.0.0.1", port: 18796,
+  testScheduled: true,
   experimental: { disableExperimentalWarning: true },
   vars: {
     PRIVATE_MODE: "production", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:18796",
@@ -16,6 +17,8 @@ const worker = await unstable_dev("worker.mjs", {
   },
 });
 try {
+  const scheduled = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*+*+*+*+*");
+  assert.equal(scheduled.status, 200, await scheduled.text());
   for (const [path, method, status] of [
     ["notifications/login", "GET", 405], ["position-follows", "GET", 200], ["trader-requests", "GET", 200],
     ["analytics", "POST", 403], ["notifications/login", "POST", 403], ["telegram/webhook", "POST", 401],

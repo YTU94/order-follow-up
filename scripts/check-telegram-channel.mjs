@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { withD1 } from "../lib/d1.ts";
+import { binanceReplaySource } from "../lib/model.ts";
+import { marketJson } from "../lib/market-storage.ts";
+import { channelSettings, channelTick, reportDue } from "../lib/telegram/channel.ts";
+import { positionMessage, sendChannelMessage } from "../lib/telegram/channel-message.ts";
+import { processUpdate } from "../lib/telegram/webhook.ts";
+
+process.env.NEXT_PUBLIC_APP_URL = "https://example.com";
+process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME = "example_bot";
+const env = { TG_CHANNEL_ENABLED: "true", TG_CHANNEL_ID: "@test_channel", TELEGRAM_BOT_TOKEN: "fixture" };
+const start = Date.parse("2026-12-24T00:59:00Z");
+const id = -1001234567890;
+const channel = { ok: true, result: { id, type: "channel" } };
+
+function fixture(t, options = {}) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../cloudflare/database/schema.sql", import.meta.url), "utf8"));
+  db.exec("UPDATE d1_cutover SET accepting_writes=1");
+  t.after(() => db.close());
+  const sql = { query: async ({ text, params }) => db.prepare(text).all(...params) };
+  const settings = channelSettings({ ...env, TG_CHANNEL_DAILY_REPORT_CRON: "0 21 * * *", ...options });
+  const calls = [], responses = [];
+  t.mock.method(globalThis, "fetch", async (url, { body }) => {
+    if (url.endsWith("/getChat")) return Response.json(channel);
+    calls.push({ method: url.split("/").pop(), ...JSON.parse(body) });
+    const reply = responses.shift();
+    if (reply instanceof Error) throw reply;
+    return Response.json(reply ?? { ok: true });
+  });
+  let time = start;
+  t.mock.method(Date, "now", () => time);
+  function tick(minute, quantity, { account = "aoying-binance", side = "long", source = "币安公开组合", state = "fresh", saveOnly = false } = {}) {
+    time = start + minute * 60000;
+    const updatedAt = new Date(time).toISOString();
+    const positions = quantity === 0 ? [] : [{ instrument: "BTCUSDT", unit: "BTC", side, quantity, id: "1", currency: "USDT",
+      price: 90000, entry: 80000, pnl: 500, margin: 1000, leverage: 20, closedAt: null, openedAt: null, roi: .5 }];
+    const current = { state, snapshot: { updatedAt, source, positions } };
+    db.prepare("INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES(?,?)")
+      .run("job/trader-position-archive/" + account, marketJson({ checkedAt: updatedAt, current }));
+    if (!saveOnly) return withD1(sql, () => channelTick(settings, time));
+  }
+  return { tick, calls, responses, db };
+}
+
+test("opt-in, channel id, daily Beijing schedule and dry-run", () => {
+  for (const change of [{ TG_CHANNEL_ENABLED: "false" }, { TG_CHANNEL_ENABLED: undefined }, { TG_CHANNEL_ID: "12345" },
+    { TG_CHANNEL_ID: "" }, { TELEGRAM_BOT_TOKEN: "" }]) assert.equal(channelSettings({ ...env, ...change }), undefined);
+  assert.equal(channelSettings({ ...env, TG_CHANNEL_ENABLED: true, TG_CHANNEL_ID: String(id) }).cooldown, 300000);
+  assert.equal(reportDue("0 9,21 * * *", start), false);
+  assert.equal(reportDue("0 9,21 * * *", start + 60000), true);
+  assert.equal(reportDue("0 9,21 * * *", start + 721 * 60000), true);
+  const preview = JSON.parse(execFileSync(process.execPath, ["scripts/telegram-channel.mjs", "--dry-run"], { encoding: "utf8" }));
+  assert.equal(preview.length, 2);
+  assert.match(preview[1].text, /SOL 1\(-1\) \/ 1\(\+1\)/);
+  assert.ok(preview.every(p => p.text.startsWith("【模拟测试】") && p.reply_markup.inline_keyboard.flat().length === 2));
+});
+
+test("private channel referral opens existing target links without changing group behavior", async () => {
+  const update = type => ({ update_id: 101, message: { chat: { id: 11, type }, from: { id: 11 }, text: "/start from_channel" } });
+  assert.deepEqual(await processUpdate(update("group")), {});
+  const buttons = (await processUpdate(update("private"))).reply.reply_markup.inline_keyboard.flat();
+  assert.ok(buttons.some(b => b.url.endsWith("?start=sub_btc")));
+  assert.ok(buttons.some(b => b.url.endsWith("?start=sub_aoying")));
+});
+
+test("HTML escaping and channel-only delivery", async t => {
+  const body = positionMessage([{ action: "开仓", at: new Date(start).toISOString(), symbol: "<A&B>USDT", side: "short",
+    traderId: "sky", targetName: "<Sky & Co>", changePct: 100, summary: "a < b" }], { source: binanceReplaySource });
+  assert.match(body.text, /&lt;Sky &amp; Co&gt;.*&lt;A&amp;B&gt;（推算）/);
+  assert.equal(body.disable_web_page_preview, true);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true, result: { type: "supergroup", id } }));
+  await assert.rejects(sendChannelMessage("fixture", String(id), body), /Expected a channel/);
+  assert.equal(fetch.mock.callCount(), 1);
+  fetch.mock.mockImplementation(async () => Response.json(channel));
+  await assert.rejects(sendChannelMessage("fixture", "@test_channel", body, String(id)), /matches production/);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("D1 lease, exact threshold, cooling net change, reversal and no repeated polls", async t => {
+  const { tick, calls, db } = fixture(t);
+  await tick(0, 100);
+  await tick(1, 120);
+  assert.equal(calls.length, 0);
+  await Promise.all([tick(2, 150), tick(2, 150)]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].text, /加仓 BTC/);
+  assert.equal(calls[0].chat_id, id);
+  assert.deepEqual(calls[0].reply_markup.inline_keyboard.flat().map(b => b.url),
+    ["https://example.com/?account=aoying-binance", "https://t.me/example_bot?start=from_channel"]);
+  await tick(3, 20);
+  await tick(4, 100);
+  await tick(6, 110);
+  assert.equal(calls.length, 1);
+  await tick(7, 110);
+  assert.match(calls[1].text, /150 → 110/);
+  await tick(8, 0);
+  await tick(9, 110);
+  await tick(12, 110);
+  assert.equal(calls.length, 2);
+  await tick(13, 55, { side: "short" });
+  assert.match(calls[2].text, /反向开空仓/);
+  await tick(18, 0);
+  assert.match(calls[3].text, /平仓前标记价/);
+  await tick(19, 0);
+  assert.equal(calls.length, 4);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM telegram_deliveries").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM site_watch_feed WHERE feed_key LIKE 'job/telegram-channel/%'").get().n, 0);
+});
+
+test("small changes accumulate in a cooling window and the write gate stops dispatch", async t => {
+  const { tick, calls, db } = fixture(t);
+  await tick(0, 0);
+  await tick(1, 100);
+  for (let minute = 2; minute <= 6; minute++) await tick(minute, 100 + (minute - 1) * 5);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].text, /100 → 125/);
+  db.exec("UPDATE d1_cutover SET accepting_writes=0");
+  await tick(11, 0);
+  assert.equal(calls.length, 2);
+});
+
+test("unknown, stale and source changes do not become trades, replay is explicit", async t => {
+  const { tick, calls } = fixture(t);
+  await tick(0, 1);
+  await tick(1, 0, { state: "stale" });
+  await tick(2, 1);
+  const replay = { source: binanceReplaySource };
+  await tick(3, 20, replay);
+  await tick(4, null, replay);
+  await tick(5, 0, replay);
+  assert.equal(calls.length, 0);
+  await tick(6, 1, replay);
+  assert.match(calls[0].text, /新开多仓 BTC（推算）/);
+});
+
+test("consensus forms, changes and dissolves only with stable coverage", async t => {
+  const { tick, calls } = fixture(t);
+  const second = { account: "btc_xingchen", saveOnly: true };
+  const third = { account: "liuyuan", saveOnly: true };
+  for (let i = 0; i < 8; i++) {
+    tick(i, i >= 1 && i < 6 ? 1 : 0, second);
+    tick(i, i >= 3 && i < 6 ? 1 : 0, third);
+    await tick(i, 1);
+  }
+  assert.deepEqual(calls.filter(c => c.text.includes("共识变化")).map(c => c.text.match(/做多 . → . 人/)[0]),
+    ["做多 1 → 2 人", "做多 2 → 1 人"]);
+});
+
+test("daily report once per slot, photo 400 falls back to identical text", async t => {
+  const { tick, calls, responses } = fixture(t, { TG_CHANNEL_DAILY_REPORT_CRON: "0 9 * * *" });
+  responses.push({ ok: false, error_code: 400 });
+  await tick(0, 1);
+  await tick(1, 1);
+  await tick(1, 1);
+  assert.deepEqual(calls.map(c => c.method), ["sendPhoto", "sendMessage"]);
+  assert.match(calls[0].photo, /\/cards\/consensus\/[a-f0-9]{20}$/);
+  assert.match(calls[0].caption, /每日多空共识战报/);
+  assert.equal(calls[1].text, calls[0].caption);
+});
+
+test("429 respects retry_after across ticks, stops after two retries, never repeats a timeout", async t => {
+  const { tick, calls, responses } = fixture(t, { TG_CHANNEL_COOLDOWN_SECONDS: "0" });
+  responses.push(...Array(3).fill({ ok: false, error_code: 429, parameters: { retry_after: 90 } }), Error("unknown"));
+  await tick(0, 0);
+  for (let minute = 1; minute <= 8; minute++) {
+    await tick(minute, 100);
+    assert.equal(calls.length, Math.min(3, Math.ceil(minute / 2)));
+  }
+  await tick(9, 0);
+  await tick(10, 0);
+  assert.equal(calls.length, 4);
+});
