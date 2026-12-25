@@ -29,6 +29,8 @@ function hashes(files) {
 
 const file = new URL("./statement-hashes.json",import.meta.url);
 const archive = archiveSql.map(sql => createHash("sha256").update(sql).digest("hex")).sort();
-const expected = JSON.stringify({ archive, collector: hashes(collector), legacy: hashes(legacy) },null,2)+"\n";
+// Keep the previously deployed minute selector authorized for rolling deploys and rollback.
+const previousSelector = "64a900432cc69fcbc154cfd630be4d9abeb4f8abda9399ba4fadfc9c7c4075c0";
+const expected = JSON.stringify({ archive, collector: [...new Set([...hashes(collector), previousSelector])].sort(), legacy: hashes(legacy) },null,2)+"\n";
 if (process.argv[2] === "--write") writeFileSync(file,expected);
 else if (readFileSync(file,"utf8") !== expected) throw Error("D1 statement authorization is out of date");

@@ -213,3 +213,47 @@ test("safe D1 outbox claims and parks unknown outcomes across concurrent senders
   assert.equal(replies.filter(value=>value.reply).length,1);
   assert.deepEqual(await deliverFollowExits(async()=>({ok:true})),{claimed:0,sent:0});
 }));
+
+test("Binance supplements require both ownership and a live monitor lease, and refresh late closes", async t => {
+  const { supplementOwned } = await import("../collector/jobs.mjs");
+  const { refreshBinancePublic } = await import("../../lib/upstream.ts");
+  const { readStored } = await import("../../lib/archive.ts");
+  t.mock.property(process,"env",{...process.env,CF_COLLECTOR:"1",BN_READER_KEY:"fa".repeat(32)});
+  const profile = profiles.find(p => p.key === "liuyuan");
+  const key = "binance/" + profile.key, book = "copy-trades/" + profile.key;
+  const extra = "positions/" + profile.key + "/binance-public";
+  await client.query(st`INSERT INTO cf_jobs(job,owner,slot,leased_until)
+    VALUES (${profile.key},'cloudflare',80,${dbTime(50000)}),(${key},'hold',-1,'-infinity')`);
+  let count = 0;
+  const requests = [];
+  const now = Date.now();
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert.equal(url,"https://aoying-binance-reader.vercel.app/api/binance");
+    const q=JSON.parse(opts.body);
+    requests.push(q.size);
+    const detail = { leadPortfolioId:q.id,portfolioType:"PUBLIC",positionShow:false };
+    const orders = [{total:1,list:[{symbol:"ETHUSDT",orderUpdateTime:now-3000,executedQty:3,positionSide:"LONG",side:"SELL",avgPrice:2}]}];
+    const close = {symbol:"ETHUSDT",side:"Long",opened:now-5000,closed:now-3000,status:"All Closed",closedVolume:3};
+    const periods = [{total:count,list:count?[close]:[]}];
+    return Response.json({...q,version:1,sampledAt:q.at,detail,orders,periods,performance:{timeRange:"30D",roi:1}});
+  });
+  await withD1(scopedDatabase(binding,"collector"),async()=>{
+    const owns = () => supplementOwned(profile,80);
+    assert.equal(await owns(),false);
+    await client.query(st`UPDATE cf_jobs SET owner='cloudflare' WHERE job=${key}`);
+    assert.equal(await owns(),true);
+    assert.equal(await supplementOwned(profile,81),false);
+    assert.equal((await refreshBinancePublic(profile,owns)).book,"fresh");
+    assert.equal((await readStored(book)).snapshot.periods.length,0);
+    count=1;
+    await client.query(st`UPDATE watch_feed SET refresh_after='-infinity' WHERE feed_key IN (${book},${extra})`);
+    assert.equal((await refreshBinancePublic(profile,owns)).book,"fresh");
+    assert.deepEqual(requests,[200,20]);
+    assert.equal((await readStored(book)).snapshot.periods.length,1);
+    await client.query(st`UPDATE cf_jobs SET owner='vercel' WHERE job=${key}`);
+    assert.equal(await owns(),false);
+    await client.query(st`UPDATE watch_feed SET refresh_after='-infinity' WHERE feed_key IN (${book},${extra})`);
+    assert.notEqual((await refreshBinancePublic(profile,owns)).book,"fresh");
+    assert.equal((await readStored(book)).snapshot.periods.length,1);
+  });
+});

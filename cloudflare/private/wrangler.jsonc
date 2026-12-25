@@ -21,6 +21,7 @@
   },
   "vars": {
     "PRIVATE_MODE": "production",
+    "BN_LOOKUP_MODE": "reader",
     "TG_CHANNEL_ENABLED": "true",
     "TG_CHANNEL_ID": "@poswatch_live",
     "DATABASE_BACKEND": "d1",

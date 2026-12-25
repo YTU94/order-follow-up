@@ -37,6 +37,15 @@ export async function compareLegacyJob(env, slot) {
   console.log({ event: "binance_shadow", slot, ...await response.json() });
 }
 
+// A supplement runs inside its monitored account's existing minute lease.
+export async function supplementOwned(profile, slot) {
+  if (profile.platform !== "币安" || profile.source === "binance" || !d1()) return false;
+  const [row] = await d1().query(st`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND job=${"binance/" + profile.key}
+    AND EXISTS (SELECT 1 FROM cf_jobs WHERE job=${profile.key} AND owner='cloudflare' AND slot=${slot}
+      AND leased_until>strftime('%Y-%m-%dT%H:%M:%f000Z','now'))`);
+  return Boolean(row);
+}
+
 export async function recoverTraders(key) {
   if (!key || key.length < 32) throw Error("Missing trader recovery credential");
   const response = await fetch("https://aoying-position-watch.vercel.app/api/cron/collect?recover=traders", {
