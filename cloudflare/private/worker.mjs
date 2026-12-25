@@ -16,6 +16,7 @@ import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
 import { notificationKey } from "../../lib/notifications/credentials.ts";
 import { deliverWebhooks, webhookBatchSize } from "../../lib/notifications/delivery.ts";
 import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
+import { channelSettings, channelTick } from "../../lib/telegram/channel.ts";
 import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
@@ -98,6 +99,16 @@ export class Sender extends WorkerEntrypoint {
 }
 
 export default class PrivateApi extends WorkerEntrypoint {
+  async scheduled(controller) {
+    try {
+      const settings = channelSettings(this.env);
+      if (!settings || this.env.DATABASE_BACKEND !== "d1" || !ready(this.env)) return;
+      await useDatabase(this.env, () => channelTick(settings, controller.scheduledTime));
+    } catch {
+      console.warn({ event: "tg_channel_tick_failed" });
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     // The original Workers hostname is also used by the Pages service binding.

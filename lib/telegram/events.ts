@@ -7,7 +7,7 @@ import { followInstrument } from "../position-follow.ts";
 import { myFollowsPath } from "../site.ts";
 import { allTradersTarget, appLink, targetById } from "./targets.ts";
 
-type PositionMetrics = Pick<Position, "currency" | "leverage" | "entry" | "price" | "margin" | "pnl" | "roi" | "openedAt" | "openingSource">;
+type PositionMetrics = Pick<Position, "currency" | "leverage" | "entry" | "price" | "margin" | "marginEstimated" | "pnl" | "roi" | "openedAt" | "openingSource">;
 type ObservedHolding = Holding & { metrics?: PositionMetrics };
 type PositionDetails = Pick<PositionChange, "before" | "after" | "unit"> & {
   accountName: string;
@@ -36,8 +36,12 @@ const holdingKey = ({ instrument, side }: Pick<Holding, "instrument" | "side">) 
 
 export function quantities(snapshot: Snapshot): ObservedHolding[] | null {
   if (snapshot.source === binanceReplaySource || snapshot.nextCursor || (snapshot.source === "OKX 公开接口" && snapshot.positions.length >= 100)) return null;
+  return aggregateHoldings(snapshot.positions);
+}
+
+export function aggregateHoldings(positions: Position[]) {
   const rows = new Map<string, ObservedHolding>(), ids = new Set<string>();
-  for (const row of snapshot.positions) {
+  for (const row of positions) {
     const { id, instrument, side, unit, quantity } = row;
     if (!side || !unit || quantity === null || !Number.isFinite(quantity) || quantity <= 0 || ids.has(id)) return null;
     ids.add(id);
@@ -49,7 +53,8 @@ export function quantities(snapshot: Snapshot): ObservedHolding[] | null {
       rows.set(key, { ...holding, quantity: previous.quantity + quantity });
     } else {
       const { currency, leverage, entry, price, margin, pnl, roi, openedAt, openingSource } = row;
-      rows.set(key, { ...holding, metrics: { currency, leverage, entry, price, margin, pnl, roi, openedAt, openingSource } });
+      rows.set(key, { ...holding, metrics: { currency, leverage, entry, price, margin, pnl, roi, openedAt, openingSource,
+        ...(row.marginEstimated && { marginEstimated: true }) } });
     }
   }
   return [...rows.values()];
@@ -98,7 +103,7 @@ export function followExitEvents(events: Alert[]): Alert[] {
   });
 }
 
-const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const field = (label: string, value: string) => `<b>【${label}】</b>${escapeHtml(value)}`;
 const beijingTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",

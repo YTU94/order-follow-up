@@ -132,3 +132,17 @@
 @container (max-width: 680px) {
   .notification-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.telegram-links { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 14px; padding: 18px 0; }
+.telegram-links > div { padding: 0 clamp(16px, 2vw, 24px); }
+.telegram-links > div + div { border-left: 1px solid var(--line); }
+.telegram-links h2, .telegram-links a { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .96rem; }
+.telegram-links a, .telegram-links svg { color: var(--blue); }
+.telegram-links a:hover { text-decoration: underline; }
+.telegram-links span { background: var(--canvas); color: var(--blue); font-size: .76rem; padding: 3px 7px; border-radius: 6px; }
+.telegram-links p, .telegram-links small { color: var(--muted); font-size: .84rem; line-height: 1.55; margin-top: 6px; }
+@container (max-width: 760px) {
+  .telegram-links { grid-template-columns: 1fr; padding: 0 16px; }
+  .telegram-links > div { padding: 14px 0; }
+  .telegram-links > div + div { border-left: 0; border-top: 1px solid var(--line); }
+}

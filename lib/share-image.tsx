@@ -1,5 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { beijingDate } from "./beijing-day";
+import type { Consensus } from "./consensus";
+import { reportRows } from "./telegram/channel-report";
 import { ImageResponse } from "next/og";
 import { hasHistory, siteName, siteUrl } from "./site";
 import { topicProfiles, type Topic } from "./topics";
@@ -81,4 +84,29 @@ export function topicShareImage(topic: Topic, headers?: HeadersInit) {
     label: watch ? "标的追踪" : "仓位方向",
     showBrand: true,
   }, headers);
+}
+
+export async function consensusShareImage(summary: Consensus["current"]) {
+  const labels = { long: "同向多头", short: "同向空头", split: "多 / 空" };
+  const colors = { long: "#7ce3bb", short: "#ffa0b4", split: "#c9c0ff" };
+  return new ImageResponse(
+    <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: "50px 56px",
+      backgroundImage: "linear-gradient(112deg, #0d172c, #283966)", color: "#f3f7ff", fontFamily: "Noto Sans SC" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 26, color: "#cddafa" }}>
+        <span>{siteName}</span><span>{beijingDate(summary.asOf)} · UTC+8</span>
+      </div>
+      <div style={{ display: "flex", fontWeight: 700, fontSize: 60, margin: "20px 0 34px" }}>多空持仓快报</div>
+      <div style={{ display: "flex", gap: 22, flexGrow: 1 }}>
+        {reportRows(summary).map(({ kind, rows }) => <div key={kind} style={{ display: "flex", flexDirection: "column",
+          width: 348, padding: 24, borderRadius: 20, background: "#FFFFFF10", gap: 18 }}>
+          <span style={{ fontSize: 29, color: colors[kind], fontWeight: 700 }}>{labels[kind]}</span>
+          {(rows.length ? rows : ["-"]).map(line => <span key={line} style={{ fontSize: Math.min(27, 485 / line.length) }}>
+            {line.replaceAll("—", "-")}</span>)}
+        </div>)}
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, color: "#cddafa", marginTop: 30 }}>
+        <span>交易员 {summary.traders} · 对比账户 {summary.compared} · (change vs previous close)</span>
+        <span>{new URL(siteUrl).host}</span>
+      </div>
+    </div>, { ...shareImageSize, fonts: await fonts, headers: { "Cache-Control": "public, max-age=300" } });
 }
