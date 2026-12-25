@@ -99,6 +99,7 @@
   .mobile-ui .instrument a { display:inline-flex; min-height:44px; min-width:44px; align-items:center }
   .mobile-ui .table-scroll td:nth-child(2) { grid-area:1/2; align-self:center }
   .mobile-ui .table-scroll .numeric-cell { text-align:start }
+  .mobile-ui .entry-deviation { margin-inline-start:0 }
   .mobile-ui .table-scroll .pnl-cell { grid-area:1/3; text-align:end }
   .mobile-ui .table-scroll .margin-cell { grid-area:3/1 }
   .mobile-ui .table-scroll .margin-cell ~ .time-cell { grid-column:2/-1 }

@@ -4,7 +4,7 @@ import { neonConfig } from "@neondatabase/serverless";
 import { db } from "../lib/db.ts";
 import { marketJson, parseMarketJson, storeMarketData } from "../lib/market-storage.ts";
 import { number, money, percent, sharePercent, percentagePoints, valueText, round2 } from "../lib/numbers.ts";
-import { accountEquity, marginShare } from "../lib/model.ts";
+import { accountEquity, calcEntryPriceDeviation, marginShare } from "../lib/model.ts";
 import { profiles } from "../lib/catalog.ts";
 import { followExitEvents, messageFor, observationEvents } from "../lib/telegram/events.ts";
 import { simulatedPnl } from "../lib/follows/quotes.ts";
@@ -23,6 +23,37 @@ test("margin shares use full precision and positive same-currency equity, even a
     assert.equal(marginShare(value, "USDT", account), null);
     assert.equal(marginShare(10, "USDT", accountEquity(value, "USDT")), null);
   }
+});
+
+test("entry deviation compares same-side entries before display rounding", () => {
+  for (const [longMark, shortMark, advantagePct, status] of [
+    [100, 100, 0, "near"],
+    [99.701, 100.299, 0.299, "near"],
+    [100.299, 99.701, -0.299, "near"],
+    [99.7, 100.3, 0.3, "better"],
+    [93, 107, 7, "better"],
+    [100.3, 99.7, -0.3, "moved"],
+    [102, 98, -2, "moved"],
+    [104.999, 95.001, -4.999, "moved"],
+    [105, 95, -5, "chasing"],
+    [107, 93, -7, "chasing"],
+  ]) {
+    assert.deepEqual(calcEntryPriceDeviation("long", 100, longMark), { advantagePct, status });
+    assert.deepEqual(calcEntryPriceDeviation("short", 100, shortMark), { advantagePct, status });
+  }
+  assert.deepEqual(calcEntryPriceDeviation("long", 0.00001, 0.0000105), { advantagePct: -5, status: "chasing" });
+  assert.deepEqual(calcEntryPriceDeviation("short", 400, 402), { advantagePct: 0.5, status: "better" });
+});
+
+test("entry deviation requires a known side and two positive finite prices", () => {
+  for (const side of ["long", "short"]) {
+    for (const price of [null, undefined, NaN, 0, -1, Infinity, -Infinity]) {
+      assert.equal(calcEntryPriceDeviation(side, price, 100), null);
+      assert.equal(calcEntryPriceDeviation(side, 100, price), null);
+    }
+  }
+  assert.equal(calcEntryPriceDeviation(null, 100, 110), null);
+  assert.equal(calcEntryPriceDeviation("long", Number.MIN_VALUE, 100), null);
 });
 
 test("decimal ties, nulls, signed amounts and nonzero sub-cent positions", () => {
