@@ -578,8 +578,8 @@ export async function overviewFeed(profile: Profile) {
   const sqlite = d1();
   if (sqlite && process.env.CF_ARCHIVE_READER === "1") {
     try {
-      const { current, changes, history, book } = await readTraderOverview(sqlite, profile);
-      return { current, changes: history ? okxChangeReading(changes, current, history) : binanceChangeReading(changes, book, current.snapshot) };
+      const { current, changes, history, historyState, book } = await readTraderOverview(sqlite, profile);
+      return { current, historyState, changes: history ? okxChangeReading(changes, current, history) : binanceChangeReading(changes, book, current.snapshot) };
     } catch {
       console.warn("Account overview archive unavailable", profile.key);
       const unavailable = { state: "unavailable", snapshot: null } as const;

@@ -32,8 +32,12 @@ function publicCacheKey(request, url, read, version, backend) {
       [...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name))) return;
   if (!read) {
     const tabs = url.searchParams.getAll("tab");
-    if (tabs.length && (url.pathname !== "/history" || tabs.length !== 1 || !["changes", "trades"].includes(tabs[0]))) return;
-    if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab"].includes(key))) return;
+    const trader = url.pathname.startsWith("/trader/");
+    const allowed = trader ? ["closed", "changes", "trades"] : url.pathname === "/history" ? ["changes", "trades"] : [];
+    if (tabs.length && (tabs.length !== 1 || !allowed.includes(tabs[0]))) return;
+    const platforms = url.searchParams.getAll("platform");
+    if (platforms.length && (url.pathname !== "/trader/aoying" || platforms.length !== 1 || platforms[0] !== "okx")) return;
+    if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab", "platform"].includes(key))) return;
   }
   const variant = read ? "json" : getBotType(headers.get("user-agent") ?? "") ?? "browser";
   return url.origin + "/.aoying-cache/" + version + "/" + backend + "/" + variant + url.pathname + url.search;

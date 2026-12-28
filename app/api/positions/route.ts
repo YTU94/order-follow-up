@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const headers = new Headers({ "Cache-Control": "no-store" });
     if (data.current.state !== "unavailable" && data.current.state !== "stale" && data.changes.state === "fresh")
       headers.set("CDN-Cache-Control", "public, s-maxage=20");
-    return Response.json(storeMarketData(data), { status, headers });
+    return Response.json(storeMarketData({ current: data.current, changes: data.changes }), { status, headers });
   }
   const fromArchive = cursor && isTraderArchiveCursor(cursor);
   if (cursor?.startsWith("tg:") || (cursor?.startsWith("db:") && !fromArchive)) return invalid();

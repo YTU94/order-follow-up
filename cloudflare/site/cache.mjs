@@ -3,7 +3,7 @@ import { siteUrl } from "../../lib/site-config.ts";
 // Keep serialized copies: restoring market precision mutates the returned object.
 const slot = Symbol.for("aoying-position-watch/public-snapshot-cache");
 const entries = globalThis[slot] ??= new Map();
-const publicSnapshot = /^positions\/(public-snapshots|consensus-close)\//;
+const publicSnapshot = /^positions\/(public-snapshots|consensus-close|trader-samples)\//;
 const expiresHeader = "X-Aoying-Snapshot-Expires";
 
 function cacheUrl(key) {
