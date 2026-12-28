@@ -17,7 +17,7 @@ export default async function Page({ params, searchParams }: TopicRouteProps & {
   const profile = traderProfile(topic.slug, platform);
   const history = tab === "closed" || tab === "trades" || tab === "changes";
   const [{ stats, current, closed, changes }, consensus] = await Promise.all([
-    readTraderTopic(topic, profile), history ? undefined : readConsensus(),
+    readTraderTopic(topic, profile, tab === "closed"), history ? undefined : readConsensus(),
   ]);
   return <Dashboard trader={topic} view={history ? "history" : "overview"} initialProfile={profile} channel={channels[0]}
     position={history ? closed : current} initialChanges={changes} consensus={consensus}>

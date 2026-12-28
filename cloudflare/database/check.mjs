@@ -203,3 +203,84 @@ test("X keeps verified media, strips legacy URLs and pages only the selected acc
   db.exec(enable);
   assert.equal(db.prepare("SELECT owner FROM cf_jobs WHERE job='btc7875'").get().owner,"cloudflare");
 });
+
+test("trader profiles bound archive reads, share only historical samples and retain failure fallback", async t => {
+  const { readTraderTopic } = await import("../../lib/topic-data.ts");
+  const { findTopic } = await import("../../lib/topics.ts");
+  const { traderProfile } = await import("../../lib/catalog.ts");
+  const { d1Timestamp } = await import("../../lib/d1.ts");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  const now = Date.parse("2026-12-20T08:00Z"), day = 86400000;
+  t.mock.timers.enable({ apis: ["Date"], now });
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  const feed = db.prepare("INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES(?,?)");
+  const trade = { instrument: "BTCUSDT", side: "long", quantity: 1, unit: "BTC", leverage: 5 };
+  function progress(key, positions = [], ready = true) {
+    const time = new Date().toISOString();
+    feed.run("job/trader-position-archive/" + key, JSON.stringify({ checkedAt: time,
+      current: { state: "fresh", snapshot: { positions, updatedAt: time } },
+      history: { source: "公开平仓信号", updatedAt: time, ready, state: "fresh" } }));
+  }
+  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES(?,?,?,?,?,?)");
+  function event(key, id, at, kind = "close") {
+    const source = "公开平仓信号";
+    const change = { ...trade, id, kind, at, before: kind === "open" ? 0 : 1, after: kind === "open" ? 1 : 0 };
+    const close = kind === "close" ? { ...trade, id, closedAt: at } : undefined;
+    insert.run(key, source, id, kind, d1Timestamp(new Date(at).toISOString()), JSON.stringify({ source, change, close }));
+  }
+  for (const key of ["aoying-binance", "aoying-okx", "sky"]) progress(key);
+  event("aoying-binance", "start", now - 90 * day, "open");
+  event("aoying-binance", "end", now - day);
+  event("aoying-okx", "other", now - 30 * day);
+  event("sky", "own", now);
+  event("sky", "future", now + day);
+  event("liuyuan", "unrelated", now);
+  let samples = 0, history = 0, fail = false;
+  const client = archiveReader({ async query({ text, params }) {
+    if (text.includes("AS accountKey")) {
+      samples++;
+      if (fail) throw Error("archive unavailable");
+      const plan = db.prepare("EXPLAIN QUERY PLAN " + text).all(...params).map(row => row.detail).join("\n");
+      assert.match(plan, /position_events_archive_page .*account_key=\? AND event_at>\? AND event_at<\?/);
+      assert.doesNotMatch(plan, /json_each/);
+    }
+    if (text.includes("min(source)")) history++;
+    return db.prepare(text).all(...params);
+  } });
+  const read = (slug, closed = false, platform) => withD1(client, () =>
+    readTraderTopic(findTopic(["trader", slug]), traderProfile(slug, platform), closed));
+  const [first, concurrent] = await Promise.all([read("aoying"), read("aoying", false, "okx")]);
+  assert.deepEqual(first.stats, concurrent.stats);
+  assert.equal(first.stats.partial, false);
+  assert.equal(first.stats.closed, 2);
+  assert.equal(first.stats.medianMs, 89 * day);
+  assert.deepEqual([samples, history], [1, 0]);
+  t.mock.timers.tick(60_000);
+  progress("aoying-binance", [trade]);
+  progress("aoying-okx", [], false);
+  const hit = await read("aoying");
+  assert.equal(hit.stats.closed, 1);
+  assert.equal(hit.stats.current, 1);
+  assert.equal(hit.stats.medianMs, null);
+  assert.equal(hit.stats.partial, true);
+  assert.deepEqual([samples, history], [1, 0]);
+  assert.equal((await read("aoying", true)).closed.snapshot.positions[0].id, "end");
+  assert.deepEqual([samples, history], [1, 1]);
+  assert.equal((await read("sky")).stats.closed, 1);
+  assert.deepEqual([samples, history], [2, 1]);
+  t.mock.timers.tick(60_000);
+  fail = true;
+  const degraded = await read("aoying");
+  assert.equal(degraded.stats.partial, true);
+  assert.equal(degraded.stats.closed, 1);
+  assert.deepEqual([samples, history], [3, 3]);
+  fail = false;
+  progress("aoying-okx");
+  event("aoying-binance", "late", now - 1000);
+  const recovered = await read("aoying");
+  assert.equal(recovered.stats.partial, false);
+  assert.equal(recovered.stats.closed, 2);
+  assert.deepEqual([samples, history], [4, 3]);
+});
