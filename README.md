@@ -4,7 +4,7 @@
 
 [站点配置](lib/site-config.ts) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
 
-> 正式域名由 `SITE_URL` 指定，默认值见[站点配置](lib/site-config.ts)。在 `*.vercel.app` 打开网页时，点击迁移提示中的「确定」会进入新站首页。浏览器不会跨域复制 Cookie 和本地记录，旧站订阅仍可能继续推送，迁移时请先核对已有订阅。
+> 请从[正式站](https://linyi798.xyz)管理订阅和跟单。浏览器不会跨域复制 Cookie。旧域名创建的匿名订阅可能仍在推送，先核对原设备上的记录，避免重复订阅。
 
 查看当前配置的看板地址，在仓库根目录运行 `node --input-type=module -e 'import { siteUrl } from "./lib/site-config.ts"; console.log(siteUrl)'`。下表路径均相对于该地址。
 
@@ -130,6 +130,7 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 | [lib/](lib/) | [账户与频道](lib/catalog.ts)、[数据读取](lib/upstream.ts)、[持仓过程](lib/position-lifecycle.ts)、[多空共识](lib/consensus.ts)。 |
 | [lib/follows/](lib/follows/) · [lib/notifications/](lib/notifications/) · [lib/telegram/](lib/telegram/) | 跟单账户、渠道凭据、订阅与投递。 |
 | [cloudflare/](cloudflare/) | [网页入口](cloudflare/site/)、[采集调度](cloudflare/collector/)、[私有服务](cloudflare/private/)和 [Pages 入口](cloudflare/pages/)。 |
+| [services/binance-reader/](services/binance-reader/) | 独立部署的币安公开数据读取服务，接口和依赖均在此目录。 |
 | [db/](db/) · [scripts/](scripts/) | SQL 迁移、回归测试、数据补录和线上检查。 |
 
 ## 从 GitHub 发布到 Cloudflare
@@ -138,4 +139,14 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 2. 在分支上运行 `npm run build` 和相关回归，推送该分支并发起 PR。验收后合并到 `main`，由 Cloudflare Workers Builds 自动构建并发布网页 Worker。禁止直推主干、追加空提交或调整 CI 来触发发布。
 3. 切到已合并的提交，核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
 
-私有服务、采集器和 Pages 各自发布。[独立 Node.js 服务](services/binance-reader/)仅从币安读取公开数据，Cloudflare 负责调度、归档、申请核验和通知。采集任务以 `cf_jobs.owner` 为准，退役步骤见[交接与回退](cloudflare/site/README.md#交接与回退)。
+私有服务、采集器和 Pages 各自发布。涉及采集 SQL 的变更先发布兼容新旧查询的私有服务，再发布采集器。网站发布不改变任务归属。
+
+## 币安采集与部署边界
+
+| 运行位置 | 职责 |
+| --- | --- |
+| Cloudflare 网页 Worker 和 Pages | 提供页面及用户 API 入口，网页发布由 Workers Builds 触发。 |
+| Cloudflare 采集器、私有服务、D1 和巡检服务 | 每分钟调度、计算仓位、保存历史、核验申请、管理订阅和发送通知。 |
+| Vercel `aoying-binance-reader` | 仅通过签名接口 `POST /api/binance` 读取公开数据，包括查询带单员名称和详情。无业务数据库、定时任务和通知凭据。 |
+
+六户币安采集均已交由 Cloudflare 调度。读取端只发布 [services/binance-reader/](services/binance-reader/) 目录，根目录[配置](vercel.json)关闭 Vercel Git 自动部署。旧整站实例保留至回退期结束，最早于北京时间 2027 年 1 月 25 日 16:42:50 [复核退役条件](MAINTENANCE.md#当前部署与退役条件)。

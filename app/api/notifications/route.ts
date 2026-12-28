@@ -8,7 +8,6 @@ import { decryptCredentials, encryptCredentials, hashCredentials, notificationKe
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
 import { notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
 import { notificationProviders, parseNotificationCredentials, sendWebhookTest, type NotificationProvider } from "../../../lib/notifications/providers.ts";
-import { wakePoll } from "../../../lib/telegram/schedule.ts";
 import { subscriptionTargetIds, targetById } from "../../../lib/telegram/targets.ts";
 
 let schema: Promise<void> | undefined;
@@ -154,11 +153,6 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
       RETURNING id,target_id,(xmax=0) AS inserted`,
   ]);
   for (const row of saved) if (row.inserted) conversion(request,"subscribe_success",String(row.id),undefined,row.target_id);
-  try {
-    await wakePoll();
-  } catch {
-    return json({ error: "poll_unavailable" }, 503);
-  }
   return overview(request, chatId);
 }
 

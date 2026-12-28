@@ -122,7 +122,6 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.equal((await login(post({ action: "finish" }, { cookie: browser }))).status, 409);
   const authorized = await telegram(start);
   assert.match(authorized.reply.text, /已授权/);
-  assert.equal(authorized.wake, undefined);
   assert.match((await telegram(start, chat + 1)).reply.text, /已失效/);
   const finished = await login(post({ action: "finish" }, { cookie: browser }));
   assert.deepEqual(await finished.json(), { signedIn: true });

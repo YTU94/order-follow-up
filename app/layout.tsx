@@ -1,7 +1,6 @@
 import { AnalyticsPreferences } from "./analytics-preferences";
 import type { Metadata } from "next";
 import { siteUrl } from "../lib/site";
-import { DomainNotice } from "./domain-notice";
 import { ReportProvider } from "./report-button";
 import { LanguageProvider } from "./language";
 import "./globals.css";
@@ -20,7 +19,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="zh-CN">
       <body className={process.env.NEXT_PUBLIC_COMPACT_MOBILE === "off" ? undefined : "mobile-ui"}>
         <LanguageProvider>
-          <DomainNotice />
           <AnalyticsPreferences enabled={process.env.NEXT_PUBLIC_CF_SITE==="1" && process.env.PRODUCT_ANALYTICS!=="off"}>
             <ReportProvider>{children}</ReportProvider>
           </AnalyticsPreferences>

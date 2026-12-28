@@ -5,17 +5,12 @@ import { enqueueD1 } from "./d1-enqueue.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { traderSlug } from "../topics.ts";
 import { readTraderPositions } from "../trader-archive.ts";
-import { positionFeed } from "../upstream.ts";
 import { followExitEvents, observationEvents, quantities, telegramEvents, type Observation } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
-import { flushAlerts } from "./notifier.ts";
-import { wakePoll } from "./schedule.ts";
 import { allTradersTarget, subscriptionTargetIds, targetById, telegramTargetIds } from "./targets.ts";
 
 async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
-  // A failed Neon query must fail the Worker tick instead of looking like an idle feed.
-  const read = process.env.CF_PRIVATE_SERVICE === "1" ? readTraderPositions : positionFeed;
-  const reading = await read(profile, "current");
+  const reading = await readTraderPositions(profile, "current");
   if (!reading.snapshot || reading.state === "stale") return;
   const { updatedAt, source } = reading.snapshot;
   const maxAge = 10 * 60_000;
@@ -53,53 +48,47 @@ async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
   return Number(updated?.exits) > 0;
 }
 
-export async function pollSubscribers(batchId: string, deliver: (
-  id: string, telegram: boolean, webhooks: boolean, exits: boolean,
-) => Promise<{ sent: number }> = flushAlerts) {
-  let rows;
-  try {
-    await prepareTelegramNotifications();
-    const sqlite = d1();
-    rows = sqlite ? (await sqlite.query(st`SELECT DISTINCT s.target_id,1 AS telegram,0 AS follow_exit,0 AS exit_due
-      FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
-      WHERE u.is_active AND s.target_id IN (SELECT value FROM json_each(${JSON.stringify(telegramTargetIds)}))
-        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
-      UNION ALL SELECT DISTINCT target_id,0,0,0 FROM notification_channels
-      WHERE target_id IN (SELECT value FROM json_each(${JSON.stringify(subscriptionTargetIds)}))
-      UNION ALL SELECT DISTINCT f.trader_id,NULL,1,EXISTS (
-        SELECT 1 FROM follow_exit_deliveries d JOIN user_follows pending ON pending.id=d.follow_id
-        JOIN users recipient ON recipient.id=pending.user_id LEFT JOIN telegram_subscribers mode ON mode.chat_id=recipient.tg_chat_id
-        WHERE d.status='pending' AND d.due_at<=strftime('%Y-%m-%dT%H:%M:%f000Z')
-          AND d.occurred_at>=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-30 minutes')
-          AND pending.status='OPEN' AND pending.notify_on_exit AND recipient.tg_chat_id IS NOT NULL AND recipient.is_tg_active
-          AND mode.notification_mode IS DISTINCT FROM 'off' AND d.occurred_at>=COALESCE(mode.notifications_since,'-infinity')
-      ) FROM user_follows f JOIN users u ON u.id=f.user_id LEFT JOIN telegram_subscribers mode ON mode.chat_id=u.tg_chat_id
-      WHERE f.status='OPEN' AND f.notify_on_exit AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
-        AND mode.notification_mode IS DISTINCT FROM 'off' AND f.trader_id IN (SELECT value FROM json_each(${JSON.stringify(profiles.map(p=>p.key))}))`
-    )).map(row=>({ target_id:row.target_id,telegram:row.telegram===null?null:Boolean(row.telegram),follow_exit:Boolean(row.follow_exit),exit_due:Boolean(row.exit_due) })) :
-      await db()`SELECT DISTINCT s.target_id, true AS telegram, false AS follow_exit, false AS exit_due
-      FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
-      WHERE u.is_active AND s.target_id=ANY(${telegramTargetIds}::text[])
-        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
-      UNION ALL SELECT DISTINCT target_id, false, false, false FROM notification_channels
-      WHERE target_id=ANY(${subscriptionTargetIds}::text[])
-      UNION ALL SELECT DISTINCT f.trader_id, NULL::boolean, true, EXISTS (
-        SELECT 1 FROM follow_exit_deliveries d JOIN user_follows pending ON pending.id=d.follow_id
-        JOIN users recipient ON recipient.id=pending.user_id
-        LEFT JOIN telegram_subscribers mode ON mode.chat_id=recipient.tg_chat_id
-        WHERE d.status='pending' AND d.due_at<=now() AND d.occurred_at>=now()-interval '30 minutes'
-          AND pending.status='OPEN' AND pending.notify_on_exit AND recipient.tg_chat_id IS NOT NULL AND recipient.is_tg_active
-          AND mode.notification_mode IS DISTINCT FROM 'off'
-          AND d.occurred_at>=COALESCE(mode.notifications_since,'-infinity')
-      ) FROM user_follows f JOIN users u ON u.id=f.user_id
-      LEFT JOIN telegram_subscribers mode ON mode.chat_id=u.tg_chat_id
-      WHERE f.status='OPEN' AND f.notify_on_exit AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
+export async function pollSubscribers(deliver: (
+  telegram: boolean, webhooks: boolean, exits: boolean,
+) => Promise<{ sent: number }>) {
+  await prepareTelegramNotifications();
+  const sqlite = d1();
+  const rows = sqlite ? (await sqlite.query(st`SELECT DISTINCT s.target_id,1 AS telegram,0 AS follow_exit,0 AS exit_due
+    FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
+    WHERE u.is_active AND s.target_id IN (SELECT value FROM json_each(${JSON.stringify(telegramTargetIds)}))
+      AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
+    UNION ALL SELECT DISTINCT target_id,0,0,0 FROM notification_channels
+    WHERE target_id IN (SELECT value FROM json_each(${JSON.stringify(subscriptionTargetIds)}))
+    UNION ALL SELECT DISTINCT f.trader_id,NULL,1,EXISTS (
+      SELECT 1 FROM follow_exit_deliveries d JOIN user_follows pending ON pending.id=d.follow_id
+      JOIN users recipient ON recipient.id=pending.user_id LEFT JOIN telegram_subscribers mode ON mode.chat_id=recipient.tg_chat_id
+      WHERE d.status='pending' AND d.due_at<=strftime('%Y-%m-%dT%H:%M:%f000Z')
+        AND d.occurred_at>=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-30 minutes')
+        AND pending.status='OPEN' AND pending.notify_on_exit AND recipient.tg_chat_id IS NOT NULL AND recipient.is_tg_active
+        AND mode.notification_mode IS DISTINCT FROM 'off' AND d.occurred_at>=COALESCE(mode.notifications_since,'-infinity')
+    ) FROM user_follows f JOIN users u ON u.id=f.user_id LEFT JOIN telegram_subscribers mode ON mode.chat_id=u.tg_chat_id
+    WHERE f.status='OPEN' AND f.notify_on_exit AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
+      AND mode.notification_mode IS DISTINCT FROM 'off' AND f.trader_id IN (SELECT value FROM json_each(${JSON.stringify(profiles.map(p=>p.key))}))`
+  )).map(row=>({ target_id:row.target_id,telegram:row.telegram===null?null:Boolean(row.telegram),follow_exit:Boolean(row.follow_exit),exit_due:Boolean(row.exit_due) })) :
+    await db()`SELECT DISTINCT s.target_id, true AS telegram, false AS follow_exit, false AS exit_due
+    FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
+    WHERE u.is_active AND s.target_id=ANY(${telegramTargetIds}::text[])
+      AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
+    UNION ALL SELECT DISTINCT target_id, false, false, false FROM notification_channels
+    WHERE target_id=ANY(${subscriptionTargetIds}::text[])
+    UNION ALL SELECT DISTINCT f.trader_id, NULL::boolean, true, EXISTS (
+      SELECT 1 FROM follow_exit_deliveries d JOIN user_follows pending ON pending.id=d.follow_id
+      JOIN users recipient ON recipient.id=pending.user_id
+      LEFT JOIN telegram_subscribers mode ON mode.chat_id=recipient.tg_chat_id
+      WHERE d.status='pending' AND d.due_at<=now() AND d.occurred_at>=now()-interval '30 minutes'
+        AND pending.status='OPEN' AND pending.notify_on_exit AND recipient.tg_chat_id IS NOT NULL AND recipient.is_tg_active
         AND mode.notification_mode IS DISTINCT FROM 'off'
-        AND f.trader_id=ANY(${profiles.map(profile => profile.key)}::text[])`;
-  } finally {
-    // Keep the next tick queued when subscription status is temporarily unknown.
-    if (!rows || rows.length > 0) await wakePoll();
-  }
+        AND d.occurred_at>=COALESCE(mode.notifications_since,'-infinity')
+    ) FROM user_follows f JOIN users u ON u.id=f.user_id
+    LEFT JOIN telegram_subscribers mode ON mode.chat_id=u.tg_chat_id
+    WHERE f.status='OPEN' AND f.notify_on_exit AND u.tg_chat_id IS NOT NULL AND u.is_tg_active
+      AND mode.notification_mode IS DISTINCT FROM 'off'
+      AND f.trader_id=ANY(${profiles.map(profile => profile.key)}::text[])`;
   if (!rows.length) return { active: false, sent: 0 };
   const telegram = rows.some(row => row.telegram === true);
   const webhooks = rows.some(row => row.telegram === false);
@@ -109,7 +98,7 @@ export async function pollSubscribers(batchId: string, deliver: (
   const results = await Promise.allSettled(profiles.filter(p => all || ids.has(traderSlug(p)) || followIds.has(p.key))
     .map(p => observe(p, webhooks, followIds.has(p.key))));
   const exitsDue = rows.some(row => row.exit_due) || results.some(result => result.status === "fulfilled" && result.value);
-  const { sent } = await deliver(batchId, telegram, webhooks, exitsDue);
+  const { sent } = await deliver(telegram, webhooks, exitsDue);
   if (results.some(r => r.status === "rejected")) throw new Error("A subscribed feed could not be processed");
   return { active: telegram || followIds.size > 0, sent };
 }

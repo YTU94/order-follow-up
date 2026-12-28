@@ -220,7 +220,7 @@ assert.equal(feeds.get('0'), refreshed);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { siteUrl, exchangeRegistrationHref, migrationTarget, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { siteUrl, exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -371,11 +371,6 @@ for (const value of ["javascript:alert(1)", "http://example.org", "https://user@
 assert.equal(publicTelegramUrl("https://t.me/example_bot"), "https://t.me/example_bot");
 assert.equal(publicTelegramUrl("https://t.me/example_bot?token=x"), "");
 assert.equal(publicTelegramUrl(""), "");
-assert.equal(migrationTarget("aoying-position-watch.vercel.app"), siteUrl);
-assert.equal(migrationTarget("preview.vercel.app."), siteUrl);
-for (const host of [new URL(siteUrl).hostname, "localhost", "notvercel.app", "preview.vercel.app.example.org"]) {
-  assert.equal(migrationTarget(host), null);
-}
 assert.equal(resolveSection(["activity", "unknown"]), null);
 assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);

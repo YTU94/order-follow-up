@@ -16,10 +16,12 @@ import { enqueueD1 } from "../../lib/telegram/d1-enqueue.ts";
 import { prepareEvent } from "../../lib/telegram/events.ts";
 import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
 import { processUpdate } from "../../lib/telegram/webhook.ts";
+import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readTraderPositions, saveTraderArchive, traderProgress } from "../../lib/trader-archive.ts";
 import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-request-store.ts";
 import { xPost } from "../../lib/x-posts.ts";
 import { savePosts, withWritableArchive } from "../../scripts/repair-btc7875.mjs";
+import { jobs, selectJobs } from "../collector/jobs.mjs";
 import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
 
 const mf = new Miniflare(convertV4MiniflareOptions({
@@ -83,6 +85,10 @@ test("the authenticated legacy relay opens only after cutover and executes autho
   const accepted = await call("Bearer "+key,[read]);
   assert.equal(accepted.status,200);
   assert.deepEqual((await accepted.json())[0].results,[]);
+  // The frozen legacy deployment still needs its ownership check to skip migrated jobs.
+  const ownership = await call("Bearer "+key,[st`SELECT job FROM cf_jobs WHERE owner<>'vercel'`]);
+  assert.equal(ownership.status, 200);
+  assert.deepEqual((await ownership.json())[0].results,[]);
   assert.equal((await call("Bearer "+key,[st`SELECT * FROM notification_rotation`])).status,503);
   assert.equal((await call("Bearer "+key,[st`UPDATE cf_jobs SET owner='vercel'`])).status,503);
 });
@@ -174,7 +180,7 @@ test("D1 merges paired follow accounts atomically and retains the duplicate as h
   const token=pairing.url.split("bind_")[1];
   const confirmation=await prepareFollowConfirmation(token,chat);
   const proof=confirmation.callback.split(".")[1];
-  assert.equal((await authorizeFollowBinding(token,proof,chat)).wake,true);
+  assert.equal(await authorizeFollowBinding(token,proof,chat),true);
   assert.equal(await activeFollowAccount(source.id),null);
   const overview=await followOverview(target.id);
   assert.equal(overview.follows.length,2);
@@ -182,7 +188,7 @@ test("D1 merges paired follow accounts atomically and retains the duplicate as h
   assert.equal(overview.follows[0].notifyOnExit,true);
   assert.equal(overview.follows[0].entryPrice,0.0000123);
   assert.equal(overview.follows[1].status,"CLOSED");
-  assert.equal((await authorizeFollowBinding(token,proof,chat)).wake,true);
+  assert.equal(await authorizeFollowBinding(token,proof,chat),true);
 }));
 
 test("safe D1 outbox claims and parks unknown outcomes across concurrent senders", async () => withD1(client,async()=>{
@@ -325,3 +331,48 @@ test("Eth Sun keeps monitored changes separate from paginated Binance settlement
       .filter(e=>e.targetId===key && e.action==="平仓").length,1);
   });
 });
+
+test("the minute selector respects ownership and never wakes the retired queue", async () => {
+  await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
+    ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('x','hold')`);
+  await withD1(scopedDatabase(binding,"collector"), async () => {
+    for (const slot of [0, 1]) {
+      const { due, initial } = jobs(slot * 60000);
+      const rows = (await selectJobs(due,initial)).map(row => row.job);
+      assert.ok(rows.includes("sky"));
+      assert.equal(rows.includes("telegram"), slot === 1);
+      for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
+    }
+  });
+});
+
+test("Worker polls send one Telegram and one webhook alert for a committed position change", async () => withD1(client, async () => {
+  const chat = "100021", target = "btc_xingchen", created = dbTime(-120_000);
+  const profile = profiles.find(p => p.key === target);
+  const credentials = encryptCredentials({url:"https://api.day.app/fixture"},chat,"bark");
+  await client.batch([
+    st`INSERT INTO telegram_subscribers(chat_id,created_at) VALUES(${chat},${created})`,
+    st`INSERT INTO trader_subscriptions(chat_id,target_id,created_at) VALUES(${chat},${target},${created})`,
+    st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision,created_at)
+      VALUES (${chat},'bark',${credentials},'poll',${target},'poll',${created})`,
+  ]);
+  const sent = [];
+  const tick = () => pollSubscribers(async (telegram, webhooks) => {
+    assert.ok(telegram && webhooks);
+    await deliverAlerts(async () => { sent.push("telegram"); return {ok:true}; });
+    await deliverWebhooks(async () => { sent.push("webhook"); return {status:"sent"}; });
+    return {sent:sent.length};
+  });
+  for (const quantity of [2, 1]) {
+    const at = new Date(Date.now() - quantity * 30000).toISOString();
+    const snapshot = {source:"公开监测快照",updatedAt:at,positions:[
+      {id:"btc",instrument:"BTCUSDT",side:"long",unit:"BTC",quantity},
+    ]};
+    const progress = {current:{state:"fresh",snapshot},checkedAt:at};
+    assert.ok((await saveTraderArchive(profile,await traderProgress(profile),progress,[snapshot],[])).saved);
+    await tick();
+    if (quantity === 2) assert.deepEqual(sent, []);
+  }
+  await tick();
+  assert.deepEqual(sent, ["telegram","webhook"]);
+}));

@@ -13,7 +13,6 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "d1_databases": [{"binding":"D1_DB","database_name":"aoying-position-watch-d1","database_id":"dc5c1d5b-526f-449a-bcf0-c63706750b37"}],
-  "alias": { "@vercel/functions": "./runtime.mjs", "@vercel/queue": "../collector/runtime.mjs" },
   "define": {
     "process.env.DATABASE_URL": "process.env.CF_PRIVATE_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\"",
@@ -21,7 +20,6 @@
   },
   "vars": {
     "PRIVATE_MODE": "production",
-    "BN_LOOKUP_MODE": "reader",
     "TG_CHANNEL_ENABLED": "true",
     "TG_CHANNEL_ID": "@poswatch_live",
     "DATABASE_BACKEND": "d1",

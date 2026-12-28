@@ -178,7 +178,7 @@ test("MINIMAX partial signals reconcile to a single complete fill only with cont
 });
 
 
-test("Cloudflare owns opt-in, signed batches and withdrawal, old origin can only withdraw", async t => {
+test("Cloudflare owns opt-in, signed batches and withdrawal, other runtimes cannot record events", async t => {
   const { neonConfig } = await import("@neondatabase/serverless");
   const { POST } = await import("../app/api/analytics/route.ts");
   const env = process.env, previous = neonConfig.fetchFunction;
@@ -205,8 +205,6 @@ test("Cloudflare owns opt-in, signed batches and withdrawal, old origin can only
   assert.match(queries[1],/ON CONFLICT DO NOTHING/);
   assert.match(queries[2],/DELETE FROM product_visitors/);
   delete process.env.CF_PRIVATE_SERVICE;
-  process.env.VERCEL_ENV = "production";
-  assert.equal((await post(batch,cookie)).status,410);
-  assert.equal((await post({action:"reject"},cookie)).status,200);
-  assert.equal(queries.length,4);
+  assert.equal((await post(batch,cookie)).status,404);
+  assert.equal(queries.length,3);
 });

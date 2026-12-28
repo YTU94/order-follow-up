@@ -13,7 +13,6 @@
     "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\""
   },
-  "alias": { "@vercel/functions": "./cloudflare/site/cache.mjs" },
   "workers_dev": true,
   "preview_urls": false,
   "previews": { "services": [], "vars": { "BOT_INBOUND": "off" } },

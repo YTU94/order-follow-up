@@ -42,7 +42,7 @@ function publicCacheKey(request, url, read, version, backend) {
 function privateResponse(result, method) {
   const response = new Response(method === "HEAD" ? null : result.body, result);
   response.headers.set("Cache-Control", noStore);
-  for (const name of ["Vercel-CDN-Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]) response.headers.delete(name);
+  for (const name of ["CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]) response.headers.delete(name);
   return response;
 }
 
@@ -107,7 +107,7 @@ export function site(renderer, commit) {
           const result = await (native ? withD1(env.D1_ARCHIVE, respond) : respond());
           const response = privateResponse(result, request.method);
           response.headers.set("X-Aoying-Source", read ? backend : "cloudflare");
-          const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("Vercel-CDN-Cache-Control") ?? "") :
+          const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("CDN-Cache-Control") ?? "") :
             result.headers.get("Content-Type")?.startsWith("text/html");
           if (!key || result.status !== 200 || !shareable || result.headers.has("Set-Cookie") || result.headers.get("Vary")?.split(/,\s*/).includes("*")) return response;
           response.headers.append("Vary", read ? "Cookie, Authorization" : "Cookie, Authorization, User-Agent, Accept, RSC");

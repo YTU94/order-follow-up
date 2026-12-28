@@ -11,7 +11,7 @@ export function sameOrigin(request: Request) {
 type Cookie = "login" | "session" | "device";
 
 function secureCookies(request: Request) {
-  return Boolean(process.env.VERCEL_ENV) || protocol(request) === "https:";
+  return protocol(request) === "https:";
 }
 
 function privateCookieName(request: Request, name: string) {

@@ -40,7 +40,7 @@
 
 ### 7. 冷首屏绕过采集租约重复请求上游（已修复）
 
-- **修复与提交**　并发冷读遇到其他请求持有的采集租约时，等待 750 毫秒后回读一次。快照仍未就绪时返回 `unavailable`。每日归档先读 OKX 历史，再采集依赖该历史的异动。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [冷读逻辑](lib/archive.ts#L30-L50) · [归档依赖顺序](app/api/cron/collect/route.ts#L49-L62)
+- **修复与提交**　并发冷读遇到其他请求持有的采集租约时，等待 750 毫秒后回读一次。快照仍未就绪时返回 `unavailable`。每日归档先读 OKX 历史，再采集依赖该历史的异动。[提交 `e614371`](https://github.com/YTU94/order-follow-up/commit/e6143710af5175fc02ba7a269662005336720713) · [冷读逻辑](lib/archive.ts#L30-L50) · [归档依赖顺序](https://github.com/YTU94/order-follow-up/blob/e6143710af5175fc02ba7a269662005336720713/app/api/cron/collect/route.ts#L49-L62)
 - **回归通过**　并发冷读只让租约持有者调用上游。隔离数据库的每日采集验收也确认，OKX 历史和异动从空缓存开始共用一次上游读取，两条数据流均成功入档。[冷读回归](scripts/check-archive.mjs#L45-L65)
 
 ## Telegram 投递取舍
@@ -71,7 +71,7 @@ Telegram 请求超时、发送结果无法写回，或进程在实际发送前�
 
 ### 其余依赖告警
 
-复扫保留 5 个队列 SDK 相关的依赖条目。`minimatch` 用于本地开发时匹配项目配置里的路由模式。`zod` 的告警来自 `@vercel/queue` 的 OIDC 和 CLI 配置依赖链。生产请求路径核查未发现把外部输入传入这些匹配或 CLI 配置处理的入口，现有 Queue SDK 版本继续使用。[Minimatch 路由匹配公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249) · [Minimatch 转义公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-c859-jr93-m5j4) · [Zod 公告](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+复扫保留 5 个队列 SDK 相关的依赖条目。`minimatch` 用于本地开发时匹配项目配置里的路由模式。`zod` 的告警来自 `@vercel/queue` 的 OIDC 和 CLI 配置依赖链。生产请求路径核查未发现把外部输入传入这些匹配或 CLI 配置处理的入口，当时保留了 Queue SDK。旧站退役准备期间已移除这项依赖。[Minimatch 路由匹配公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249) · [Minimatch 转义公告](https://github.com/isaacs/minimatch/security/advisories/GHSA-c859-jr93-m5j4) · [Zod 公告](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
 
 ### 升级回归
 

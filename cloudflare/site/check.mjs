@@ -21,7 +21,7 @@ const send = (path, init, env = {}) => worker.fetch(new Request(host + path, ini
 
 test("the second hostname never dispatches jobs, webhooks, cross-site writes or arbitrary routes", async t => {
   const upstream = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected request"); });
-  for (const path of ["/api/cron/collect", "/api/telegram/poll", "/api/telegram/webhook",
+  for (const path of ["/api/cron/collect", "/api/telegram/poll", "/api/trader-requests/verify", "/api/telegram/webhook",
     "/api/%74elegram/webhook", "//example.com", "/_next/data/test"]) {
     for (const method of ["GET", "POST"]) assert.equal((await send(path, { method })).status, 404);
   }
@@ -322,6 +322,7 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
     const response = await get(api);
     assert.equal(response.headers.get("X-Aoying-Cache"), state);
     assert.equal(response.headers.get("Cache-Control"), "public, max-age=10, s-maxage=20, stale-while-revalidate=60, no-transform");
+    assert.equal(response.headers.has("CDN-Cache-Control"), false);
     assert.equal(response.headers.has("X-Aoying-Cached-At"), false);
   }
   assert.equal(queries, 1);

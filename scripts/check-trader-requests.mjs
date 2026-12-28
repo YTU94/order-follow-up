@@ -4,68 +4,26 @@ import { neonConfig } from "@neondatabase/serverless";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/trader-requests/route.ts";
-import { POST as lookup } from "../app/api/trader-requests/verify/route.ts";
-import { verifySubmittedTrader } from "../lib/trader-request-relay.ts";
+import { handle } from "../services/binance-reader/api/binance.js";
+import { verifySubmittedTrader } from "../lib/binance-reader.mjs";
 import { listTraderRequests } from "../lib/trader-request-store.ts";
 
-test("the private Worker delegates only the signed Binance lookup and validates the result", async t => {
-  const key = "37".repeat(32), name = "先及格", traderId = "5346049371556180737";
-  const target = { platform: "binance", name };
-  t.mock.property(process, "env", { ...process.env, CF_PRIVATE_SERVICE: "1", VERCEL_ENV: "production", D1_RELAY_KEY: key });
-  let sent, override;
+test("a missing reader key never falls back to the old site, OKX stays direct", async t => {
+  t.mock.property(process, "env", { CF_PRIVATE_SERVICE: "1" });
   const calls = [];
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    const path = new URL(url);
-    calls.push(path.hostname);
-    if (path.hostname === "www.okx.com") return Response.json({ code: "0", data: [{ winRatio: "0", profitDays: "0", lossDays: "0" }] });
-    if (path.hostname === "aoying-position-watch.vercel.app") {
-      sent = new Request(url, options);
-      return override ?? lookup(sent.clone());
-    }
-    const row = { nickname: name, leadPortfolioId: traderId, portfolioType: "PUBLIC" };
-    const data = options.method === "POST" ? { total: 1, list: [row] } : row;
-    return Response.json({ code: "000000", success: true, data });
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(new URL(url).hostname);
+    return Response.json({ code: "0", data: [{ winRatio: "0", profitDays: "0", lossDays: "0" }] });
   });
-  const verified = { state: "verified", traderId, name };
-  assert.deepEqual(await verifySubmittedTrader(target), verified);
-  assert.deepEqual(calls, ["aoying-position-watch.vercel.app", "www.binance.com", "www.binance.com"]);
-  assert.equal(sent.redirect, "error");
-  assert.equal(sent.cache, "no-store");
-  assert.deepEqual([...sent.headers.keys()].sort(), ["authorization", "content-type"]);
-  assert.ok(!sent.headers.get("authorization").includes(key));
-  const body = await sent.json();
-  assert.deepEqual(body, { platform: "binance", traderName: name, at: body.at });
-  for (const patch of [{ traderName: "其他" }, { at: body.at - 60000 }, { platform: "okx" }]) {
-    const res = await lookup(new Request(sent.url, { method: "POST", headers: sent.headers, body: JSON.stringify({ ...body, ...patch }) }));
-    assert.equal(res.status, 403);
-    assert.equal(res.headers.get("cache-control"), "private, no-store");
-  }
-  assert.equal(calls.length, 3);
-  const byId = { platform: "binance", traderId };
-  assert.deepEqual(await verifySubmittedTrader(byId), verified);
-  for (const state of ["ambiguous", "not_found"]) {
-    override = Response.json({ state });
-    assert.deepEqual(await verifySubmittedTrader(target), { state });
-  }
-  for (const bad of [{ ...verified, name: "其他" }, { ...verified, traderId: "invalid" }, { state: "unexpected" }]) {
-    override = Response.json(bad);
-    assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
-  }
-  override = Response.json({ ...verified, traderId: "42" });
-  assert.deepEqual(await verifySubmittedTrader(byId), { state: "unavailable" });
-  for (const status of [403, 503]) {
-    override = new Response(null, { status });
-    assert.deepEqual(await verifySubmittedTrader(target), { state: "unavailable" });
-  }
+  assert.deepEqual(await verifySubmittedTrader({ platform: "binance", name: "先及格" }), { state: "unavailable" });
   const okx = { platform: "okx", traderId: "10D55B51A3A16F9D" };
-  const start = calls.length;
   assert.deepEqual(await verifySubmittedTrader(okx), { state: "verified", traderId: okx.traderId });
-  assert.deepEqual(calls.slice(start), ["www.okx.com"]);
+  assert.deepEqual(calls, ["www.okx.com"]);
 });
 
 for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups count verified submissions once and reject replayed proofs`, async t => {
   t.mock.property(process, "env", { ...process.env, CF_PRIVATE_SERVICE: relay ? "1" : "0",
-    VERCEL_ENV: "production", D1_RELAY_KEY: "37".repeat(32) });
+    BN_LOOKUP_KEY: "37".repeat(32) });
   const oldFetch = neonConfig.fetchFunction;
   process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.CRON_SECRET = "trader-request-fixture";
@@ -115,7 +73,14 @@ for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups 
   let blocked = false;
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
-    if (relay && url.hostname === "aoying-position-watch.vercel.app") return lookup(new Request(input, options));
+    if (relay && url.hostname === "aoying-binance-reader.vercel.app") {
+      return handle(new Request(input, options), { BN_LOOKUP_KEY: "37".repeat(32) }, exchange);
+    }
+    assert.equal(relay, false);
+    return exchange(input, options);
+  });
+  async function exchange(input, options) {
+    const url = new URL(input);
     assert.equal(url.hostname, "www.binance.com");
     if (blocked) return new Response("Forbidden", { status: 403 });
     if (url.pathname.endsWith("/home-page/query-list")) {
@@ -131,7 +96,7 @@ for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups 
     const portfolio = [trader, similar].find(row => row.leadPortfolioId === id);
     return portfolio ? Response.json({ code: "000000", success: true, data: portfolio }) :
       Response.json({ code: "11012030", success: false });
-  });
+  }
 
   const origin = "https://fixture.invalid";
   const submit = (body, from = origin) => POST(new Request("http://localhost/api/trader-requests", {

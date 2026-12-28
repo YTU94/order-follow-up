@@ -5,9 +5,6 @@ import { archiveSql } from "../../lib/d1-public.ts";
 
 const shared = ["lib/archive.ts","lib/trader-archive.ts","lib/trader-collector.ts","lib/statement-archive.ts","lib/production-health.ts"];
 const collector = [...shared,"cloudflare/collector/jobs.mjs","cloudflare/collector/worker.mjs"];
-const legacy = [...shared,"app/api/cron/collect/route.ts","app/api/health/route.ts","app/api/notifications/route.ts",
-  "lib/analytics/server.ts","lib/follows/identity.ts","lib/follows/store.ts","lib/job-owner.ts","lib/notifications/auth.ts",
-  "lib/position-follow-store.ts","lib/telegram/schedule.ts","lib/trader-request-store.ts"];
 
 function hashes(files) {
   const result = new Set();
@@ -30,7 +27,7 @@ function hashes(files) {
 const file = new URL("./statement-hashes.json",import.meta.url);
 const archive = archiveSql.map(sql => createHash("sha256").update(sql).digest("hex")).sort();
 // Keep the previously deployed minute selector authorized for rolling deploys and rollback.
-const previousSelector = "64a900432cc69fcbc154cfd630be4d9abeb4f8abda9399ba4fadfc9c7c4075c0";
-const expected = JSON.stringify({ archive, collector: [...new Set([...hashes(collector), previousSelector])].sort(), legacy: hashes(legacy) },null,2)+"\n";
+const previousSelector = "6a3ce6e8be8631d7fb18bf94709abf9a9144582e2fc510f55aa3c994284a9453";
+const expected = JSON.stringify({ archive, collector: [...new Set([...hashes(collector), previousSelector])].sort() },null,2)+"\n";
 if (process.argv[2] === "--write") writeFileSync(file,expected);
 else if (readFileSync(file,"utf8") !== expected) throw Error("D1 statement authorization is out of date");

@@ -1,4 +1,3 @@
-import { siteUrl } from "./site-config.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { parseMarketJson } from "./market-storage.ts";
 
@@ -50,23 +49,5 @@ export function d1Client(binding: D1Binding): D1 {
 const key = Symbol.for("aoying-position-watch/D1");
 const globals = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<D1> };
 const context = globals[key] ??= new AsyncLocalStorage<D1>();
-const legacyDatabase: D1 = {
-  async query(stmt) { return (await legacyDatabase.batch([stmt]))[0].results; },
-  async batch(list) {
-    const key = process.env.D1_RELAY_KEY;
-    if (!key || !/^[0-9a-f]{64}$/.test(key)) throw Error("Legacy D1 credential unavailable");
-    const response = await fetch(siteUrl + legacyDatabasePath, {
-      method:"POST", headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"}, body:JSON.stringify(list),
-      cache:"no-store", redirect:"error", signal:AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw Error(`Legacy D1 request failed (${response.status})`);
-    const result = await response.json();
-    if (!Array.isArray(result) || result.length !== list.length || result.some(row=>!row.success || !Array.isArray(row.results))) {
-      throw Error("Invalid legacy D1 reply");
-    }
-    return result;
-  },
-};
-export const d1 = () => context.getStore() ?? (process.env.VERCEL_ENV === "production" &&
-  process.env.DATABASE_BACKEND === "d1" ? legacyDatabase : undefined);
+export const d1 = () => context.getStore();
 export const withD1 = <T>(client: D1, run: () => T) => context.run(client, run);

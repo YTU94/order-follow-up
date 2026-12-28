@@ -1,7 +1,6 @@
-import { wakeDeliveries } from "./schedule.ts";
 import { db } from "../db.ts";
 import { d1, d1Json, d1Timestamp, statement as st, type D1 } from "../d1.ts";
-import { deliverWebhooks, webhookBatchSize } from "../notifications/delivery.ts";
+import { deliverWebhooks } from "../notifications/delivery.ts";
 import { enqueueD1 } from "./d1-enqueue.ts";
 import { followExitEvents, messageFor, prepareEvent, telegramEvents, type Alert, type PositionEvent } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
@@ -202,20 +201,11 @@ export async function notifyPositionChange(event: PositionEvent) {
   if (sqlite) await sqlite.batch(enqueueD1(telegramEvents([data]),[data],exits));
   else await db()`SELECT telegram_enqueue(${JSON.stringify(telegramEvents([data]))}::jsonb), notification_enqueue(${JSON.stringify([data])}::jsonb),
     CASE WHEN ${exits.length > 0} THEN follow_exit_enqueue(${JSON.stringify(exits)}::jsonb) END`;
-  return flushAlerts(data.eventKey);
-}
-
-export async function flushAlerts(batchId: string, telegram = true, webhooks = true, exits = true) {
-  const empty = { claimed: 0, sent: 0, drain: false };
+  // Overflow stays in the durable outbox for the next Private Worker poll.
   const [telegramResult, webhookResult, exitResult] = await Promise.allSettled([
-    telegram ? deliverAlerts() : empty,
-    webhooks ? deliverWebhooks() : empty,
-    exits ? deliverFollowExits() : empty,
+    deliverAlerts(), deliverWebhooks(), deliverFollowExits(),
   ]);
   if (webhookResult.status === "rejected") console.warn("Notification webhook delivery could not be completed");
-  if ((telegramResult.status === "fulfilled" && telegramResult.value.drain) ||
-      (webhookResult.status === "fulfilled" && webhookResult.value.claimed === webhookBatchSize) ||
-      (exitResult.status === "fulfilled" && exitResult.value.claimed === exitBatchSize)) await wakeDeliveries(batchId);
   if (telegramResult.status === "rejected") throw telegramResult.reason;
   if (exitResult.status === "rejected") throw exitResult.reason;
   return { claimed: telegramResult.value.claimed + exitResult.value.claimed, sent: telegramResult.value.sent + exitResult.value.sent };

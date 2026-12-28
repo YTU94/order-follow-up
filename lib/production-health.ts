@@ -1,7 +1,5 @@
-import { getCache } from "@vercel/functions";
 import { db } from "./db.ts";
 import { d1, d1Json, statement as st } from "./d1.ts";
-import { pollIntervalMs } from "./telegram/schedule.ts";
 
 const archiveJob = "job/daily-archive";
 type Reading = { state: string; snapshot: unknown } | undefined;
@@ -41,52 +39,4 @@ export async function readArchiveReport(day: string) {
   const [row] = await (sqlite ? sqlite.query(st`SELECT packet FROM watch_daily WHERE day=${day} AND feed_key=${archiveJob}`) :
     db()`SELECT packet FROM watch_daily WHERE day=${day}::date AND feed_key=${archiveJob}`);
   return (sqlite ? d1Json(row?.packet) : row?.packet) as ReturnType<typeof archiveReport> | undefined;
-}
-
-type PollKind = "x" | "telegram";
-type PollState = "fresh" | "stale" | "unavailable" | "active" | "idle";
-type PollTick = { batchId: string; state: PollState };
-
-function pollKey(deployment: string, kind: PollKind, slot: number) {
-  return `aoying-position-watch/poll/${deployment}/${kind}/${slot}`;
-}
-
-export async function recordPoll(deployment: string | undefined, kind: PollKind, startedAt: number, tick: PollTick) {
-  if (!deployment) return;
-  try {
-    await getCache().set(pollKey(deployment, kind, Math.floor(startedAt / pollIntervalMs)), tick, { ttl: 480 });
-  } catch {
-    console.warn(`Could not record ${kind} polling status`);
-  }
-}
-
-export function pollReadiness(ticks: (PollTick | null)[]) {
-  const index = ticks.findIndex(Boolean);
-  const latest = ticks[index];
-  const previous = ticks[index + 1];
-  if (!latest || !previous || latest.batchId === previous.batchId) return "pending";
-  if (latest.state === "unavailable" || previous.state === "unavailable") return "pending";
-  if (latest.state === "idle" || previous.state === "idle") return "pending";
-  return latest.state;
-}
-
-export async function readPoll(deployment: string, kind: PollKind) {
-  if (process.env.VERCEL_ENV === "production") {
-    const sqlite = d1();
-    const [row] = await (sqlite ? sqlite.query(st`SELECT owner,state,prior_state,
-      finished_at>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-160 seconds') AND
-        unixepoch(finished_at,'subsec')-unixepoch(prior_at,'subsec') BETWEEN 70 AND 165 AS consecutive
-      FROM cf_jobs WHERE job=${kind}`) : db()`SELECT owner, state, prior_state,
-      finished_at>now()-interval '160 seconds' AND finished_at-prior_at BETWEEN interval '70 seconds' AND interval '165 seconds' AS consecutive
-      FROM cf_jobs WHERE job=${kind}`);
-    if (row?.owner === "hold") return "pending";
-    if (row?.owner === "cloudflare") {
-      const ok = kind === "x" ? ["fresh", "stale"] : ["active", "idle"];
-      return row.consecutive && ok.includes(row.state) && ok.includes(row.prior_state) ? row.state : "pending";
-    }
-  }
-  const slot = Math.floor(Date.now() / pollIntervalMs);
-  const ticks = await Promise.all([slot, slot - 1, slot - 2].map(async time =>
-    await getCache().get(pollKey(deployment, kind, time)) as PollTick | null));
-  return pollReadiness(ticks);
 }
