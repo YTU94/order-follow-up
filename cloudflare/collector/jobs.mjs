@@ -38,9 +38,14 @@ export async function supplementOwned(profile, slot) {
   return Boolean(row);
 }
 
-export async function runJob(sql, job, slot, work) {
+export async function runJob(sql, job, slot, work, retry = false) {
   const sqlite = d1();
-  const [claim] = await (sqlite ? sqlite.query(st`UPDATE cf_jobs SET slot=${slot},leased_until=strftime('%Y-%m-%dT%H:%M:%f000Z','now',
+  // An operator may repeat a finished minute without taking a live or uncommitted lease.
+  const [claim] = await (retry ? sqlite.query(st`UPDATE cf_jobs SET slot=${slot},
+    leased_until=strftime('%Y-%m-%dT%H:%M:%f000Z','now','+55 seconds')
+    WHERE job=${job} AND owner='cloudflare' AND (slot<${slot} OR (slot=${slot} AND leased_until='-infinity'))
+      AND leased_until<strftime('%Y-%m-%dT%H:%M:%f000Z') AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1
+      AND CAST(unixepoch()/60 AS INTEGER)=${slot} RETURNING job`) : sqlite ? sqlite.query(st`UPDATE cf_jobs SET slot=${slot},leased_until=strftime('%Y-%m-%dT%H:%M:%f000Z','now',
     CASE WHEN job IN ('daily','telegram') THEN '+4 minutes' ELSE '+55 seconds' END)
     WHERE job=${job} AND owner='cloudflare' AND slot<${slot} AND leased_until<strftime('%Y-%m-%dT%H:%M:%f000Z')
       AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1

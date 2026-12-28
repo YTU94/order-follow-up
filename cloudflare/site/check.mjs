@@ -366,3 +366,82 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
     assert.equal((await get(target)).headers.get("Cache-Control"), "private, no-store");
   }
 });
+
+test("admin fails closed, isolates login cookies and checks auth before dispatching operations", async t => {
+  const calls = [];
+  const env = { ADMIN_SECRET:"fixture", PRIVATE_API:{
+    adminHealth:force=>{calls.push(force);return {accounts:[]};},
+    retryAccount:key=>{calls.push(key);return "skipped";},
+    testChannel:()=>{calls.push("test");return true;},
+  }};
+  let cookie = "";
+  const post = (action, body, origin=host) => send("/api/admin/"+action, {method:"POST",
+    headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)},env);
+  for (const path of ["/admin","/api/admin/login","/api/admin/health"]) assert.equal((await send(path)).status,503);
+  assert.equal((await send("/api/admin/health",{},env)).status,401);
+  for (const action of ["retry-account","tg-test","smoke-check","unknown/extra"]) assert.equal((await post(action,{})).status,401);
+  assert.equal((await post("login",{secret:"fixture"},"https://other.test")).status,403);
+  assert.equal((await post("login",{secret:"wrong"})).status,401);
+  env.ADMIN_LOGIN_LIMIT = {limit:async()=>({success:false})};
+  assert.equal((await post("login",{secret:"fixture"})).status,429);
+  delete env.ADMIN_LOGIN_LIMIT;
+  const login = await post("login",{secret:env.ADMIN_SECRET});
+  assert.equal(login.status,200);
+  const header = login.headers.get("set-cookie");
+  assert.match(header,/^__Host-pw_admin=.*Path=\/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict$/);
+  assert.doesNotMatch(header,/fixture/);
+  cookie=header.split(";")[0];
+  const get = (action, value=cookie) => send("/api/admin/"+action,{headers:{cookie:value}},env);
+  assert.equal((await get("health",cookie+"x")).status,401);
+  assert.equal((await get("retry-account")).status,405);
+  assert.equal((await post("health",{})).status,405);
+  assert.equal((await post("retry-account",{accountKey:"daily"})).status,400);
+  assert.equal((await post("tg-test",{mode:"send"},"https://cross.test")).status,403);
+  assert.equal((await post("tg-test",{mode:"other"})).status,400);
+  assert.match((await (await post("tg-test",{mode:"dry-run"})).json()).text,/自检/);
+  assert.deepEqual(calls,[]);
+  assert.equal((await post("tg-test",{mode:"send"})).status,200);
+  assert.equal((await post("retry-account",{accountKey:"sky"})).status,409);
+  const result = await get("health");
+  assert.match(result.headers.get("cache-control"),/private, no-store/);
+  assert.equal((await get("health?force=1")).status,200);
+  assert.deepEqual(calls,["test","sky",false,true]);
+
+  const fetch = t.mock.method(globalThis,"fetch", async (url,opts)=>{
+    assert.equal(new URL(url).origin,host);
+    assert.equal(opts.headers,undefined);
+    assert.equal(opts.redirect,"manual");
+    if(url.endsWith("/robots.txt")) throw Error("timeout");
+    return new Response(null,{status:200});
+  });
+  const smoke = await (await post("smoke-check",{url:"https://other.test"})).json();
+  assert.equal(fetch.mock.callCount(),5);
+  assert.equal(smoke.results.find(row=>row.path==="/robots.txt").status,0);
+  assert.ok(smoke.results.every(row=>row.ms>=0));
+  const later = Date.now()+28800000;
+  t.mock.method(Date,"now",()=>later);
+  assert.equal((await get("health")).status,401);
+});
+
+test("Access requires a verified assertion for the configured application and allowlisted email", async t => {
+  const { SignJWT, exportJWK, generateKeyPair } = await import("jose");
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const issuer = "https://team.cloudflareaccess.com", email = "staff@example.test";
+  const env = { ADMIN_SECRET:"fixture", ADMIN_ACCESS_EMAILS:"team@test, "+email,
+    ADMIN_ACCESS_ISSUER:issuer, ADMIN_ACCESS_AUD:"admin", PRIVATE_API:{adminHealth:()=>({})} };
+  t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(String(url),issuer+"/cdn-cgi/access/certs");
+    return Response.json({keys:[{...await exportJWK(publicKey),kid:"fixture"}]});
+  });
+  const token = aud => new SignJWT({email}).setProtectedHeader({alg:"RS256",kid:"fixture"})
+    .setIssuer(issuer).setAudience([aud]).setExpirationTime("1m").sign(privateKey);
+  const read = async (jwt, value=email) => (await send("/api/admin/health",{headers:{
+    "Cf-Access-Authenticated-User-Email":value, "Cf-Access-Jwt-Assertion":jwt,
+  }},env)).status;
+  assert.equal(await read(""),401);
+  assert.equal(await read(await token("another")),401);
+  const valid = await token("admin");
+  assert.equal(await read(valid,"team@test"),401);
+  assert.equal(await read(valid,"outsider@test"),401);
+  assert.equal(await read(valid),200);
+});

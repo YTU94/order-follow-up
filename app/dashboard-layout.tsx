@@ -38,10 +38,10 @@ export function SiteFooter({ account }: { account?: string }) {
 }
 
 export function DashboardLayout({ view, account, actions, children, visitFeed }: {
-  view: typeof dashboardNav[number]["key"] | "sources"; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
+  view: typeof dashboardNav[number]["key"] | "sources" | "admin"; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
 }) {
   const { t, language } = useLanguage();
-  const label = view === "sources" ? "数据来源" : dashboardNav.find(item => item.key === view)!.label;
+  const label = view === "admin" ? (language === "en" ? "System health" : "功能巡检") : view === "sources" ? "数据来源" : dashboardNav.find(item => item.key === view)!.label;
 
   return <div className="app-shell">
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
@@ -72,7 +72,7 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
           </nav>
         </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label)}</strong></div>
-        <div className="top-actions"><LanguageSwitch />{actions}<VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} /></div>
+        <div className="top-actions"><LanguageSwitch />{actions}{view !== "admin" && <VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} />}</div>
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>

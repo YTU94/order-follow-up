@@ -15,6 +15,19 @@
 - Telegram 回调固定为 `${SITE_URL}/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
 - Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
 
+## 功能巡检
+
+直接打开正式域名的 `/admin`。网页 Worker 缺少加密绑定 `ADMIN_SECRET` 时，页面和接口均返回 503。配置独立随机长口令后，匿名访问只显示登录表单，受保护接口返回 401。登录请求使用同源 JSON `POST /api/admin/login` 和 `{"secret":"…"}`，网页 Worker 每个节点按来源 IP 限制每分钟 10 次。签名 Cookie 有效期为 8 小时，轮换口令会使原会话失效。管理页不加载统计、消息轮询，也不进入站点地图。
+
+- 可选的 Cloudflare Access 同时覆盖 `/admin` 和 `/api/admin/*`。网页 Worker 配置 `ADMIN_ACCESS_EMAILS`（逗号分隔）、`ADMIN_ACCESS_ISSUER`（`https://团队名.cloudflareaccess.com`，无末尾斜杠）和应用 `ADMIN_ACCESS_AUD`。邮箱头须与[校验通过的应用令牌](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)一致。仍需配置 `ADMIN_SECRET`。
+- 网页 Worker 的 `ADMIN_CLOUDFLARE_URL`、`ADMIN_D1_URL`、`ADMIN_WEB_ANALYTICS_URL` 可指定 `https://dash.cloudflare.com/` 下的快捷入口。未配置时使用通用控制台链接。
+- `GET /api/admin/health` 只在私有 Worker 实例内缓存 30 秒，刷新体检用 `?force=1`。单批读取 `cf_jobs`、写入开关、频道和每个账户的归档主键。距今按仓位快照的 `updatedAt` 计算，失败保留上次快照，缺失时显示异常。180 秒内正常，181 到 600 秒预警。任务租约已过期且未释放或超出任务上限时标记异常。币安补采共用主账户租约，预检和已退役队列不按分钟判断超时。
+- 同源 `POST /api/admin/retry-account` 接收 `{"accountKey":"sky"}`，仅重跑该账户。写入开关、归属、租约和原有历史采集间隔仍生效。遇到占用或暂停返回 409。
+- `POST /api/admin/tg-test` 接收 `{"mode":"dry-run"}` 或 `{"mode":"send"}`。发送需要私有 Worker 配置 `TG_TEST_CHANNEL_ID`，必须与正式频道不同，且 D1 允许写入。测试不计入正式推送。正式频道只记录新版本上线后 Telegram 确认的发送时间，旧去重标记不能推断成功时间。
+- `POST /api/admin/smoke-check` 仅在点击时并发访问固定的公开页面和接口，不转发登录凭据。超时或网络失败以状态码 0 表示。
+
+完整本地联调使用独立的本地 D1，按 [schema.sql](../database/schema.sql) 初始化后运行 `npx wrangler dev --local -c wrangler.jsonc -c cloudflare/private/wrangler.jsonc -c cloudflare/collector/wrangler.jsonc`。单独运行 Next.js 不具备私有服务绑定。生产先发布私有服务（含新增 D1 语句授权及指向现有 Collector 入口的 `ADMIN_COLLECTOR` 绑定），再发布采集器。两者均保留原变量、密钥、定时器和任务归属，无需迁移数据库。网页随主干自动发布。
+
 ## 构建和核对
 
 在 Node.js 24 的干净检出中执行。只传公开配置进行构建。勿向构建目录放入生产密钥、数据库连接或 Wrangler 令牌。

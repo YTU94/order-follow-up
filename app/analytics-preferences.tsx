@@ -87,6 +87,7 @@ export function PrivacyButton() {
 
 export function AnalyticsPreferences({enabled,children}:{enabled:boolean;children:ReactNode}) {
   const path = usePathname();
+  enabled = enabled && path !== "/admin";
   const {language}=useLanguage();
   const en=language==="en";
   const [mode,setMode]=useState("loading"), [open,setOpen]=useState(false), [error,setError]=useState(false);
@@ -136,6 +137,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
       setActive(action==="accept");setMode(action);setOpen(false);
     } catch {setError(true);setOpen(true);} finally {setBusy(false); if (action !== "accept") stopBeacon();}
   }
+  if (path === "/admin") return children;
   const available = mode !== "loading";
   const standalone = path === "/request-trader";
   return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>

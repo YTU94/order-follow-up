@@ -1,3 +1,4 @@
+import { adminApi } from "../../lib/admin/api.ts";
 import { retiredActivityRedirect } from "../../lib/retired-activity.ts";
 import { siteUrl } from "../../lib/site-config.ts";
 import { GET as consensus } from "../../app/api/consensus/route.ts";
@@ -60,6 +61,26 @@ export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === "/admin" || path.startsWith("/api/admin/")) {
+      if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+        if (request.method !== "GET" && request.method !== "HEAD") return reject(403);
+        url.protocol = "https:";
+        return Response.redirect(url.href, 308);
+      }
+      if (!env.ADMIN_SECRET?.trim()) return reject(503);
+      try {
+        if (path === "/api/admin/login" && request.method === "POST" && env.ADMIN_LOGIN_LIMIT) {
+          const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+          if (!(await env.ADMIN_LOGIN_LIMIT.limit({ key })).success) return reject(429);
+        }
+        if (path !== "/admin") return privateResponse(await adminApi(request, env, env.PRIVATE_API), request.method);
+        if (request.method !== "GET" && request.method !== "HEAD") return reject(405);
+        const result = privateResponse(await renderer.fetch(request, env, ctx), request.method);
+        result.headers.set("X-Robots-Tag", "noindex, nofollow");
+        result.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+        return result;
+      } catch { return reject(503); }
+    }
     if (path.startsWith("/activity/") && (request.method === "GET" || request.method === "HEAD")) {
       const redirect = retiredActivityRedirect(url);
       if (redirect) return redirect;

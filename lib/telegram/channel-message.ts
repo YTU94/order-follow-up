@@ -63,7 +63,7 @@ export function validChannelId(id: string) {
   return /^(@[a-z][a-z0-9_]{4,31}|-100\d{6,13})$/i.test(id);
 }
 
-export async function sendChannelMessage(token: string, id: string, payload: ChannelMessage, exclude?: string) {
+export async function sendChannelMessage(token: string, id: string, payload: ChannelMessage | { text: string; photo?: never }, exclude?: string) {
   if (!validChannelId(id)) throw Error("Invalid channel");
   // Supergroups also use -100 IDs. Resolve and pin a channel ID before sending.
   const chat = await telegramPost(token, "getChat", { chat_id: id });
@@ -73,6 +73,7 @@ export async function sendChannelMessage(token: string, id: string, payload: Cha
   if (exclude && (String(chat_id) === exclude || ("@" + chat.result.username).toLowerCase() === exclude.toLowerCase())) {
     throw Error("Test channel matches production");
   }
+  if (!("parse_mode" in payload)) return telegramPost(token, "sendMessage", { chat_id, text: payload.text });
   const { photo, ...body } = payload;
   if (photo && body.text.length <= 1024) {
     const result = await telegramPost(token, "sendPhoto", { chat_id, photo, caption: body.text,

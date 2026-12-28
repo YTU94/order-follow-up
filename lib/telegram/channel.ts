@@ -38,6 +38,8 @@ type Progress = Awaited<ReturnType<typeof readTraderArchiveProgress>>;
 type Pending = { key: string; message: ChannelMessage; since: number; attempts: number; before?: Observation; counts?: Counts };
 type State = {
   access?: string;
+  lastPushAt?: string;
+  lastError?: string;
   accounts: Record<string, Observation & { unknown: string[] }>;
   coverage?: string;
   consensus: Record<string, Counts>;
@@ -137,10 +139,14 @@ function advanceChannel(state: State, settings: Settings, progress: Progress, no
   state.pending = pending;
 }
 
+export function channelKey(id: string) {
+  return "job/telegram-channel/v1/" + createHash("sha256").update(id.toLowerCase()).digest("hex");
+}
+
 // One compact broadcast per minute. Recompute queued changes from their original baseline so round trips disappear.
 export async function channelTick(settings: Settings, scheduledTime: number, now = Date.now()) {
   const sql = d1()!;
-  const key = "job/telegram-channel/v1/" + createHash("sha256").update(settings.id.toLowerCase()).digest("hex");
+  const key = channelKey(settings.id);
   const lease = crypto.randomUUID(), slot = new Date(Math.floor(scheduledTime / 60000) * 60000).toISOString();
   const [row] = await sql.query(st`INSERT INTO watch_feed(feed_key,refresh_after,lease_id,lease_until)
     SELECT ${key},${slot},${lease},strftime('%Y-%m-%dT%H:%M:%fZ','now','+45 seconds')
@@ -194,10 +200,15 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
     state.cooldown[scope] = { until: now + settings.cooldown,
       anchor: item.before && bySymbol(state.accounts[account], symbol) };
   }
+  state.lastError = "delivery_unconfirmed";
   if (!await save(false)) return;
   const result = await sendChannelMessage(settings.token, settings.id, item.message).catch(() => undefined);
-  if (result?.ok !== true) {
+  if (result?.ok === true) {
+    state.lastPushAt = new Date(Date.now()).toISOString();
+    delete state.lastError;
+  } else {
     const code = result?.error_code;
+    if (code) state.lastError = "telegram_" + code;
     if (code === 403) state.access = "cannot_post";
     console.warn({ event: "tg_channel_delivery_failed", kind: scope.split(":")[0], code: code ?? "unknown", attempt: item.attempts + 1 });
     if (result?.ok === false && code && (code === 429 || code >= 500)) {
