@@ -98,7 +98,7 @@ export class Collector extends WorkerEntrypoint {
 }
 
 export default {
-  async scheduled({ scheduledTime, cron }, env) {
+  async scheduled({ scheduledTime, cron }, env, ctx) {
     if (cron !== "* * * * *" || !enabled(env)) throw Error("Invalid schedule or binding");
     const { slot, due, initial, retryDay } = jobs(scheduledTime);
     const tasks = await useDatabase(env,async () => {

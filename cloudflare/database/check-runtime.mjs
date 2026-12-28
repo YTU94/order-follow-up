@@ -21,7 +21,7 @@ import { readTraderPositions, saveTraderArchive, traderProgress } from "../../li
 import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-request-store.ts";
 import { xPost } from "../../lib/x-posts.ts";
 import { savePosts, withWritableArchive } from "../../scripts/repair-btc7875.mjs";
-import { jobs, selectJobs } from "../collector/jobs.mjs";
+import { registerHooks } from "node:module";
 import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
 
 const mf = new Miniflare(convertV4MiniflareOptions({
@@ -332,18 +332,30 @@ test("Eth Sun keeps monitored changes separate from paginated Binance settlement
   });
 });
 
-test("the minute selector respects ownership and never wakes the retired queue", async () => {
-  await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
-    ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('x','hold')`);
-  await withD1(scopedDatabase(binding,"collector"), async () => {
-    for (const slot of [0, 1]) {
-      const { due, initial } = jobs(slot * 60000);
-      const rows = (await selectJobs(due,initial)).map(row => row.job);
-      assert.ok(rows.includes("sky"));
-      assert.equal(rows.includes("telegram"), slot === 1);
-      for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
-    }
+test("the scheduled handler dispatches owned jobs through ctx.exports and skips the retired queue", async t => {
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      return name === "cloudflare:workers"
+        ? {url:"data:text/javascript,export class WorkerEntrypoint {}", shortCircuit:true}
+        : next(name,context);
+    },
   });
+  t.after(() => hooks.deregister());
+  const {default: worker} = await import("../collector/worker.mjs");
+  await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
+    ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('btc7875','cloudflare'),('x','hold')`);
+  const env = {COLLECTOR_MODE:"production", DATABASE_BACKEND:"d1", D1_COLLECTOR:scopedDatabase(binding,"collector")};
+  for (const slot of [0, 1]) {
+    const calls = [];
+    const ctx = {exports:{Collector:{execute:async (job, minute) => calls.push([job,minute])}}};
+    await worker.scheduled({cron:"* * * * *", scheduledTime:slot * 60000}, env, ctx);
+    assert.ok(calls.every(([,minute]) => minute === slot));
+    const rows = calls.map(([job]) => job);
+    assert.equal(new Set(rows).size, rows.length);
+    assert.ok(rows.includes("sky"));
+    for (const job of ["telegram","btc7875"]) assert.equal(rows.includes(job), slot === 1);
+    for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
+  }
 });
 
 test("Worker polls send one Telegram and one webhook alert for a committed position change", async () => withD1(client, async () => {
