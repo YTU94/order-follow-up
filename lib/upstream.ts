@@ -1,3 +1,4 @@
+import { reconcileBook } from "./binance-replay.ts";
 import { publicStatement } from "./d1-public.ts";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
@@ -9,14 +10,14 @@ import { databaseAvailable, databaseStorage, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
 import { storeStatements } from "./statement-archive.ts";
 import { readStored, storedFeed } from "./archive.ts";
-import { binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
+import { lastSettlement, binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
 import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { usesBinanceHistory, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import { binanceReplaySource, type ActivityReading, type ChangesPage, type Feed, type Performance, type Reading, type PositionChange, type Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
 import { qwerActivity, qwerHistory, qwerPerformance, qwerPositions } from "./qwer.ts";
-import { readTraderChanges, readTraderOverview, readTraderPositions, traderCheckMaxAge } from "./trader-archive.ts";
+import { archivedOpenPeriods, readTraderChanges, readTraderOverview, readTraderPositions, traderCheckMaxAge } from "./trader-archive.ts";
 import { hasHistory } from "./site.ts";
 
 const original = "https://www.qwer22.com/api/ao-ying/";
@@ -152,9 +153,21 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
   return storedFeed<BookReading>(tradeBookKey(profile.key), 110, async previous => {
     try {
       if (!/^\d{1,19}$/.test(id) || (!load && !(await visibility(id)).publicProfile)) return { state: "unsupported", snapshot: null };
-      const last = previous?.snapshot;
+      const last = previous?.snapshot?.baseline && previous.snapshot.baseline.portfolio !== id ? undefined : previous?.snapshot;
+      const initialized = last?.baseline?.portfolio === id;
+      const save = async (snapshot: TradeBook): Promise<BookReading> => {
+        if (fullHistory) {
+          const archive = initialized || !snapshot.periods.some(p => !p.closedAt)
+            ? [] : await archivedOpenPeriods(profile.key, id);
+          const observed = sample?.positions && binanceVisibility(publicResponse(sample.detail), id).positions
+            ? binancePositions(publicResponse(sample.positions), new Date(snapshot.checkedAt).toISOString()).snapshot?.positions
+            : undefined;
+          snapshot.baseline = reconcileBook(snapshot, id, last ?? undefined, archive, observed);
+        }
+        return { state: "fresh", snapshot };
+      };
       // Binance can reject consecutive requests to order-history for the same portfolio.
-      const reuse = last && (!fullHistory || (last.completePeriods && (!load || last.periods.length <= 200))) &&
+      const reuse = last && (!fullHistory || (initialized && last.completePeriods && (!load || last.periods.length <= 200))) &&
         (!profile.reconstructPositions || last.orderTotal !== undefined && last.periodTotal !== undefined) &&
         Date.now() - last.fullAt < 3_600_000;
       const sample = await load?.(reuse ? last : undefined);
@@ -173,12 +186,14 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
         // JSONB does not preserve the original property order. Compare the actual records.
         if (isDeepStrictEqual(trades, last.trades.slice(0, size))) {
           // A close can become visible after the last fill. Refresh periods even when orders are unchanged.
-          const history = sample ? await copyPeriods(profile, id, sample) : {};
-          return { state: "fresh", snapshot: { ...last, ...history, orderTotal: total, checkedAt: Date.now() } };
+          if (fullHistory && last.orderTotal !== total) return { state: "stale", snapshot: { ...last, fullAt: 0 } };
+          const history = sample || fullHistory ? await copyPeriods(profile, id, sample) : {};
+          return await save({ ...last, ...history, orderTotal: total, checkedAt: Date.now() });
         }
         // Only append old orders if the overlap is exact. Otherwise refill on the next tick.
         const overlap = trades.findIndex(t => t.at <= last.trades[0]?.at);
         if (overlap >= 0 && isDeepStrictEqual(trades.slice(overlap), last.trades.slice(0, trades.length - overlap))) {
+          if (fullHistory && last.orderTotal! + overlap !== total) return { state: "stale", snapshot: { ...last, fullAt: 0 } };
           trades = [...trades.slice(0, overlap), ...last.trades].slice(0, fullHistory ? binancePageLimit(profile) * 200 : 200);
         } else if (fullHistory && total > size) {
           return { state: "stale", snapshot: { ...last, fullAt: 0 } };
@@ -196,7 +211,7 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
       const history = sample ? await copyPeriods(profile, id, sample) : await copyPeriods(profile, id).catch(() => null);
       if (fullHistory && !history) throw Error("Binance reconstruction needs position history");
       const now = Date.now();
-      return { state: "fresh", snapshot: { trades, orderTotal: total, periods: [], ...history, checkedAt: now, fullAt: !history || incremental ? 0 : now } };
+      return await save({ trades, orderTotal: total, periods: [], ...history, checkedAt: now, fullAt: !history || (incremental && !fullHistory) ? 0 : incremental ? last!.fullAt : now });
     } catch (e) {
       console.warn("Copy trade records unavailable", profile.key, e instanceof Error ? e.message.slice(0, 64) : "read failed");
       return { state: "unavailable", snapshot: null };
@@ -307,6 +322,9 @@ async function monitoredBinance(profile: Profile): Promise<Reading> {
     if (book.snapshot) enrichOpenings(reading.snapshot, book.snapshot);
     // The 110 s book cache can expire just before the next minute's supplement.
     if (profile.historySource === "binance") {
+      if (!reading.snapshot.positions.length && book.state === "fresh" && book.snapshot.baseline &&
+          Date.now() - book.snapshot.checkedAt < traderCheckMaxAge)
+        reading.snapshot.lastSettlement = lastSettlement(book.snapshot);
       const stats = book.snapshot?.closed30d;
       const age = stats ? Date.now() - Date.parse(stats.updatedAt) : Infinity;
       reading.snapshot.closed30d = age >= 0 && age < traderCheckMaxAge ? stats : undefined;

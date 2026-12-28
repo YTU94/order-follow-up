@@ -90,7 +90,7 @@ function retainedCurrent(incoming: Reading, previous: Reading): Reading {
 }
 
 function signature(positions: Position[]) {
-  return positions.map(row => JSON.stringify([row.instrument, row.side, row.unit, row.quantity, row.entry, row.leverage])).sort().join("\n");
+  return positions.map(row => JSON.stringify([row.instrument, row.side, row.unit, row.quantity, row.entry, row.leverage, row.openedAt, row.sizeEvidence])).sort().join("\n");
 }
 
 function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous: Reading) {

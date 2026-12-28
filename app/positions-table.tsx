@@ -17,6 +17,10 @@ import { ReportButton } from "./report-button";
 
 const LifecycleDialog = dynamic(() => import("./position-lifecycle"), { ssr: false });
 
+const sizeLabels = {
+  verified: "成交可核", peak: "峰值暂估", cost: "均价反推", window: "净增暂估", unknown: "期初待核", pending: "等待对账",
+};
+const sizeFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const deviationLabels = { near: "接近均价", better: "优于均价", moved: "已偏离", chasing: "已走出" };
 const deviationAmount = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -94,7 +98,9 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
             {row.leverage !== null && <> {marketValue(row.leverage)}×</>}
           </span></td>
-          <td className="numeric-cell" data-label={t("数量")}>{origin === binanceReplaySource && row.quantity !== null && "≈"}{marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}</td>
+          <td className="numeric-cell" data-label={t("数量")}>{origin === binanceReplaySource && row.quantity !== null && "≈"}{row.sizeEvidence && row.quantity !== null ? sizeFormat.format(row.quantity) : marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}
+            {row.sizeEvidence && <small className="cell-meta">{t(sizeLabels[row.sizeEvidence])}</small>}
+          </td>
           {!history && <td className="numeric-cell margin-cell" data-label={t("资金占比")}>
             {share === null ? "—" : <strong>{(monitored || row.marginEstimated) && "≈"}{sharePercent.format(share)}</strong>}
             {row.margin !== null && row.margin > 0 && row.currency && <small className="cell-meta">{marketValue(row.margin, money)} {row.currency}</small>}
@@ -123,7 +129,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
               <ReportButton context={{ location: "position_row", trader: traderSlug(profile), symbol: coin }} report={{
                 account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
                 label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
-                detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),
+                detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), row.sizeEvidence && t(sizeLabels[row.sizeEvidence]), stale && t("上次快照")].filter(Boolean).join(" · "),
                 timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
                 at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
                 tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss",

@@ -24,7 +24,7 @@ import {
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, usesBinanceHistory, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import { binanceReplaySource, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
+import { binanceReplaySource, positionCoverage, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges } from "./position-changes";
@@ -200,7 +200,11 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const replay = snapshot?.replay;
   const truncated = reconstructed && (!replay?.completeOrders || !replay.completePeriods);
   const noEstimate = reconstructed && !rows.length;
-  const known = rows.filter(row => row.quantity !== null).length;
+  const settled = !history && !rows.length && reading?.state === "fresh" && snapshot?.lastSettlement;
+  const coverage = positionCoverage(rows);
+  const sizeSummary = language === "en"
+    ? `${coverage.verified} verified · ${coverage.estimated} estimated · ${coverage.unknown} unknown`
+    : `可核 ${coverage.verified} · 暂估 ${coverage.estimated} · 待核 ${coverage.unknown}`;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && Boolean(snapshot?.storage);
   const unsupported = reading?.state === "unsupported";
@@ -243,13 +247,17 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
     (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term));
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) && matches(row))
     .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? 0));
-  const margin = sumOf(truncated ? [] : rows, "margin");
+  const available = (field: "margin" | "pnl") => truncated ? [] : reconstructed
+    ? rows.filter(r => r[field] !== null) : rows;
+  const subtotal = (n: number) => language === "en"
+    ? `Estimated subtotal · ${n}/${rows.length} positions` : `估算小计 · 覆盖 ${n}/${rows.length} 笔`;
+  const margin = sumOf(available("margin"), "margin");
   const share = rows.every(row => row.margin !== null && row.margin > 0)
     ? marginShare(margin.value, margin.currency, snapshot?.account) : null;
   const estimatedMargin = rows.some(row => row.marginEstimated) || snapshot?.estimated;
-  const pnl = sumOf(truncated ? [] : rows, "pnl");
+  const pnl = sumOf(available("pnl"), "pnl");
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
-  const empty = hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
+  const empty = settled ? "最近一轮已全平，未见后续开仓" : hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
     rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : truncated ? "历史覆盖不足，无法判断当前持仓" : reconstructed ? "暂无可推算仓位" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
   const moreVisible = filtered.length > limit;
@@ -312,12 +320,16 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
       {!history && <div className={`metrics${performance || binanceHistory ? " with-performance" : ""}${performance && binanceHistory ? " with-win-rate" : ""}`}>
         <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot && !noEstimate ? marketValue(rows.length) : "—"}
           unit={snapshot && !noEstimate && language === "zh-CN" ? "笔" : undefined} tone="violet"
-          detail={reconstructed && rows.length ? (language === "en" ? `Size verified for ${known} of ${rows.length}` : `其中 ${known} 笔数量可核`) : t(reconstructed ? binanceReplaySource : "合约仓位")} />
+          detail={reconstructed && rows.length ? sizeSummary : t(reconstructed ? binanceReplaySource : "合约仓位")} />
         <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
-          detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
+          detail={reconstructed && rows.length && !truncated && coverage.withMargin < rows.length
+            ? margin.value !== null ? subtotal(coverage.withMargin) : t("缺少数量、杠杆或标记价")
+            : share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
             : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
-        <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
-          {snapshot && pnl.value !== null && <ReportButton context={{ location: "account_positions", trader: traderSlug(selected) }}
+        <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={reconstructed && rows.length && !truncated && coverage.withPnl < rows.length
+            ? pnl.value !== null ? subtotal(coverage.withPnl) : t("缺少数量、持仓成本或标记价")
+            : snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
+          {snapshot && pnl.value !== null && coverage.withPnl === rows.length && <ReportButton context={{ location: "account_positions", trader: traderSlug(selected) }}
             report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
             label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),
             source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
@@ -359,7 +371,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           {!details && <div className="panel-heading"><div>{!history && <h2 id="positions-title">{t("当前仓位")}</h2>}
             <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
             {snapshot && !noEstimate && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>}
-          {reconstructed && <p className="stale-note">{t("币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。")}</p>}
+          {reconstructed && !!rows.length && <p className="stale-note">{t("币安未公开当前持仓。净增暂估假定可见成交前持仓为零，峰值和均价推算仅估算数量。待核项不计入小计。")}</p>}
           {truncated && !noEstimate && <p className="stale-note">{t("历史覆盖不足，仅展示可推算的部分仓位。")}</p>}
           {!!replay?.pending && <p className="stale-note">{t("部分减仓仍待仓位历史确认，暂不显示剩余数量。")}</p>}
           {!!replay?.missingPrices && <p className="stale-note">{t("部分标记价暂缺，相关盈亏暂不可用。")}</p>}
@@ -376,7 +388,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           snapshot && filtered.length > 0 ? <PositionsTable key={view + selected.key} rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
-              {!hiddenCurrent && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
+              {settled && <p>{settled.instrument} · {t(settled.side === "short" ? "做空" : "做多")} · {timeText(settled.at, language)}</p>}
+              {!hiddenCurrent && !settled && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
               {unsupported ? !hiddenCurrent && <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
                 <button className="button" type="button" onClick={() => void load()} disabled={busy}>{t("重试")}</button>}
             </div>}

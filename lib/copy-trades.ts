@@ -1,14 +1,15 @@
 import { assetOf, decimal, timeMs, type CopyTrade, type Position, type PositionChange, type Snapshot } from "./model.ts";
+import type { Baseline } from "./binance-replay.ts";
 import { matchWindowMs } from "./position-lifecycle.ts";
 
 export const binancePageLimit = (profile: { reconstructPositions?: boolean }) => profile.reconstructPositions ? 4 : 3;
 export const tradeBookKey = (key: string) => "copy-trades/" + key;
 
-type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & {
-  openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
+export type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & {
+  maximum?: number | null; openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
   id?: string; price?: number | null; pnl?: number | null; roi?: number | null;
 };
-export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number;
+export type TradeBook = { baseline?: Baseline; trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number;
   orderTotal?: number; periodTotal?: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
 export type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
@@ -50,6 +51,7 @@ export function binancePeriods(payload: unknown, details = false): Period[] {
           row.closed === null && row.status === "Partially Closed")) continue;
     result.push({ instrument: row.symbol, side: row.side === "Long" ? "long" : "short",
       openedAt, closedAt, closedVolume: decimal(row.closedVolume),
+      ...(details && !closedAt && { maximum: decimal(row.maxOpenInterest) }),
       ...(details && { updatedAt: stamp(row.updateTime), entry: decimal(row.avgCost), leverage: decimal(row.leverage) }),
       // Monitor close events have only a pre-close mark. Keep the settlement already in the public book.
       ...(!details && closedAt && typeof row.positionId === "string" && /^\d{1,32}$/.test(row.positionId) && {

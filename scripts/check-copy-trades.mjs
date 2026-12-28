@@ -1,3 +1,8 @@
+import { reconcileBook } from "../lib/binance-replay.ts";
+import { marketJson, parseMarketJson } from "../lib/market-storage.ts";
+import { binanceReplaySource, positionCoverage } from "../lib/model.ts";
+import { checkPositions } from "./verify-trader.mjs";
+
 import { siteNameEn, siteUrl } from "../lib/site-config.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +13,6 @@ import { buildLifecycle } from "../lib/position-lifecycle.ts";
 import { priceChanges } from "../lib/order-evidence.ts";
 import { binanceClosed30d, binancePositions, binanceReconstructedPositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
-import { binanceReplaySource } from "../lib/model.ts";
 import { quantities } from "../lib/telegram/events.ts";
 import { followTarget } from "../lib/position-follow.ts";
 import { indexedXPosts, parseXPosts, collectXPosts } from "../lib/x-posts.ts";
@@ -146,7 +150,7 @@ test("30-day win counts use unique fully closed positions and signed realized Pn
   assert.equal(binanceClosed30d([...rows, close("6", now, null)], at), undefined);
 });
 
-test("Sky reconciles a paginated public fill history and keeps unanchored quantities unknown", async t => {
+test("Sky reconciles a paginated public fill history and distinguishes old positions from visible increases", async t => {
   const at = Date.now(), opened = at - 500_000;
   const history = [
     { ...period, opened, closedVolume: 2, updateTime: at - 1000, leverage: "3", avgCost: "44444" },
@@ -184,7 +188,8 @@ test("Sky reconciles a paginated public fill history and keeps unanchored quanti
   const [btc, eth, sol] = snapshot.positions;
   assert.deepEqual(snapshot.positions.map(row => row.instrument), ["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
   assert.deepEqual([btc.quantity, btc.entry, btc.pnl, btc.margin, btc.openedAt], [3, 44444, 1332, 44000, opened]);
-  assert.deepEqual([eth.quantity, eth.entry, eth.pnl, sol.quantity, sol.openedAt], [null, 1500, null, null, null]);
+  assert.deepEqual([eth.quantity, eth.entry, eth.pnl, sol.quantity, sol.openedAt], [null, null, null, 198, null]);
+  assert.deepEqual([btc.sizeEvidence,eth.sizeEvidence,sol.sizeEvidence],["verified","unknown","window"]);
   assert.equal(quantities({ ...snapshot, positions: [btc] }), null);
   assert.equal(followTarget(profile.platform, btc), null);
 });
@@ -526,4 +531,91 @@ test("order coverage is independent of periods and a fourth page never implies u
     assert.equal(replay.completeOrders,total<=800);
     assert.equal(replay.completePeriods,true);
   }
+});
+
+const instrument = "BTCUSDT";
+const fill = (seconds, quantity, price = 100, symbol = instrument) => ({
+  instrument:symbol, unit:symbol.slice(0,-4), side:"short", increase:quantity > 0,
+  quantity:Math.abs(quantity), price, at:now + seconds*1000,
+});
+const cycle = (start, update, closedVolume, extra = {}) => ({
+  instrument, side:"short", openedAt:fill(start,1).at, updatedAt:fill(update,1).at,
+  closedAt:null, closedVolume, leverage:2, ...extra,
+});
+const done = (start,end,quantity) => cycle(start,end,quantity,{closedAt:fill(end,1).at});
+function refresh(orders, periods, last, { archive = [], portfolio = "42", observed, total = orders.length } = {}) {
+  const b = { trades:[...orders].reverse(), periods, orderTotal:total, completePeriods:true,
+    periodTotal:periods.length, checkedAt:now+90000, fullAt:now };
+  b.baseline = reconcileBook(b,portfolio,last,archive,observed);
+  return parseMarketJson(marketJson(b));
+}
+const view = b => binanceReconstructedPositions(b,undefined,[{symbol:instrument,markPrice:90,time:Date.now()}]).snapshot;
+const btc = b => view(b).positions.find(r => r.instrument===instrument && r.side==="short");
+
+test("initial visible adds remain provisional, precise and isolated until a cycle reconciles", () => {
+  const adds = [fill(1,.011,50_000),fill(2,.018,48_000)];
+  const first = refresh(adds,[]);
+  assert.deepEqual([btc(first).sizeEvidence,btc(first).quantity,btc(first).leverage,btc(first).margin],["window",.029,null,null]);
+  assert.equal(btc(first).openedAt,null);
+  const summary = positionCoverage(view(first).positions);
+  assert.equal(checkPositions(view(first),summary).quality,"partial");
+  assert.throws(()=>checkPositions(view(first),{...summary,verified:1}));
+  assert.equal(btc(refresh(adds,[],undefined,{total:801})).quantity,null);
+  const anchored = refresh([fill(-1,1,50,"ETHUSDT"),...adds],[done(-3,0,1)],first);
+  assert.equal(btc(anchored).sizeEvidence,"verified");
+  assert.equal(btc(anchored).corrected,true);
+  assert.equal(btc(refresh(adds,[],first,{observed:[{...btc(first),quantity:3,entry:100}]})).quantity,3);
+});
+
+test("cycle survives expiry of its opening order, overlapping pages and a delayed partial close", () => {
+  const prior = done(-10,0,1), a = fill(1,5), b = fill(2,1,160), c = fill(3,-2);
+  const first = refresh([fill(-1,1),a,b],[prior]);
+  assert.equal(btc(first).entry,110);
+  const pending = refresh([b,c],[prior],first);
+  assert.equal(btc(pending).sizeEvidence,"pending");
+  assert.equal(btc(pending).quantity,null);
+  const part = cycle(1,3,2);
+  const restored = refresh([b,c],[part,prior],pending);
+  assert.deepEqual([btc(restored).quantity,btc(restored).entry,btc(restored).pnl],[4,110,80]);
+  const repeated = refresh([b,c],[part,prior],restored);
+  assert.deepEqual(btc(repeated),btc(restored));
+  const add = fill(4,1,130);
+  const next = refresh([c,add],[cycle(1,4,2)],repeated);
+  assert.deepEqual([btc(next).quantity,btc(next).entry],[5,114]);
+  assert.equal(btc(refresh([c,add],[cycle(1,4,2)],repeated,{portfolio:"43"})).quantity,null);
+  const closed = refresh([add,fill(5,-5)],[done(1,5,7)],next);
+  assert.equal(btc(closed),undefined);
+  assert.equal(view(closed).lastSettlement.at,fill(5,1).at);
+  const reopened = btc(refresh([fill(5,-5),fill(6,2,120)],[done(1,5,7)],closed));
+  assert.deepEqual([reopened.quantity,reopened.entry,reopened.leverage],[2,120,null]);
+});
+
+test("old positions require a constrained peak or a stable, same-cycle average inversion", () => {
+  const p = cycle(-10,2,42.35,{maximum:58.26,entry:123});
+  const orders = [fill(1,51.4),fill(2,-40.88)];
+  const peak = btc(refresh(orders,[p]));
+  assert.deepEqual([peak.quantity,peak.sizeEvidence,peak.entry,peak.pnl],[17.38,"peak",null,null]);
+  assert.equal(btc(refresh(orders,[{...p,closedVolume:100}])).quantity,null);
+  assert.equal(btc(refresh(orders,[{...p,closedVolume:1}])).quantity,null);
+  const before = cycle(-10,1,8,{maximum:8,entry:100});
+  const current = cycle(-10,2,8,{maximum:8,entry:101});
+  const old = refresh([fill(0,1,90,"ETHUSDT"),fill(1,-1)],[before]);
+  const newer = [...old.trades].reverse().concat(fill(2,1,111));
+  for (const next of [refresh(newer,[current],old),refresh(newer,[current],undefined,{archive:[before]})]) {
+    assert.deepEqual([btc(next).sizeEvidence,btc(next).quantity,btc(next).entry,btc(next).pnl],["cost",3,null,null]);
+    assert.equal(btc(refresh(newer,[current],next)).quantity,3);
+  }
+  for(const wrong of [{openedAt:1},{entry:101},{entry:101.00000001},{closedVolume:7},{side:"long"}])
+    assert.equal(btc(refresh(newer,[current],undefined,{archive:[{...before,...wrong}]})).quantity,null);
+});
+
+test("replay of revised orders and two-sided positions never doubles the quantity", () => {
+  const prior = done(-10,0,1), first = fill(-1,1);
+  const orders = [first,fill(1,5),{...fill(2,3),side:"long"}];
+  const b = refresh(orders,[prior]);
+  const changed = refresh([first,fill(1,4),orders[2],fill(3,1)],[prior],b);
+  assert.equal(btc(changed).quantity,5);
+  assert.equal(btc(changed).corrected,true);
+  assert.equal(view(changed).positions.find(r=>r.side==="long").quantity,3);
+  assert.equal(btc(refresh([fill(4,-1)],[cycle(1,4,1)],changed)).quantity,null);
 });

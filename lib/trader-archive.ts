@@ -6,11 +6,24 @@ import { profiles, usesBinanceHistory, type Profile } from "./catalog.ts";
 import { tradeBookKey, tradeTrace, type BookReading, type TradeBook } from "./copy-trades.ts";
 import { databaseStorage, db } from "./db.ts";
 import { d1, d1Json, d1Timestamp, statement as st, type D1 } from "./d1.ts";
-import { binanceReplaySource, type ChangesPage, type Feed, type LeverageChange, type Position, type PositionChange, type Reading, type Snapshot, type Source, type State } from "./model.ts";
+import { positionCoverage, binanceReplaySource, type ChangesPage, type Feed, type LeverageChange, type Position, type PositionChange, type Reading, type Snapshot, type Source, type State } from "./model.ts";
 import { buildLifecycle, matchWindowMs, snapshotSource, type LifecycleTarget } from "./position-lifecycle.ts";
 import { hasHistory } from "./site.ts";
 import { positionAgeMs } from "./qwer.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
+
+// First initialization only. Read original period averages, never locally computed entry prices.
+export async function archivedOpenPeriods(key: string, portfolio: string): Promise<TradeBook["periods"]> {
+  const sqlite = d1();
+  if (!sqlite) return [];
+  const rows = await sqlite.query(st`SELECT p.value AS period FROM (
+    SELECT packet FROM watch_daily WHERE feed_key=${tradeBookKey(key)} AND day>=date('now','-14 days')
+      AND packet->>'state'='fresh' AND coalesce(packet->>'$.snapshot.baseline.portfolio',${portfolio})=${portfolio}
+      ORDER BY day DESC LIMIT 14
+    ) d, json_each(d.packet,'$.snapshot.periods') p
+    WHERE p.value->>'closedAt' IS NULL LIMIT 800`);
+  return rows.map(row => d1Json(row.period));
+}
 
 export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
@@ -223,8 +236,7 @@ export async function readTraderArchiveHealth() {
       orders: replay.orders, orderTotal: replay.orderTotal, completeOrders: replay.completeOrders,
       periods: replay.periods, periodTotal: replay.periodTotal, completePeriods: replay.completePeriods,
       missingPrices: replay.missingPrices, pending: replay.pending,
-      directions: current.snapshot!.positions.length,
-      withQuantity: current.snapshot!.positions.filter(p => p.quantity !== null).length,
+      ...positionCoverage(current.snapshot!.positions),
     };
     const covered = current?.snapshot?.source !== binanceReplaySource ||
       (coverage?.completePeriods && coverage.completeOrders && !coverage.missingPrices);
@@ -400,6 +412,10 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   }
 
   const trace = profile.platform === "币安" && row.book ? tradeTrace(position, at, (sqlite ? d1Json(row.book) : row.book) as TradeBook) : undefined;
+  // Do not synthesize opens or trades from an estimate correction.
+  if (!history && target.source === binanceReplaySource && position.sizeEvidence && position.sizeEvidence !== "verified") {
+    return buildLifecycle({ ...target, incomplete: true }, position.sizeEvidence === "window" ? [] : trace?.changes ?? []);
+  }
   if (trace?.openedAt) {
     target.openedAt = trace.openedAt;
     target.openingSource = trace.openingSource;

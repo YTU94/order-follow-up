@@ -13,7 +13,7 @@ import { d1, d1Json, d1Timestamp } from "./d1.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
 type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" |
-  "takeProfitPrice" | "stopLossPrice" | "currency" | "margin" | "marginEstimated" | "pnl" | "openedAt" | "closedAt" | "source">;
+  "sizeEvidence" | "takeProfitPrice" | "stopLossPrice" | "currency" | "margin" | "marginEstimated" | "pnl" | "openedAt" | "closedAt" | "source">;
 type SavedPosition = {
   state: Reading["state"];
   checkedAt: string | null;
@@ -36,9 +36,9 @@ function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): 
     account: snapshot?.account, closed30d: snapshot?.closed30d,
     positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({
       instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
-      takeProfitPrice, stopLossPrice,
+      sizeEvidence, takeProfitPrice, stopLossPrice,
     }) => ({ instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
-      takeProfitPrice, stopLossPrice })) : undefined,
+      sizeEvidence, takeProfitPrice, stopLossPrice })) : undefined,
   };
 }
 

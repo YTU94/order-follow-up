@@ -7,7 +7,7 @@ import { traderCheckMaxAge } from "../trader-archive.ts";
 import { appLink } from "./targets.ts";
 
 export type InlineQuery = { id?: string; query?: string; offset?: string; from?: { is_bot?: boolean } };
-type InlinePosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage">;
+type InlinePosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "sizeEvidence">;
 type InlineDependencies = { cache?: SnapshotCache; now?: () => number };
 
 const archiveTime = new Intl.DateTimeFormat("zh-CN", {
@@ -28,7 +28,8 @@ function contractKey(symbol: string) {
 
 function positionLine(position: InlinePosition) {
   const direction = position.side === "long" ? "多" : position.side === "short" ? "空" : "方向未公开";
-  const quantity = position.quantity === null ? "数量未公开" : `${fullNumber.format(position.quantity)} ${position.unit.slice(0, 24)}`.trim();
+  const estimate = position.sizeEvidence && position.sizeEvidence !== "verified" ? "暂估 " : "";
+  const quantity = position.quantity === null ? "数量未公开" : `${estimate}${position.sizeEvidence ? position.quantity : fullNumber.format(position.quantity)} ${position.unit.slice(0, 24)}`.trim();
   const leverage = position.leverage === null ? "" : ` · ${fullNumber.format(position.leverage)}×`;
   return `${position.instrument.slice(0, 48)} · ${direction} · ${quantity}${leverage}`;
 }
