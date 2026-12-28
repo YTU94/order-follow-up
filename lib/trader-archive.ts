@@ -290,11 +290,19 @@ function currentReading(progress?: TraderArchiveProgress | null): Reading {
   return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
 }
 
+function historyState(progress?: TraderArchiveProgress | null): State {
+  return progress?.history?.ready ? savedHistoryState(progress.history, progress.checkedAt) : "stale";
+}
+
+export function traderSummary(progress?: TraderArchiveProgress | null) {
+  return { current: currentReading(progress), historyState: historyState(progress) };
+}
+
 function historyReading({ entries, nextCursor, progress, source }: ReturnType<typeof eventPage>): Reading {
   if (!progress?.history) return unavailable;
   const history = progress.history;
   return {
-    state: history.ready ? savedHistoryState(history, progress.checkedAt) : "stale",
+    state: historyState(progress),
     snapshot: {
       source: source ?? history.source, updatedAt: history.updatedAt, nextCursor, storage: databaseStorage(),
       positions: entries.flatMap(event => event.close ? [{ ...event.close, source: event.source }] : []),
@@ -342,7 +350,7 @@ export async function readTraderOverview(sqlite: D1, profile: Profile, cursor?: 
   const [row] = await sqlite.query(publicStatement("overviewPage", profile.key, anchor, Boolean(profile.okxCode)));
   const progress: TraderArchiveProgress | null = d1Json(row.progress);
   return {
-    current: currentReading(progress), changes: changesReading(profile, eventPage(d1Json(row.items), progress)),
+    ...traderSummary(progress), changes: changesReading(profile, eventPage(d1Json(row.items), progress)),
     history: row.closes ? historyReading(eventPage(d1Json(row.closes), progress)) : undefined,
     book: d1Json(row.book) as BookReading | null,
   };

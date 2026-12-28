@@ -17,6 +17,16 @@ function items(predicate: string) {
     ORDER BY event_at DESC,archive_id DESC LIMIT ${eventPageSize + 1}))`;
 }
 
+// Fixed account predicates let SQLite seek the account and both time bounds through the public view.
+function topicSamples(accounts: string) {
+  return `SELECT account_key AS accountKey,source,event_at AS eventAt,event->'close' AS closed,event->'change' AS change
+    FROM position_events WHERE account_key${accounts} AND source_event_id IS NOT NULL
+      AND event_at BETWEEN ? AND ? AND (
+        (event_at>=? AND kind='close' AND json_type(event,'$.close') IS NOT NULL)
+        OR (source=? AND json_type(event,'$.change') IS NOT NULL)
+      ) ORDER BY event_at,archive_id`;
+}
+
 const queries = {
   traderRequests: `SELECT platform, trader_id, trader_name, submission_count, COALESCE(last_submitted_at, verified_at) AS submitted_at
     FROM trader_tracking_requests
@@ -79,12 +89,8 @@ const queries = {
         ORDER BY posted_at DESC,post_id DESC LIMIT 31 OFFSET ?)) AS older FROM head`,
   timelinePosts: `SELECT channel,post_id,author,body,excerpt,url,linkable,posted_at,first_seen_at FROM public_statements
       WHERE trader=? AND posted_at>=? ORDER BY posted_at DESC,channel,post_id LIMIT 501`,
-  traderTopicSamples: `SELECT account_key AS accountKey,source,event->'close' AS closed,event->'change' AS change
-    FROM position_events WHERE account_key IN (SELECT value FROM json_each(?)) AND source_event_id IS NOT NULL
-      AND event_at<=? AND (
-        (event_at>=? AND kind='close' AND json_type(event,'$.close') IS NOT NULL)
-        OR (event_at>=? AND source=? AND json_type(event,'$.change') IS NOT NULL)
-      ) ORDER BY event_at,archive_id`,
+  traderTopicSamples: topicSamples("=?"),
+  traderTopicPair: topicSamples(" IN (?,?)"),
   positionBook: `SELECT packet,(SELECT packet->'$.current.snapshot' FROM watch_feed
             WHERE feed_key=?) AS positions
           FROM watch_feed WHERE feed_key=?`,
@@ -96,6 +102,12 @@ export function publicStatement(name: keyof typeof queries, ...values: Value[]):
 
 // Old site, collector and relay deployments still submit these exact read-only queries.
 const previousPages = [
+  `SELECT account_key AS accountKey,source,event->'close' AS closed,event->'change' AS change
+    FROM position_events WHERE account_key IN (SELECT value FROM json_each(?)) AND source_event_id IS NOT NULL
+      AND event_at<=? AND (
+        (event_at>=? AND kind='close' AND json_type(event,'$.close') IS NOT NULL)
+        OR (event_at>=? AND source=? AND json_type(event,'$.change') IS NOT NULL)
+      ) ORDER BY event_at,archive_id`,
   ...[queries.historyPage, queries.overviewPage].map(sql =>
     sql.replaceAll(closeEvents, "kind='close' AND json_type(event,'$.close') IS NOT NULL")),
   `SELECT count(DISTINCT source) AS count,min(source) AS first FROM position_events

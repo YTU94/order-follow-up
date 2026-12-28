@@ -337,4 +337,14 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   assert.equal((await get(api)).headers.get("X-Aoying-Cache"), "MISS");
   assert.equal(queries, 3);
   assert.equal(entries.size, 6);
+  for (const target of ["/trader/aoying", "/trader/aoying?platform=okx", "/trader/aoying?platform=okx&tab=closed",
+    "/trader/sky?tab=changes", "/trader/sky?tab=trades"]) {
+    assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "MISS");
+    assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "HIT");
+    assert.equal((await get(target, { headers: { Cookie: "session=test" } })).headers.get("Cache-Control"), "private, no-store");
+  }
+  for (const target of ["/trader/sky?platform=okx", "/trader/aoying?platform=okx&platform=okx",
+    "/trader/aoying?tab=closed&tab=trades", "/trader/aoying?tab=unknown", "/history?tab=closed"]) {
+    assert.equal((await get(target)).headers.get("Cache-Control"), "private, no-store");
+  }
 });
