@@ -195,6 +195,8 @@ export const english: Readonly<Record<string, string>> = {
   "仓位参考": "Position size",
   "杠杆参考": "Leverage",
   "止盈 / 止损参考": "TP / SL",
+  "相对开仓均价": "From mean entry",
+  "标记价已达该水平，新仓需重设": "Mark at or past level. Reset for a new entry.",
   "高手均值": "Trader average",
   "高手": "Traders",
   "含推算仓位，占比未公开": "Estimated position, share undisclosed",

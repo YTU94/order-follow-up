@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Info, X } from "lucide-react";
 import type { Recommendation } from "../lib/consensus-recommendation";
-import { costPrice } from "../lib/consensus-view";
+import { costPrice, reachedLevel } from "../lib/consensus-view";
 import { fullNumber, percent, percentagePoints, sharePercent } from "../lib/numbers";
 import { useLanguage } from "./language";
 
@@ -27,12 +27,13 @@ function Parameters({ r }: { r: Recommendation }) {
         {t("高手")} {range}× · {t(r.historicalLeverage ? "含历史参考" : "当前杠杆")}
         {r.highLeverageWarning && " · " + t("高杠杆")}</small>}
     </dd></div>
-    <div><dt>{t("止盈 / 止损参考")}</dt><dd>
+    <div><dt>{t("止盈 / 止损参考")}{(r.tp?.pct != null || r.sl?.pct != null) && <small>{t("相对开仓均价")}</small>}</dt><dd>
       {!r.tp && !r.sl ? t("需结合盘面自设") : (["tp", "sl"] as const).map(key => {
         const level = r[key];
         return <div key={key}><b className={key === "tp" ? "positive" : "negative"}>{key.toUpperCase()} </b>
           {level ? <>{costPrice(level.price)} {level.pct != null && "(" + percent.format(level.pct) + ")"}
-            <small className={level.source === "hard_stop" ? "risk" : ""}>{t(sources[level.source])}</small></> :
+            <small className={level.source === "hard_stop" ? "risk" : ""}>{t(sources[level.source])}</small>
+            {reachedLevel(r, key) && <small className="risk">{t("标记价已达该水平，新仓需重设")}</small>}</> :
             t("需结合盘面自设")}</div>;
       })}
     </dd></div>
