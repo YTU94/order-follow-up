@@ -608,3 +608,15 @@ test("live scoring reads committed snapshots only, rejecting future positions an
   assert.equal(current.recommendations.BTC.action,"strong_long");
   assert.equal(current.recommendations.BTC.total,100);
 });
+
+test("collector bootstrap restores exact, fresh, open-cycle costs from only the requested daily book", async () => {
+  const { archivedOpenPeriods } = await import("../../lib/trader-archive.ts");
+  const { marketJson } = await import("../../lib/market-storage.ts");
+  const cycle = {instrument:"ETHUSDT",side:"short",openedAt:100,updatedAt:200,closedAt:null,entry:7.00123456,closedVolume:0.001};
+  const daily = (state,entry) => marketJson({state,snapshot:{periods:[{...cycle,entry},{...cycle,closedAt:210}]}});
+  await client.query(st`INSERT OR REPLACE INTO watch_daily(day,feed_key,packet) VALUES
+    (date('now','-2 days'),'copy-trades/sky',${daily("fresh",cycle.entry)}),
+    (date('now','-1 day'),'copy-trades/sky',${daily("stale",9)}),
+    (date('now','-2 days'),'copy-trades/smartstar1',${daily("fresh",10)})`);
+  await withD1(collectorDatabase(binding),async()=>assert.deepEqual(await archivedOpenPeriods("sky","42"),[cycle]));
+});

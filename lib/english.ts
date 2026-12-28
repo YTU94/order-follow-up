@@ -1,6 +1,15 @@
 import { siteName, siteNameEn } from "./site-config.ts";
 
 export const english: Readonly<Record<string, string>> = {
+  "最近一轮已全平，未见后续开仓": "Last position closed. No later opening observed.",
+  "成交可核": "Verified from trades",
+  "峰值暂估": "Peak estimate",
+  "均价反推": "Cost estimate",
+  "净增暂估": "Net increase estimate",
+  "期初待核": "Unknown initial size",
+  "等待对账": "Awaiting reconciliation",
+  "缺少数量、杠杆或标记价": "Missing size, leverage or mark",
+  "缺少数量、持仓成本或标记价": "Missing size, entry or mark",
   "消息通知": "Notifications",
   "未读": "Unread",
   "未读数待确认": "Unread count pending",
@@ -26,7 +35,7 @@ export const english: Readonly<Record<string, string>> = {
   "部分标记价暂缺，相关盈亏暂不可用。": "Some mark prices and related PnL are unavailable.",
   "暂无可推算仓位": "No reconstructable positions",
   "全部": "All",
-  "币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。": "Binance hides current holdings. These positions come from public orders and position history. A dash indicates that the size could not be reconciled.",
+  "币安未公开当前持仓。净增暂估假定可见成交前持仓为零，峰值和均价推算仅估算数量。待核项不计入小计。": "Binance hides current positions. Net increases assume an initial size of zero. Peak and cost estimates give size only. Subtotals exclude unknown values.",
   "确定": "Confirm",
   "币安与 OKX 交易员持仓查询": "Binance and OKX trader positions",
   "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。": "Explore public positions, size changes and closes on Binance and OKX.",

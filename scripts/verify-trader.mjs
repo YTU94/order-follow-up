@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { profiles, usesBinanceHistory } from "../lib/catalog.ts";
 import { restoreMarketData } from "../lib/market-storage.ts";
-import { binanceReplaySource } from "../lib/model.ts";
+import { binanceReplaySource, positionCoverage } from "../lib/model.ts";
 import { hasHistory, siteUrl } from "../lib/site.ts";
 
 async function get(path) {
@@ -41,6 +41,23 @@ export function advanced(first, next) {
   return Object.keys(first).every(key => Date.parse(next[key]) > Date.parse(first[key]));
 }
 
+export function checkPositions(snapshot, coverage) {
+  const rows = snapshot.positions;
+  const summary = positionCoverage(rows);
+  if (snapshot.source !== binanceReplaySource) return summary;
+  for (const [field,value] of Object.entries(summary)) assert.equal(coverage[field],value,field);
+  assert.equal(new Set(rows.map(r => r.instrument + ":" + r.side)).size,rows.length,"Duplicate direction");
+  for (const r of rows) {
+    assert.ok(["verified","window","cost","peak","unknown"].includes(r.sizeEvidence),r.instrument + " missing evidence");
+    assert.ok(r.price > 0 && (r.sizeEvidence === "unknown" ? r.quantity === null : r.quantity > 0),r.instrument);
+    if (r.sizeEvidence === "peak" || r.sizeEvidence === "cost" || r.quantity === null) assert.equal(r.entry,null);
+    if (!r.quantity || !r.entry) assert.equal(r.pnl,null);
+    if (!r.leverage || !r.quantity) assert.equal(r.margin,null);
+    if (r.sizeEvidence === "window") assert.ok(!r.openedAt && !r.leverage);
+  }
+  return summary;
+}
+
 async function verify(profile, once) {
   const key = profile.key;
   async function sample() {
@@ -67,13 +84,10 @@ async function verify(profile, once) {
   assert.equal(snapshot.source,account.source);
   assert.equal(overview.current.snapshot.source,account.source);
   const rows = snapshot.positions;
-  const identity = list => list.map(p=>[p.instrument,p.side,p.id,p.quantity,p.entry,p.openedAt]);
+  const identity = list => list.map(p=>[p.instrument,p.side,p.id,p.quantity,p.entry,p.openedAt,p.sizeEvidence]);
   assert.deepEqual(identity(overview.current.snapshot.positions),identity(rows),"Overview mismatch");
-  if (account.source === binanceReplaySource) {
-    assert.equal(rows.length,account.coverage.directions);
-    assert.equal(rows.filter(p=>p.quantity !== null).length,account.coverage.withQuantity);
-    assert.ok(rows.every(p=>p.price > 0 && (p.quantity !== null || p.pnl === null)), "Invalid replay valuation");
-  }
+  const positions = checkPositions(snapshot,account.coverage);
+  const evidence = rows.map(p => [p.instrument,p.side,p.quantity,p.sizeEvidence ?? snapshot.source]);
   for (const p of rows) {
     const query = new URLSearchParams({account:key,feed:"current",instrument:p.instrument,side:p.side ?? "unknown",
       id:p.id,source:p.source ?? snapshot.source});
@@ -100,7 +114,7 @@ async function verify(profile, once) {
   }
   const fields = Object.fromEntries(["quantity","entry","price","openedAt","leverage","margin","pnl"]
     .map(field=>[field,rows.filter(row=>row[field] != null).length]));
-  console.log(JSON.stringify({key,mode:once ? "single" : "advanced",source:account.source,directions:rows.length,fields,closes:ids.size}));
+  console.log(JSON.stringify({key,mode:once ? "single" : "advanced",source:account.source,collection:"healthy",positions,evidence,lastSettlement:snapshot.lastSettlement,fields,closes:ids.size}));
 }
 
 if (import.meta.main) {

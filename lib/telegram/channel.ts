@@ -87,7 +87,9 @@ function advanceChannel(state: State, settings: Settings, progress: Progress, no
     }
     const next: State["accounts"][string] = { at, source, holdings: [], unknown: [] };
     for (const [symbol, rows] of groups) {
-      const holdings = aggregateHoldings(rows);
+      // A provisional size or correction is a new baseline, never a trade alert.
+      const provisional = source === binanceReplaySource && rows.some(r => r.corrected || (r.sizeEvidence && r.sizeEvidence !== "verified"));
+      const holdings = provisional ? null : aggregateHoldings(rows);
       if (holdings) next.holdings.push(...holdings);
       else next.unknown.push(symbol);
     }

@@ -1,6 +1,9 @@
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
+export type SizeEvidence = "verified" | "peak" | "cost" | "window" | "unknown" | "pending";
 export type Position = {
+  sizeEvidence?: SizeEvidence;
+  corrected?: boolean;
   id: string;
   instrument: string;
   side: "long" | "short" | null;
@@ -21,6 +24,17 @@ export type Position = {
   closedAt: number | null;
   source?: Source;
 };
+export function positionCoverage(rows: Position[]) {
+  const directions = rows.length;
+  const withQuantity = rows.filter(p => p.quantity !== null).length;
+  const verified = rows.filter(p => p.quantity !== null && (!p.sizeEvidence || p.sizeEvidence === "verified")).length;
+  const withMargin = rows.filter(p => p.margin !== null).length;
+  const withPnl = rows.filter(p => p.pnl !== null).length;
+  return { directions, withQuantity, verified, estimated: withQuantity - verified, unknown: directions - withQuantity,
+    withMargin, withPnl, quality: !directions ? "empty" : verified === directions && withMargin === directions &&
+      withPnl === directions ? "complete" : "partial" };
+}
+
 export type WinCounts = { wins: number; total: number };
 export type Performance = { winOrders?: WinCounts; source?: "币安公开组合" | "公开收益快照"; rate: number; days: number; updatedAt: string; state: State };
 export const binanceReplaySource = "币安成交推算";
@@ -35,6 +49,7 @@ export type Snapshot = {
   account?: { equity: number; currency: string };
   source: Source;
   estimated?: boolean;
+  lastSettlement?: { instrument: string; side: Position["side"]; at: number };
   replay?: {
     orders: number; orderTotal?: number; completeOrders: boolean;
     periods: number; periodTotal?: number; completePeriods: boolean;

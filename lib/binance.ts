@@ -1,4 +1,5 @@
-import { accountEquity, assetOf, binanceReplaySource, decimal, timeMs, type CopyTrade, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
+import { direction, reconcileBook } from "./binance-replay.ts";
+import { accountEquity, assetOf, binanceReplaySource, decimal, timeMs, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
 import type { TradeBook } from "./copy-trades.ts";
 
 type Envelope = { code?: string; data?: unknown };
@@ -51,18 +52,11 @@ export function binancePositions(payload: unknown, at: string, account?: Snapsho
   return { state: "fresh", snapshot: { source: "币安公开组合", updatedAt: at, positions, account } };
 }
 
-function replayOrders(trades: CopyTrade[]) {
-  let quantity = 0, reduced = 0, entry: number | null = null;
-  for (const trade of [...trades].reverse()) {
-    const after = Number((quantity + (trade.increase ? trade.quantity : -trade.quantity)).toFixed(8));
-    if (after <= 0) return;
-    if (trade.increase) {
-      entry = trade.price && trade.price > 0 && (!quantity || entry !== null)
-        ? ((entry ?? 0) * quantity + trade.price * trade.quantity) / after : null;
-    } else reduced += trade.quantity;
-    quantity = after;
-  }
-  return { quantity, reduced, entry };
+export function lastSettlement(book: TradeBook) {
+  if (!book.completePeriods || book.orderTotal !== book.trades.length || book.baseline?.rows.length) return;
+  const period = book.periods.filter(p => p.closedAt).sort((a,b) => b.closedAt! - a.closedAt!)[0];
+  if (period?.closedAt && period.closedAt >= (book.trades[0]?.at ?? 0))
+    return { instrument: period.instrument, side: period.side, at: period.closedAt };
 }
 
 export function binanceReconstructedPositions(book: TradeBook, account: Snapshot["account"], marks: unknown): Reading {
@@ -73,55 +67,34 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
       markPrices.set(mark.symbol, price);
     }
   }
-  const key = (row: { instrument: string; side: Position["side"] }) => `${row.instrument}:${row.side}`;
-  const instruments = new Set([...book.periods, ...book.trades].map(key));
-  const oldestTrade = book.trades.at(-1)?.at ?? Infinity;
+  const baseline = book.baseline ?? reconcileBook(book, "");
   const positions: Position[] = [];
   const replay: NonNullable<Snapshot["replay"]> = {
     orders: book.trades.length, orderTotal: book.orderTotal, completeOrders: book.trades.length === book.orderTotal,
     periods: book.periods.length, periodTotal: book.periodTotal, completePeriods: book.completePeriods === true,
-    missingPrices: 0, pending: 0, settled: {},
+    missingPrices: 0, pending: 0, settled: baseline.settled,
   };
-  for (const id of instruments) {
-    const periods = book.periods.filter(period => key(period) === id).sort((a, b) => b.openedAt - a.openedAt);
-    const latest = periods[0];
-    const open = latest?.closedAt === null ? latest : undefined;
-    const lastClose = periods.find(period => period.closedAt)?.closedAt ?? 0;
-    const orders = book.trades.filter(trade => key(trade) === id && trade.at > lastClose && trade.at >= (open?.openedAt ?? 0) - 1);
-    const first = orders.at(-1);
-    if (!open && latest?.closedAt && !first && book.checkedAt - latest.closedAt < 30 * 60_000) {
-      // Match a channel holding to its own settled cycle, never to an older close in this direction.
-      replay.settled[id] = latest.openedAt;
-    }
-    if (!open && (!book.completePeriods || !first?.increase)) continue;
-    // The order stream can lead position-history. Keep the direction until the reduction reconciles.
-    const pending = orders.some(trade => !trade.increase && (!open || (open.updatedAt && trade.at > open.updatedAt)));
+  for (const holding of baseline.rows) {
+    const { instrument, side, pending, openedAt, leverage } = holding;
     if (pending) replay.pending++;
-    const { instrument, side } = open ?? first!;
-    if (!/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(instrument) || !side || periods.filter(period => period.closedAt === null).length > 1) continue;
-
-    // A closed cycle or a matching opening fill anchors the size at zero.
-    const anchored = open ? first?.increase && Math.abs(first.at - open.openedAt) <= 1000 &&
-      open.updatedAt && Math.abs(orders[0].at - open.updatedAt) <= 1000 && oldestTrade < first.at :
-      lastClose > oldestTrade;
-    const result = anchored && !pending ? replayOrders(orders) : undefined;
-    const confirmed = result && (!open || open.closedVolume !== null && Math.abs(result.reduced - open.closedVolume) < 1e-7)
-      ? result : undefined;
     const price = markPrices.get(instrument) ?? null;
     if (price === null) replay.missingPrices++;
-    const quantity = confirmed?.quantity ?? null;
-    const entry = confirmed?.entry ?? open?.entry ?? null;
-    const pnl = quantity && confirmed?.entry && price ? (price - confirmed.entry) * quantity * (side === "long" ? 1 : -1) : null;
-    const row: Position = { id, instrument, side, unit: assetOf(instrument), currency: instrument.slice(-4), quantity,
-      entry, price, leverage: open?.leverage ?? null, margin: null, pnl, roi: null,
-      openedAt: open?.openedAt ?? (confirmed && first ? first.at : null), closedAt: null, source: binanceReplaySource,
-      openingSource: open ? "币安仓位历史" : confirmed ? "币安最新交易记录" : undefined };
+    const size = pending ? undefined : holding.size;
+    const quantity = size?.quantity ?? null;
+    const entry = size?.entry ?? null;
+    const pnl = quantity && entry && price ? (price - entry) * quantity * (side === "long" ? 1 : -1) : null;
+    const row: Position = { id: direction(holding), instrument, side, unit: assetOf(instrument),
+      currency: instrument.slice(-4), quantity, entry, price, leverage, margin: null, pnl, roi: null,
+      ...(holding.corrected && { corrected: true }),
+      sizeEvidence: pending ? "pending" : size?.evidence ?? "unknown",
+      openedAt, closedAt: null, source: binanceReplaySource,
+      openingSource: holding.period ? "币安仓位历史" : openedAt ? "币安最新交易记录" : undefined };
     estimateBinanceMargin(row);
     positions.push(row);
   }
   const noEvidence = !positions.length && (!replay.completeOrders || !replay.completePeriods);
   return { state: noEvidence ? "stale" : "fresh", snapshot: {
-    source: binanceReplaySource, estimated: true, replay, updatedAt: new Date(book.checkedAt).toISOString(), positions, account,
+    source: binanceReplaySource, estimated: true, replay, lastSettlement: !positions.length ? lastSettlement(book) : undefined, updatedAt: new Date(book.checkedAt).toISOString(), positions, account,
   } };
 }
 
