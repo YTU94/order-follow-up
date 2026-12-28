@@ -11,12 +11,13 @@ function stale<T extends Packet>(packet: T): T {
   return packet.snapshot ? { ...packet, state: "stale" } : packet;
 }
 
-export async function readStored<T extends Packet>(key: string): Promise<T | typeof unavailable> {
+export async function readStored<T extends Packet>(key: string, withinAge?: (packet: T) => boolean): Promise<T | typeof unavailable> {
   try {
     const sqlite = d1();
     const [row] = await (sqlite ? sqlite.query(publicStatement("feedPacket", key)) : db()`SELECT packet, refresh_after > now() AS valid FROM watch_feed WHERE feed_key = ${key}`);
     const packet = (sqlite ? d1Json(row?.packet) : row?.packet) as T | undefined;
-    if (packet) return row.valid ? packet : stale(packet);
+    // Some supplements have a shorter refresh lease than their usable observation age.
+    if (packet) return (withinAge ? withinAge(packet) : row.valid) ? packet : stale(packet);
   } catch {
     console.warn("Feed archive read unavailable", key);
   }

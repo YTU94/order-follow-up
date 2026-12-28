@@ -314,6 +314,18 @@ test("Eth Sun keeps monitored changes separate from paginated Binance settlement
     assert.equal((await readTraderChanges(profile)).snapshot.changes.length,2);
     assert.equal(observationEvents(profile,observation(saved),observation(await traderProgress(profile)))
       .filter(e=>e.targetId===key && e.action==="平仓").length,1);
+    // The main job can read the expired 110 s cache just before the 120 s supplement finishes.
+    const { collectPositions } = await import("../../lib/upstream.ts");
+    const { readStored } = await import("../../lib/archive.ts");
+    const book = "copy-trades/" + key;
+    for (const [state,age,expected] of [["fresh",120000,row.closed],["stale",120000,undefined],
+        ["fresh",360000,undefined],["fresh",-60000,undefined]]) {
+      const packet = {state,snapshot:{trades:[],orderTotal:0,completePeriods:true,checkedAt:now-age,
+        periods:[{instrument:"ETHUSDT",side:"short",closedAt:row.closed}],baseline:{portfolio:profile.url.split("/").at(-1),rows:[]}}};
+      await client.query(st`UPDATE watch_feed SET refresh_after='-infinity',packet=${JSON.stringify(packet)} WHERE feed_key=${book}`);
+      assert.equal((await readStored(book)).state,"stale");
+      assert.equal((await collectPositions(profile,"current")).snapshot.lastSettlement?.at,expected);
+    }
   });
 });
 
