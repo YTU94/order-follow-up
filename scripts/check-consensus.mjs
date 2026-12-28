@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { beijingDate, beijingMidnight, dayMs } from "../lib/beijing-day.ts";
-import { summarizePositions } from "../lib/consensus.ts";
+import { consensusHistory, consensusRecommendation } from "../lib/consensus-recommendation.ts";
+import { readConsensus, summarizePositions } from "../lib/consensus.ts";
 import { consensusDetailView, consensusView, missingConsensusDetails, summarizeConsensusCost } from "../lib/consensus-view.ts";
 import { siteUrl } from "../lib/site.ts";
 import { savedCloses } from "../lib/saved-positions.ts";
@@ -53,6 +54,7 @@ test("consensus details and share links use the selected snapshot, per-account r
   assert.deepEqual(item.traders[0], {
     accountSlug: "aoying", accountKey: "aoying-okx", traderName: "熬鹰", exchange: "OKX", side: "short",
     entryPrice: 48800, markPrice: 49000, currency: "USDT", unrealizedPnl: -200, positionRatio: .125,
+    leverage: null, takeProfitPrice: null, stopLossPrice: null,
     ratioEstimated: true, isEstimated: false, openedAt: short.openedAt, updatedAt: iso(now - 90_000),
   });
   assert.equal(item.traders[1].entryPrice, null);
@@ -247,4 +249,141 @@ test("today and yesterday reports share counts, coverage, changes, sources and B
     assert.ok(text.some(line => line.includes(prior ? "23:59:59" : "07:35:00")));
     if (prior) assert.match(report.href, /consensus=2026-12-13/);
   }
+});
+
+const sampleStats = { wins: 14, total: 20, profits: [.03], losses: [.02, .03], leverage: 8 };
+const voters = (side, overrides) => ["a", "b"].map(accountSlug => ({
+  accountSlug, side, entryPrice: 100, markPrice: 100, updatedAt: iso(now), positionRatio: .05, leverage: 5, ...overrides,
+}));
+const signal = (side, rows, a = sampleStats, b = a) => consensusRecommendation({
+  long: 0, short: 0, both: 0, [side]: 2, traders: rows,
+}, { a, b });
+
+test("independent size weights, neutral missing ratios, estimated discount and one vote per trader", () => {
+  const score = (positionRatio, isEstimated = false) => signal("long", voters("long", { positionRatio, isEstimated }));
+  const tiny = score(.019), normal = score(.02), large = score(.101), missing = score(null);
+  assert.deepEqual([tiny.expectedWinRate, normal.expectedWinRate, large.expectedWinRate], [63, 68, 71]);
+  assert.equal(score(.10).expectedWinRate, normal.expectedWinRate);
+  assert.equal(missing.expectedWinRate, normal.expectedWinRate);
+  assert.equal(missing.hasMissingPositionRatio, true);
+  assert.equal(missing.avgPositionRatio, null);
+  assert.equal(large.hasMissingPositionRatio, false);
+  assert.equal(large.avgPositionRatio, .101);
+  assert.equal(score(.05, true).expectedWinRate, tiny.expectedWinRate);
+  const rows = voters("long");
+  assert.deepEqual(signal("long", [...rows, rows[0]]), signal("long", rows));
+  assert.equal(signal("long", [rows[0], rows[0]]).action, "insufficient");
+  const conflict = consensusRecommendation({ long: 1, short: 0, both: 1, traders: [...rows, { ...rows[0], side: "short" }] },
+    { a: sampleStats, b: sampleStats });
+  assert.deepEqual([conflict.action, conflict.suggestedPosition, conflict.suggestedLeverage, conflict.tp, conflict.sl],
+    ["conflict_watch", "空仓观望", null, null, null]);
+});
+
+test("leverage uses current values then 30-day medians, caps at 20× and downgrades chasing on either side", () => {
+  for (const side of ["long", "short"]) {
+    const rows = voters(side, { leverage: 19.9 });
+    const strong = signal(side, rows);
+    assert.deepEqual([strong.action, strong.highLeverageWarning, strong.suggestedLeverage, strong.suggestedPosition],
+      ["strong_" + side, false, 5, "常规 3–8%"]);
+    const high = signal(side, [{ ...rows[0], leverage: 32 }, { ...rows[1], leverage: null }]);
+    assert.deepEqual([high.traderLeverageRange, high.avgLeverage, high.historicalLeverage], [[8, 32], 20, true]);
+    assert.deepEqual([high.action, high.highLeverageWarning, high.suggestedLeverage, high.suggestedPosition],
+      ["mild_" + side, true, 3, "轻仓试探 1–3%"]);
+    const chase = signal(side, voters(side, { markPrice: side === "long" ? 105 : 95, leverage: 1 }));
+    assert.deepEqual([chase.action, chase.chasing, chase.suggestedLeverage], ["mild_" + side, true, 1]);
+    assert.equal(signal(side, voters(side, { leverage: 1 })).suggestedLeverage, 2);
+    assert.equal(signal(side, voters(side, { leverage: null }), { ...sampleStats, leverage: null }).suggestedLeverage, null);
+  }
+});
+
+test("only realized 30-day settlements count, prices precede ROE and leverage is per close", () => {
+  const settled = { source: "币安仓位历史", closedAt: now, leverage: 10, roi: .9, pnl: 2, entry: 100, price: 103 };
+  const rows = [settled, { ...settled, closedAt: now - 30 * dayMs, price: null, leverage: 5, roi: .25 },
+    { ...settled, source: "公开平仓信号", price: 500, leverage: 4, pnl: -1, roi: -.08 },
+    { ...settled, price: null, leverage: null }, { ...settled, source: "监测平仓记录", leverage: 20 },
+    { ...settled, closedAt: now - 30 * dayMs - 1 }, { ...settled, closedAt: now + 1 }];
+  const stats = consensusHistory(rows, now);
+  assert.deepEqual(stats, { wins: 3, total: 4, leverage: 7.5, profits: [.03, .05], losses: [.02] });
+  assert.equal(consensusHistory(rows, now - 1).total, 2);
+  assert.equal(signal("long", voters("long"), stats).tp.pct, .04);
+});
+
+test("TP and SL use independent public triggers first, otherwise bounded P50 moves with mirrored prices", () => {
+  for (const side of ["long", "short"]) {
+    const sign = side === "long" ? 1 : -1;
+    const rows = voters(side);
+    const result = signal(side, rows);
+    assert.deepEqual(result.tp, { source: "history", price: 100 + sign * 3, pct: sign * .03 });
+    assert.deepEqual(result.sl, { source: "history", price: 100 - sign * 2.5, pct: -sign * .025 });
+    assert.equal(result.holdRiskWarning, false);
+    for (const [profit, loss, tp, sl] of [[.001, .001, .015, .01], [.8, .8, .15, .06]]) {
+      const capped = signal(side, rows, { ...sampleStats, profits: [profit], losses: [loss, loss] });
+      assert.deepEqual([capped.tp.pct, capped.sl.pct], [sign * tp, -sign * sl]);
+    }
+    rows[0].takeProfitPrice = 100 + sign * 19;
+    assert.equal(signal(side, rows).sl.source, "history");
+    rows[1].stopLossPrice = 100 - sign * 9;
+    const direct = signal(side, rows);
+    assert.deepEqual(direct.tp, { source: "exchange_public", price: rows[0].takeProfitPrice, pct: sign * .19 });
+    assert.deepEqual(direct.sl, { source: "exchange_public", price: rows[1].stopLossPrice, pct: -sign * .09 });
+    assert.equal(direct.holdRiskWarning, false);
+  }
+});
+
+test("few losses trigger a bounded hard stop without inventing missing targets or yesterday details", () => {
+  const stats = { ...sampleStats, wins: 48, total: 49, losses: [.08] };
+  for (const [gain, stop] of [[.01, .015], [.03, .02], [.12, .03]]) {
+    for (const side of ["long", "short"]) {
+      const result = signal(side, voters(side), { ...stats, profits: [gain] });
+      assert.equal(result.expectedWinRate, 82);
+      assert.equal(result.holdRiskWarning, true);
+      assert.equal(result.sl.source, "hard_stop");
+      assert.equal(result.sl.price, 100 + (side === "long" ? -stop : stop) * 100);
+    }
+  }
+  const missing = signal("long", voters("long"), { ...stats, profits: [] });
+  const noEntry = signal("long", voters("long", { entryPrice: null }));
+  const legacy = consensusRecommendation({ long: 2, short: 0, both: 0 });
+  for (const row of [missing, noEntry, legacy]) assert.deepEqual([row.tp, row.sl, row.holdRiskWarning], [null, null, false]);
+  assert.deepEqual([legacy.action, legacy.suggestedLeverage, legacy.expectedWinRate], ["insufficient", null, null]);
+});
+
+test("archive to strategy card uses public settlements once, keeps yesterday independent and returns no raw history", async t => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync } = await import("node:fs");
+  const { withD1, d1Timestamp } = await import("../lib/d1.ts");
+  const { archiveReader } = await import("../lib/d1-public.ts");
+  const { binancePeriods, tradeBookKey } = await import("../lib/copy-trades.ts");
+  const { marketJson } = await import("../lib/market-storage.ts");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(readFileSync(new URL("../cloudflare/database/schema.sql", import.meta.url), "utf8"));
+  const client = archiveReader({ async query({ text, params }) { return db.prepare(text).all(...params); } });
+  const time = Date.now(), end = beijingMidnight(time);
+  const feed = db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)");
+  for (const key of ["aoying-okx", "liuyuan"]) {
+    const current = at => {
+      const { state, checkedAt, ...data } = snapshot([{ ...btc, entry: 100, price: 100, leverage: null,
+        takeProfitPrice: at === time ? 106.12345 : null }], at, key === "aoying-okx" ? okx : {});
+      return marketJson({ checkedAt, current: { state, snapshot: data } });
+    };
+    feed.run("job/trader-position-archive/" + key, current(time));
+    db.prepare("INSERT INTO watch_daily(day,feed_key,packet) VALUES(?,?,?)").run(beijingDate(end - 1), closeKey(key), current(end));
+  }
+  const periods = binancePeriods({ code: "000000", data: { list: [
+    { symbol: "BTCUSDT", positionId: "123", side: "Long", status: "All Closed", opened: end - dayMs,
+      closed: time, avgCost: "100", avgClosePrice: "105", closingPnl: "5", leverage: "10" },
+  ] } });
+  feed.run(tradeBookKey("liuyuan"), marketJson({ state: "fresh", snapshot: { periods, completePeriods: true, checkedAt: time } }));
+  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES(?,?,?,'close',?,?)");
+  for (let i = 1; i <= 15; i++) {
+    const close = { closedAt: end - i, pnl: 10, leverage: 6, roi: .18 };
+    insert.run("aoying-okx", okx.source, String(i), d1Timestamp(iso(close.closedAt)), marketJson({ close }));
+  }
+  const { snapshot: result } = await withD1(client, () => readConsensus(time));
+  const current = result.current.recommendations.BTC, previous = result.yesterday.recommendations.BTC;
+  assert.deepEqual([current.wins, current.total, current.traderLeverageRange], [16, 16, [6, 10]]);
+  assert.deepEqual([current.tp.price, current.tp.source, current.sl.price], [106.12345, "exchange_public", 97]);
+  assert.deepEqual([previous.total, previous.traderLeverageRange, previous.tp.price], [15, [6, 6], 103]);
+  assert.doesNotMatch(JSON.stringify(result), /"profits"|"losses"|"periods"/);
 });

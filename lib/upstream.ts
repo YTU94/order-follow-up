@@ -118,7 +118,7 @@ async function copyPeriods(profile: Profile, id: string, sample?: ReaderSnapshot
   const first = await read(1);
   const periods = binancePeriods(first, usesBinanceHistory(profile));
   if (sample && periods.length !== binanceHistoryPage(first, size).list.length) throw Error("Invalid Binance periods");
-  if (!usesBinanceHistory(profile)) return { periods };
+  if (!usesBinanceHistory(profile)) return { periods, completePeriods: periods.length === first.data?.total };
   const { list, total } = binanceHistoryPage(first, size);
   // shortcut: cap history reads at three pages per tick, use archived closes for larger portfolios if needed.
   if (total > 3 * size) return { periods, completePeriods: false };

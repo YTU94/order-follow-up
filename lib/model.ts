@@ -10,6 +10,8 @@ export type Position = {
   quantity: number | null;
   entry: number | null;
   price: number | null;
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
   margin: number | null;
   marginEstimated?: boolean;
   pnl: number | null;

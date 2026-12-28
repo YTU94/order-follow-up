@@ -11,6 +11,7 @@ import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 import { ConsensusDialog } from "./consensus-dialog";
+import { ConsensusStrategy } from "./consensus-strategy";
 import "./consensus-card.css";
 
 const previewRows = 4;
@@ -29,6 +30,13 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
   const item = summary.instruments.find(row => row.instrument === selected);
   const prior = yesterday ? item : item?.kind === "flat" ? data.yesterday.instruments.find(row => row.instrument === selected) : undefined;
   const yesterdayDate = beijingDate(data.yesterday.asOf);
+  function compact(item: Consensus["current"]["instruments"][number], delta: boolean) {
+    const counts = delta ? item.delta : item;
+    if (!counts) return "—";
+    const tags = { long: t("多"), short: t("空"), both: en ? "B" : "双" };
+    return (["long", "short", "both"] as const).filter(side => counts[side]).map(side =>
+      tags[side] + (delta && counts[side] > 0 ? "+" : "") + counts[side]).join(" ") || (delta ? t("不变") : "—");
+  }
   useEffect(() => {
     if (location.hash !== "#position-consensus") return;
     setOpen(true);
@@ -68,18 +76,27 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
         </span>)}
       </div>
       <table className="consensus-assets" aria-label={title}>
-        <thead><tr><th scope="col">{t("标的")}</th><th scope="col">{t("持仓人数")}</th>
-          <th scope="col">{column}</th></tr></thead>
-        <tbody>{(expanded ? rows : rows.slice(0, previewRows)).map(row =>
+        <thead><tr><th scope="col">{t("标的")}</th><th scope="col" aria-label={t("持仓人数")}>
+            <span className="wide">{t("持仓人数")}</span><span className="compact">{en ? "Side" : "人数"}</span></th>
+          <th scope="col" aria-label={column}><span className="wide">{column}</span>
+            <span className="compact">{summary.compared ? (en ? "Δ" : "变化") : t("类型")}</span></th>
+          <th scope="col" aria-label={t("推荐操作")}><span className="wide">{t("推荐操作")}</span>
+            <span className="compact">{en ? "Action" : "推荐操作"}</span></th></tr></thead>
+        <tbody>{(expanded ? rows : rows.slice(0, previewRows)).map((row, i) =>
           <tr key={row.name}><th scope="row">
             <button type="button" aria-haspopup="dialog" onClick={() => {
               trackEvent({ event: "consensus_drilldown", symbol: row.name });
               setSelected(row.name);
             }}
-              aria-label={row.name + " " + t("多空共识明细")}>{row.name}<ChevronRight size={14} aria-hidden="true" /></button>
+              aria-label={row.name + " " + t("多空共识明细")}><span>{row.name}</span><ChevronRight size={14} aria-hidden="true" /></button>
           </th>
-            <td className={row.kind === "long" ? "positive" : row.kind === "short" ? "negative" : row.kind}>{row.mix}</td>
-            <td>{row.note}</td></tr>)}</tbody>
+            <td className={row.kind === "long" ? "positive" : row.kind === "short" ? "negative" : row.kind} aria-label={row.mix}>
+              <span className="wide">{row.mix}</span><span className="compact">{compact(summary.instruments[i], false)}</span></td>
+            <td aria-label={row.note} title={row.note}><span className="wide">{row.note}</span>
+              <span className="compact">{summary.compared ? compact(summary.instruments[i], true) :
+                ({ long: t("做多"), short: t("做空"), split: t("分歧"), both: t("双向"), single: en ? "Solo" : "单人", flat: "—" })[row.kind]}</span></td>
+            <td><ConsensusStrategy name={row.name} mix={row.mix} recommendation={summary.recommendations?.[row.name]}
+              yesterday={yesterday}/></td></tr>)}</tbody>
       </table>
       {rows.length > previewRows && <button type="button" className="consensus-more" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? t("收起标的") :
@@ -95,6 +112,7 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
       {range && <p>{range}</p>}
       <p>{t("同一交易员在同一标的只计一次，跨平台合并。至少两人同向且无反向持仓才计为共识。双向持仓单列，空仓和未披露方向不计入多空人数。")}</p>
       <p>{t("按北京时间取午夜前最后一份有效快照。仅比较两期均有效、来源一致且方向完整的账户。变化为持仓人数之差。")}</p>
+      <p>{t("参考胜率按近 30 日可核实的平仓记录平滑估算，按样本量、来源和资金占比加权，再降低同向信号的重复影响。监测浮盈不计入。")}</p>
       <ul>{accounts.map(account => <li key={account.key}>
         <strong>{t(account.name)} · {t(account.platform)}</strong>
         <span>{t(account.state === "fresh" ? account.flat ? "无持仓" : "已同步" :
