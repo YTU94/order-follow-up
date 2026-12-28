@@ -1,10 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { d1Client } from "../../lib/d1.ts";
 import { restrictArchiveStatement } from "../../lib/d1-public.ts";
+// Freeze the retained deployment's SQL until the rollback relay is retired.
+import legacy from "./legacy-hashes.json" with { type: "json" };
 import hashes from "./statement-hashes.json" with { type: "json" };
 import { writesEnabled } from "./runtime.mjs";
 
-const statements = { collector: new Set(hashes.collector), legacy: new Set(hashes.legacy) };
+const statements = { collector: new Set(hashes.collector), legacy: new Set(legacy) };
 
 export function scopedDatabase(binding, scope) {
   const sql = d1Client(binding);

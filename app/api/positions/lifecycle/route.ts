@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   try {
     const data = await readPositionLifecycle(profile, feed, { instrument, side: side === "unknown" ? null : side, id, source });
     if (!data) return error(404);
-    return Response.json(storeMarketData(data), { headers: { "Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "public, s-maxage=60" } });
+    return Response.json(storeMarketData(data), { headers: { "Cache-Control": "no-store", "CDN-Cache-Control": "public, s-maxage=60" } });
   } catch (cause) {
     console.warn("Position lifecycle read failed", profile.key, cause instanceof Error ? cause.name : "archive unavailable");
     return error(503);

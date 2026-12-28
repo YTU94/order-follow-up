@@ -157,16 +157,13 @@ export async function authorizeFollowBinding(token: string, proof: string, chatI
             AND (incoming.trader_id,incoming.symbol,incoming.side)=(active.trader_id,active.symbol,active.side))` },
       { ...pair, text: `${pair.text} UPDATE user_follows SET user_id=pair.destination FROM pair WHERE user_follows.user_id=pair.source` },
       { ...pair, text: `${pair.text} UPDATE users SET merged_into=pair.destination FROM pair WHERE users.id=pair.source AND users.merged_into IS NULL` },
-      st`SELECT EXISTS (SELECT 1 FROM user_follows f JOIN users u ON u.id=f.user_id
-        WHERE f.user_id=b.bound_user_id AND f.status='OPEN' AND f.notify_on_exit AND u.is_tg_active) AS wake
-        FROM tg_bind_tokens b WHERE b.token=${hash} AND b.tg_chat_id=${chatId} AND b.bound_user_id IS NOT NULL
+      st`SELECT 1 FROM tg_bind_tokens b WHERE b.token=${hash} AND b.tg_chat_id=${chatId} AND b.bound_user_id IS NOT NULL
           AND b.expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z')`,
     ]);
-    const row = results.at(-1)?.results[0];
-    return row ? { wake: Boolean(row.wake) } : null;
+    return !!results.at(-1)?.results.length;
   }
-  const [row] = await db()`SELECT bind_follow_telegram(${digest(token)},${chatId}::bigint,${name}) AS wake`;
-  return typeof row?.wake === "boolean" ? { wake: row.wake } : null;
+  const [row] = await db()`SELECT bind_follow_telegram(${digest(token)},${chatId}::bigint,${name}) IS NOT NULL AS bound`;
+  return row?.bound === true;
 }
 
 function bindingProof(request: Request) {

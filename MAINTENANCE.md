@@ -7,14 +7,14 @@
 ## 环境变量与数据库
 
 - 本地 Next.js 自动读取根目录的 `.env.local`。从 [空值模板](.env.example) 按需配置，使用独立的测试库和测试机器人。执行 `git config --local core.hooksPath .githooks` 启用提交检查。
-- 生产密钥分别保存在对应 Worker 的 Secrets 和旧站的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或构建日志。
-- 在 Cloudflare 控制台分别管理私有服务的机器人、通知和签名密钥，以及采集器的 `TRADER_RECOVERY_SECRET`。跨平台的 `D1_RELAY_KEY` 和 `TRADER_RECOVERY_SECRET` 各自需要与旧站对应值一致。仓库可见性变更无需重置这些值。
+- 生产密钥分别保存在对应 Worker 的 Secrets 和独立读取项目的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或构建日志。
+- 私有服务管理机器人、通知、挑战签名与币安查名密钥。采集器只使用独立的币安采集密钥。旧实例及其凭据在[回退期](#当前部署与退役条件)内原样保留，勿复制到新项目。
 
 本地开发可以从无配置的 `npm run dev` 开始。接入数据库后，仓位接口改为读取采集存档，空库需要先有采集数据才能显示仓位与共识。
 
 | 使用场景 | 配置 |
 | --- | --- |
-| 正式数据库 | Cloudflare D1 `aoying-position-watch-d1`。Vercel 使用 `DATABASE_BACKEND=d1` 和加密的 `D1_RELAY_KEY`。 |
+| 正式数据库 | Cloudflare D1 `aoying-position-watch-d1`。网页使用只读绑定，采集器使用受限的 `CollectorStore`，私有服务持有 D1 绑定。 |
 | 本地 PostgreSQL 回归 | `DATABASE_URL` 指向独立测试库。 |
 | 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。旧站定时任务也用它鉴权。 |
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
@@ -62,6 +62,7 @@ PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表
 
 | 检查对象 | 运行命令与条件 |
 | --- | --- |
+| 币安独立读取端 | `npm --prefix services/binance-reader test` 核对签名、名单、分页和失败处理。 |
 | 应用回归和构建 | `npm run build` 已包含 `npm run check`。 |
 | 网页、定时器与 Pages | `node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs cloudflare/pages/check.mjs` |
 | 私有 API | `node cloudflare/private/check.mjs` 使用本地 Worker 和测试配置。 |
@@ -82,8 +83,11 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 ## 当前部署与退役条件
 
 - [网页](cloudflare/site/README.md#发布与采集交接)随 PR 合并自动发布。私有服务、采集器与 Pages 独立发布。Telegram 回调、订阅投递、两路 X 和每日归档已在 Cloudflare 运行。
-- 旧站仍执行四个币安补充任务（`binance/aoying-binance`、`binance/btc_xingchen`、`binance/liuyuan`、`binance/chaodi_jiedao`）及两个主任务（`shuangfantian`、`sky`），并核验币安交易员申请。以正式 D1 的 `cf_jobs.owner` 为准。未验证等价来源前保留旧队列、核验接口、中继与恢复密钥。
-- 只有新端能调度并完成对应任务时才可[逐项交接和回退](cloudflare/site/README.md#交接与回退)。最后一项通过连续两轮写入验收后，保留旧实例一个自然月。确认旧端核验、读写、重试与旧域名订阅管理均已妥善迁移，再撤销专用凭据。保留 ALTCHA、通知、跟单和 Telegram 所需密钥。
+- 2026 年 12 月 25 日 16:42:50（北京时间），最后一个币安任务完成交接。Cloudflare 调度四户补采（熬鹰、btc星辰、鎏渊、Eth孙满仓）和两个回放主任务（爽翻天、Sky株式会社）。申请查名已使用独立读取端。实时归属见 [D1 查询](cloudflare/site/README.md#交接与回退)。
+- 旧 Vercel 项目 `aoying-position-watch` 保留一个自然月。最早于 **2027 年 1 月 25 日 16:42:50** 复核。保留现有生产别名、加密变量、回调地址和队列配置，勿从当前主干重新部署旧站。根目录 `vercel.json` 仅禁止 Git 自动部署。
+- 回退期内，旧站通过正式站路径、Bearer 凭据和 SQL 清单的 `/api/database/legacy` 访问 D1。授权范围冻结在 [legacy-hashes.json](cloudflare/database/legacy-hashes.json)，新业务查询不会自动加入。旧端的 `D1_RELAY_KEY` 必须与私有 Worker 匹配。新读取端没有该密钥。
+- **到期后先复核，再停用**。确认六户连续两轮有有效写入，旧端没有任务、活动租约、在途请求、队列重试和中继业务流量，币安核验及通知正常，旧域用户已可管理匿名订阅、找回跟单和撤回统计同意。任一项未满足时保留原入口，避免失去管理权限或重复推送。
+- 满足条件后，停用旧站 Cron、队列和旧部署。另开 PR 移除网页和私有服务中的旧中继、冻结授权及失效的恢复任务记录，复查 D1 约束和各服务绑定。撤销旧站专用凭据并轮换仍共享的密钥。保留独立读取端、现用通知密钥、ALTCHA、跟单和 Telegram 凭据。退役后分别回滚 Cloudflare 服务和独立读取端的版本。
 
 ## 生产健康检查
 
@@ -95,7 +99,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 | 检查 | 如何判断 |
 | --- | --- |
-| 币安采集停更 `/api/health?check=collectors` | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时核对旧端队列到期时间与两轮实际写入。 |
+| 币安采集停更 `/api/health?check=collectors` | 从 D1 读取六户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，爽翻天或 Sky株式会社的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
 | 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
@@ -104,17 +108,17 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 ### 币安数据读取
 
-[读取服务](services/binance-reader/)只部署到独立 Vercel 项目 `aoying-binance-reader`。Collector 与该项目共享 `BN_READER_KEY`，Private 与该项目共享另一把 `BN_LOOKUP_KEY`，均通过 Secret 注入。Private 的 `BN_LOOKUP_MODE=reader` 只替换公开查询，回退时改为 `legacy` 并保留旧的中继凭据。不得在网页 Worker 配置这两把密钥。生产不启用对账计划。
+[读取服务](services/binance-reader/)只部署到独立 Vercel 项目 `aoying-binance-reader`。Collector 与该项目共享 `BN_READER_KEY`，Private 与该项目共享另一把 `BN_LOOKUP_KEY`，均通过 Secret 注入。币安查询失败时返回平台暂不可用，不写入申请，不向旧站重放。OKX 仍直连。不得在网页 Worker 配置这两把密钥。生产不启用对账计划。
 
 补采与主监测在同一租约内并行，补采只读写成交簿与官方组合。核验补采时查 `copy-trades/<账户键>` 的 checkedAt 与 `positions/<账户键>/binance-public` 的 checkedAt，并同时检查主账户任务。补采行只表示归属，不单独推进 slot。回放户还需核对历史刷新和事件去重。
 
-回退时，旧 Vercel 队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
+新采集器不再自动唤醒旧队列。仅在回退期内，按[逐户回退步骤](cloudflare/site/README.md#交接与回退)先交还任务。旧 Vercel 队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
 
 ## 采集与数据精度
 
 | 任务 | 时间与口径 |
 | --- | --- |
-| 交易员仓位 | Cloudflare 每分钟检查已分配账户。仅在仍有旧端任务时，旧队列按 57 至 63 秒安排下一轮。原端首次采集导入已有样本和可读取的历史，移交给 Cloudflare 前需要已保存的基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
+| 交易员仓位 | Cloudflare 每分钟检查已分配账户。采集需要已有的仓位基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
 | 币安官方补充数据 | 按 `binance/<账户键>` 归属采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的实时仓位如未公开，沿用 Sky 的成交推算口径。两户的近 30 天平仓胜率按币安仓位 ID 去重，以完整平仓中平仓盈亏大于零的笔数除以完整平仓数，持平计入分母。历史缺页或样本盈亏缺失时显示缺失标记，币安业绩栏的胜率另列。 |
 | Sky株式会社 | `sky` 由主任务通过独立读取服务获取[公域组合](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)。币安隐藏实时仓位时，按公开订单和仓位历史推算。数量须从开仓成交或已知平仓点回放并对账，开仓前的成交已超出公开窗口时保留缺失值。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
 | X 和订阅 | 熬鹰 X 在偶数分钟运行，星辰 X 与通知任务在奇数分钟运行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
@@ -123,7 +127,7 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 - 正式网页的[公共缓存](cloudflare/site/worker.mjs)按版本隔离，保鲜 20 秒，公开 API 另允许过期 60 秒内返回旧数据并刷新。交易员页按平台和页签区分缓存。带 Cookie、鉴权和 RSC 的请求跳过此缓存。排障使用健康接口核对 D1 时间。
 - [交易员画像](lib/topic-data.ts)的公开历史样本按账户组合和统计窗口缓存 120 秒，命中时重新检查 30 天平仓及 90 天信号边界。最新持仓和历史同步状态仍从账户进度读取。平仓页签或画像查询失败时再读历史首屏，OKX 成交推导沿用概览自带的平仓记录。变更 SQL 须先发布兼容旧版的私有服务，再发布网页。
-- 旧站 Vercel 的持仓和异动首屏缓存 55 秒，动态 110 秒，历史 120 秒。新鲜仓位响应可在 Vercel CDN 缓存 20 秒。支持运行时缓存时，共识和内联查询共用 45 秒的公开快照，进行中的跟单人数缓存 60 秒。Cloudflare 网页端直接读 D1 存档。
+- 共识和内联查询使用 [Cloudflare 公开快照缓存](cloudflare/site/cache.mjs)。接口通过 `CDN-Cache-Control` 标记可缓存的成功响应，网页 Worker 对外统一应用公共缓存策略。私有 API、旧中继及失败响应不进入公共缓存。
 - 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
 - 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。
@@ -170,7 +174,7 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 
 其他可信采集任务可调用 [notifyPositionChange(event)](lib/telegram/notifier.ts)。重试同一事件时沿用原始 `eventId` 和 `at`。
 
-投递前先持久化尝试。明确限流时按退避策略重试，超时或无法写回结果时暂停自动补投并留存记录，避免重复发送。这类异常可能漏发，排查时先核对渠道回执。详见[订阅与投递](TELEGRAM-NOTIFICATIONS.md#采集与投递)。
+投递前先持久化尝试。明确限流时按退避策略重试，超时或无法写回结果时暂停自动补投并留存记录，避免重复发送。这类异常可能漏发，排查时先核对渠道回执。详见[订阅与投递](TELEGRAM-NOTIFICATIONS.md#私聊采集与投递)。
 
 ## 统计范围与保留期限
 

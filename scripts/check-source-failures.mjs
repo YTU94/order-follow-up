@@ -52,7 +52,7 @@ for (const cached of [false, true]) for (const age of [0, 2 * 3_600_000]) {
     const read = async () => {
       const response = await positions(new Request("https://example.test/api/positions?account=liuyuan&feed=changes"));
       assert.equal(response.status, 200);
-      assert.equal(response.headers.has("Vercel-CDN-Cache-Control"), !fails);
+      assert.equal(response.headers.has("CDN-Cache-Control"), !fails);
       return response.json();
     };
     const failed = await read();
@@ -87,7 +87,7 @@ test("An OKX read failure retains cached changes without claiming the old trades
   });
   const response = await positions(new Request("https://example.test/api/positions?account=aoying-okx&feed=changes"));
   assert.equal(response.status, 200);
-  assert.equal(response.headers.has("Vercel-CDN-Cache-Control"), false);
+  assert.equal(response.headers.has("CDN-Cache-Control"), false);
   const reading = await response.json();
   assert.equal(reading.refreshFailed, true);
   assert.equal(reading.state, "stale");
@@ -115,7 +115,7 @@ test("No trade book or cached changes returns 503, never an empty success", asyn
   for (const cursor of ["", "&cursor=db:45"]) {
     const response = await positions(new Request("https://example.test/api/positions?account=liuyuan&feed=changes" + cursor));
     assert.equal(response.status, 503);
-    assert.equal(response.headers.has("Vercel-CDN-Cache-Control"), false);
+    assert.equal(response.headers.has("CDN-Cache-Control"), false);
     assert.equal((await response.json()).snapshot, null);
   }
 });

@@ -9,10 +9,6 @@ export const myFollowsPath = "/my-follows";
 export const defaultProfile = profiles.find(profile => profile.key === "aoying-binance")!;
 export type View = "overview" | "history" | "activity" | "sources";
 
-export function migrationTarget(hostname: string) {
-  return /\.vercel\.app\.?$/i.test(hostname) && hostname !== new URL(siteUrl).hostname ? siteUrl : null;
-}
-
 export function traderHref(account: string, tab?: HistoryTab, symbol?: string) {
   const profile = profiles.find(item => item.key === account) ?? traderProfile(account);
   if (!profile) return "/";

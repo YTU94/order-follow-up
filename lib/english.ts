@@ -23,8 +23,6 @@ export const english: Readonly<Record<string, string>> = {
   "暂无可推算仓位": "No reconstructable positions",
   "全部": "All",
   "币安未公开当前持仓。以下仓位根据公开成交和仓位历史整理，缺少可对账数量的仓位显示为 —。": "Binance hides current holdings. These positions come from public orders and position history. A dash indicates that the size could not be reconciled.",
-  "网站域名已变更": "Our domain has changed",
-  "点击「确定」前往新站。": "Confirm to visit the new site.",
   "确定": "Confirm",
   "币安与 OKX 交易员持仓查询": "Binance and OKX trader positions",
   "查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。": "Explore public positions, size changes and closes on Binance and OKX.",

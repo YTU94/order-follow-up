@@ -61,7 +61,7 @@ export async function processUpdate(update: Update) {
   const followConfirmation = cb && /^fbind_([\w-]{32})\.([\w-]{22})$/.exec(textInput);
   if (cb && followConfirmation && chat.id! > 0) {
     const result = await authorizeFollowBinding(followConfirmation[1], followConfirmation[2], id, from.username);
-    return { wake: result?.wake, reply: { method: "answerCallbackQuery", callback_query_id: cb.id, show_alert: true, text: result ?
+    return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, show_alert: true, text: result ?
       "跟单账号已关联。回到发起绑定的网页，即可查看记录。" : "此授权已失效。请从自己的跟单页面重新发起绑定。" } };
   }
   const login = !cb && /^\/start\s+hooks_([\w-]{1,58})$/.exec(textInput);
@@ -138,11 +138,7 @@ export async function processUpdate(update: Update) {
   const subscriptions = results.at(-1)!;
   const rows = subscriptions.filter(row => row.target_id !== null);
   const activeMode = subscriptions[0]?.notification_mode;
-  const checkSubscriptions = cmd === "start" || cmd === "list";
-  const wake = activeMode === "all" ? cmd === "open_notif" || checkSubscriptions :
-    activeMode !== "off" && (cmd === "sub" ? rows.some(row => row.target_id === targetId) : checkSubscriptions && rows.length > 0);
-  // A retry may still need to wake the old queue, but must not send a second reply.
-  if (!results.at(-2)!.length) return wake ? { wake } : {};
+  if (!results.at(-2)!.length) return {}; // Already acknowledged this update.
   const row = rows.find(r => r.target_id === targetId);
   if (cb) return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, text: cmd === "unsub" ? "已取消订阅" :
     cmd === "threshold" ? (row ? `阈值已调整为 ${threshold}%` : "此订阅已取消") : "此按钮已失效" } };
@@ -150,7 +146,7 @@ export async function processUpdate(update: Update) {
     const text = mode === "all"
       ? "已开启全量通知。所有受监控交易员的开仓、加仓、减仓和平仓异动都会推送。发送 /close_notif 可关闭。"
       : "已关闭此聊天的仓位异动和模拟跟单提醒。发送 /open_notif 可重新开启全量通知。";
-    return { wake, reply: { method: "sendMessage", chat_id: id, text } };
+    return { reply: { method: "sendMessage", chat_id: id, text } };
   }
   let text = `欢迎使用${siteName}。发送 /open_notif 接收全部交易员异动，/close_notif 关闭通知，/list 查看状态和专题订阅。`;
   let keyboard: Button[][] = [[{ text: "选择监控对象", url: appLink("/#topics") }], [{ text: "在聊天中查询仓位", switch_inline_query: "" }],
@@ -172,5 +168,5 @@ export async function processUpdate(update: Update) {
       [10,20].map(n => ({ text: `调整阈值至 ${n}%`, callback_data: `threshold_${targetId}_${n}` })),
       [{ text: "取消订阅", callback_data: "unsub_" + targetId }]];
   }
-  return { wake, reply: { method: "sendMessage", chat_id: id, text, reply_markup: { inline_keyboard: keyboard } } };
+  return { reply: { method: "sendMessage", chat_id: id, text, reply_markup: { inline_keyboard: keyboard } } };
 }

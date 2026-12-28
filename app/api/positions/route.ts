@@ -8,7 +8,7 @@ import { isTraderArchiveCursor } from "../../../lib/trader-archive.ts";
 function positionResponse(reading: { state: string; snapshot: unknown }, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (status === 200 && reading.state === "fresh") {
-    headers.set("Vercel-CDN-Cache-Control", "public, s-maxage=20");
+    headers.set("CDN-Cache-Control", "public, s-maxage=20");
   }
   return Response.json(storeMarketData(reading), { status, headers });
 }
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const status = data.current.state === "unavailable" && !data.changes.snapshot ? 503 : 200;
     const headers = new Headers({ "Cache-Control": "no-store" });
     if (data.current.state !== "unavailable" && data.current.state !== "stale" && data.changes.state === "fresh")
-      headers.set("Vercel-CDN-Cache-Control", "public, s-maxage=20");
+      headers.set("CDN-Cache-Control", "public, s-maxage=20");
     return Response.json(storeMarketData({ current: data.current, changes: data.changes }), { status, headers });
   }
   const fromArchive = cursor && isTraderArchiveCursor(cursor);

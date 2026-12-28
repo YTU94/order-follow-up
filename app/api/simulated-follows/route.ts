@@ -9,7 +9,6 @@ import { closeSimulatedFollow, createSimulatedFollow, emptyFollowOverview, follo
   simulatedFollowForClose } from "../../../lib/follows/store.ts";
 import { notificationJson as json, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
 import { savedPositions } from "../../../lib/saved-positions.ts";
-import { wakePoll } from "../../../lib/telegram/schedule.ts";
 
 async function overview(request: Request, id: string, cursor?: string) {
   const data = await followOverview(id, cursor);
@@ -42,7 +41,6 @@ async function createFollow(request: Request, userId: string, input: Record<stri
     margin: round2(virtualMargin), notify: notifyOnExit });
   if (!saved) return json({ error: "login_required" }, 401);
   if (saved.createdId) conversion(request,"follow_success",String(saved.createdId),profile.key);
-  if (saved.wake) await wakePoll().catch(() => console.warn("Follow exit polling could not be scheduled"));
   return overview(request, userId);
 }
 

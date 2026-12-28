@@ -36,7 +36,6 @@ const errors: Record<string, Feedback["text"]> = {
   login_expired: ["授权已过期，请重新生成链接。", "Your sign-in link expired. Generate a new one."],
   channel_not_found: ["这个渠道已移除，请刷新后重试。", "This channel was removed. Refresh and try again."],
   test_rate_limited: ["测试发送过于频繁，请稍后重试。", "Please wait before sending another test."],
-  poll_unavailable: ["暂时无法启动监控，请稍后重新保存。", "Monitoring could not start. Save again in a moment."],
   service_unavailable: ["通知服务暂不可用，请稍后重试。", "Notifications are temporarily unavailable. Try again shortly."],
 };
 const deliveryLabels = {

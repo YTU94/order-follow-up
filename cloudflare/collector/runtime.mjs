@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-export { getCache } from "../site/cache.mjs";
 export const scope = new AsyncLocalStorage();
 export function cache(load) {
   const calls = new WeakMap();
@@ -12,8 +11,4 @@ export function cache(load) {
     if (!values.has(key)) values.set(key, load(...args));
     return values.get(key);
   };
-}
-
-export class QueueClient {
-  send() { throw new Error("Vercel queues are not available in Workers"); }
 }

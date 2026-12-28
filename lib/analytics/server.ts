@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { waitUntil } from "@vercel/functions";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { databaseAvailable, db } from "../db.ts";
 import { d1, d1Timestamp, statement as st } from "../d1.ts";
 import { channels, profiles } from "../catalog.ts";
@@ -10,7 +10,7 @@ import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
 const cookie = "pw_usage";
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const days90 = 90 * 86400;
-export const enabled = () => (process.env.CF_PRIVATE_SERVICE === "1" || process.env.VERCEL_ENV === "production") && process.env.PRODUCT_ANALYTICS !== "off" &&
+export const enabled = () => process.env.CF_PRIVATE_SERVICE === "1" && process.env.PRODUCT_ANALYTICS !== "off" &&
   databaseAvailable() && !!process.env.CRON_SECRET;
 
 function hash(value: string) {
@@ -117,9 +117,10 @@ export async function saveBatch(key: string, type: string, batch: NonNullable<Re
 }
 
 // Analytics must never affect business transactions, webhook acknowledgments or delivery retries.
+export const analyticsContext = new AsyncLocalStorage<{ waitUntil(task: Promise<unknown>): void }>();
 function background(write: () => Promise<unknown>) {
   const pending = Promise.resolve().then(write).catch(() => console.warn("Product conversion unavailable"));
-  try { waitUntil(pending); } catch { /* Standalone Node has no request context. */ }
+  try { analyticsContext.getStore()?.waitUntil(pending); } catch { /* The request may have ended. */ }
 }
 
 export function conversion(request: Request, name: "follow_success" | "subscribe_success" | "request_success",

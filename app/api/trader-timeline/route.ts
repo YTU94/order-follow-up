@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     if (retired) return retired;
     const page=await readTimeline(query);
     if(!page)return new Response(null,{status:400});
-    return Response.json(storeMarketData(page),{headers:{"Cache-Control":"public, max-age=15","Vercel-CDN-Cache-Control":"public, s-maxage=90"}});
+    return Response.json(storeMarketData(page),{headers:{"Cache-Control":"public, max-age=15","CDN-Cache-Control":"public, s-maxage=90"}});
   } catch {
     return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
   }

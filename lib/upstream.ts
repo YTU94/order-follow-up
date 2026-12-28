@@ -8,7 +8,6 @@ import { collectXPosts, publicXItems, xRefreshSeconds, type XChannel, type XRead
 import { databaseAvailable, databaseStorage, db } from "./db.ts";
 import { d1, d1Json } from "./d1.ts";
 import { storeStatements } from "./statement-archive.ts";
-import { delegatedJobs } from "./job-owner.ts";
 import { readStored, storedFeed } from "./archive.ts";
 import { binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
@@ -271,30 +270,17 @@ async function readerFeeds(profile: Profile, owns?: () => Promise<boolean>) {
 const exchangeKey = (profile: Profile) => "positions/" + profile.key + "/binance-public";
 type ExchangePacket = { state: "fresh" | "stale"; snapshot: { current?: Reading; performance?: Performance; checkedAt: number } }
   | { state: "unavailable"; snapshot: null };
-export async function refreshBinancePublic(profile: Profile, owns?: () => Promise<boolean>) {
-  if (process.env.CF_COLLECTOR === "1") {
-    if (!owns) throw Error("Supplement lease required");
-    const packet = await storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
-      try {
-        const feeds = await readerFeeds(profile, owns);
-        return { state: "fresh", snapshot: { ...feeds, checkedAt: Date.now() } };
-      } catch {
-        return { state: "unavailable", snapshot: null };
-      }
-    });
-    return { book: packet.state, performance: packet.state === "fresh" && Boolean(packet.snapshot?.performance) };
-  }
-  const [book, packet] = await Promise.all([
-    copyTradeFeed(profile),
-    storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
-      const [current, performance] = await Promise.all([
-        binanceCurrent(profile).catch(() => undefined), officialPerformance(profile),
-      ]);
-      if (!current && !performance) return { state: "unavailable", snapshot: null };
-      return { state: "fresh", snapshot: { current, performance, checkedAt: Date.now() } };
-    }),
-  ]);
-  return { book: book.state, performance: Boolean(packet.snapshot?.performance) };
+export async function refreshBinancePublic(profile: Profile, owns: () => Promise<boolean>) {
+  if (process.env.CF_COLLECTOR !== "1" || !owns) throw Error("Supplement lease required");
+  const packet = await storedFeed<ExchangePacket>(exchangeKey(profile), 50, async () => {
+    try {
+      const feeds = await readerFeeds(profile, owns);
+      return { state: "fresh", snapshot: { ...feeds, checkedAt: Date.now() } };
+    } catch {
+      return { state: "unavailable", snapshot: null };
+    }
+  });
+  return { book: packet.state, performance: packet.state === "fresh" && Boolean(packet.snapshot?.performance) };
 }
 
 async function monitoredBinance(profile: Profile): Promise<Reading> {
@@ -417,7 +403,6 @@ async function collectActivity(channel: ActivitySource, offset: number, signal?:
 
 export async function refreshXActivity(channel: XChannel = xChannel) {
   const key = feedKeys.activity(channel);
-  if ((await delegatedJobs()).has(channel.key)) return readStored<XReading>(key);
   return storedFeed<XReading>(key, xRefreshSeconds, previous => collectXPosts(channel, previous), {
     onSaved: (current, last) => storeStatements(channel.key, current, last),
   });

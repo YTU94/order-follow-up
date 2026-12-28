@@ -1,3 +1,4 @@
+import { analyticsContext } from "../../lib/analytics/server.ts";
 import { siteUrl } from "../../lib/site-config.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import * as analytics from "../../app/api/analytics/route.ts";
@@ -128,11 +129,11 @@ export default class PrivateApi extends WorkerEntrypoint {
       if (this.env.DATABASE_BACKEND === "d1" && (method === "POST" || route === notifications) && !await writesEnabled(this.env)) {
         return reject(503);
       }
-      const result = await useDatabase(this.env,()=>route[method](request));
+      const result = await analyticsContext.run(this.ctx, () => useDatabase(this.env,()=>route[method](request)));
       const response = new Response(request.method === "HEAD" ? null : result.body, result);
       response.headers.set("X-Aoying-Source","cloudflare");
       response.headers.set("Cache-Control","private, no-store");
-      response.headers.delete("Vercel-CDN-Cache-Control");
+      response.headers.delete("CDN-Cache-Control");
       return response;
     } catch { return reject(503); }
   }
@@ -166,7 +167,7 @@ export default class PrivateApi extends WorkerEntrypoint {
         AND slot=${slot} AND leased_until>now()`);
       if (!lease) throw Error("Subscription lease expired");
       const sender = this.ctx.exports.Sender;
-      const result = await pollSubscribers(String(slot), async (_, telegram, webhooks, exits) => {
+      const result = await pollSubscribers(async (telegram, webhooks, exits) => {
         let sent = 0;
         const deadline = Date.now() + 45000;
         for (let i = 0; i < 6; i++) {

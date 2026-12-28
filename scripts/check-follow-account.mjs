@@ -54,9 +54,9 @@ test("follow access renews a private cookie and upgrades only the original paire
       return result([["token"]], !chatId && params[0] === tokenDigest ? [[tokenDigest]] : []);
     }
     if (query.startsWith("SELECT bind_follow_telegram")) {
-      if (params[0] !== tokenDigest || (chatId && chatId !== params[1])) return result([["wake", 16]], [[null]]);
+      if (params[0] !== tokenDigest || (chatId && chatId !== params[1])) return result([["bound", 16]], [[null]]);
       chatId = params[1];
-      return result([["wake", 16]], [["t"]]);
+      return result([["bound", 16]], [["t"]]);
     }
     assert.match(query, /^WITH paired AS/);
     assert.deepEqual(params, [tokenDigest, browserDigest, id]);
@@ -98,7 +98,6 @@ test("follow access renews a private cookie and upgrades only the original paire
   const update = (id, type) => ({ update_id: 21, message: { chat: { id, type }, from: { id }, text: `/start ${token}` } });
   assert.deepEqual(await processUpdate(update(901, "supergroup")), {});
   const confirmation = await processUpdate(update(901, "private"));
-  assert.equal(confirmation.wake, undefined);
   assert.ok(confirmation.reply.text.includes(confirmationCode));
   const [{ text, callback_data: payload }] = confirmation.reply.reply_markup.inline_keyboard[0];
   assert.equal(text, "确认绑定或找回");
@@ -111,7 +110,6 @@ test("follow access renews a private cookie and upgrades only the original paire
   assert.match((await processUpdate(callback(901, forged))).reply.text, /已失效/);
   assert.equal(chatId, undefined);
   const confirmed = await processUpdate(callback(901, payload));
-  assert.equal(confirmed.wake, true);
   assert.equal(confirmed.reply.method, "answerCallbackQuery");
   assert.equal((await (await POST(request({ action: "bind-status" }, createdCookie))).json()).status, "expired");
   const bound = await POST(request({ action: "bind-status" }, pairedCookies));

@@ -6,6 +6,6 @@
   "workers_dev": true,
   "preview_urls": false,
   "minify": true,
-  "alias": { "@vercel/functions": "./runtime.mjs", "react": "./runtime.mjs" },
+  "alias": { "react": "./runtime.mjs" },
   "triggers": { "crons": [] }
 }

@@ -1,4 +1,3 @@
-import { getCache } from "@vercel/functions";
 import { fromTicks, storedPrice } from "../market-storage.ts";
 import { db } from "../db.ts";
 import { d1, d1Json, statement as st } from "../d1.ts";
@@ -7,7 +6,6 @@ import type { FollowCount, FollowOverview, FollowSide, SimulatedFollow } from ".
 const pageSize = 60;
 export const emptyFollowOverview: FollowOverview = { signedIn: false, telegramBound: false, telegramActive: false, follows: [] };
 export const followCountsTtl = 60;
-type CountsBatch = { counts: FollowCount[]; expiresAt: number };
 
 type StoredFollow = { entry_ticks?: [string, number] | null; exit_ticks?: [string, number] | null; id: string; trader_id: string; symbol: string; side: FollowSide; entry_price: number; virtual_margin: number;
   notify_on_exit: boolean; status: SimulatedFollow["status"]; created_at: string; closed_at: string | null; exit_price: number | null };
@@ -66,24 +64,19 @@ export async function createSimulatedFollow(userId: string, data: {
         SELECT ${crypto.randomUUID()},id,${data.traderId},${data.ref},${data.symbol},${data.side},${price},${ticks},${margin},${data.notify}
         FROM users WHERE id=${userId} AND merged_into IS NULL
         ON CONFLICT(user_id,trader_id,symbol,side) WHERE status='OPEN' DO NOTHING RETURNING id`,
-      st`SELECT tg_chat_id IS NOT NULL AND is_tg_active AND EXISTS (SELECT 1 FROM user_follows
-        WHERE user_id=users.id AND trader_id=${data.traderId} AND symbol=${data.symbol} AND side=${data.side}
-          AND status='OPEN' AND notify_on_exit) AS wake FROM users WHERE id=${userId} AND merged_into IS NULL`,
+      st`SELECT id FROM users WHERE id=${userId} AND merged_into IS NULL`,
     ]);
-    return owner.results[0] ? { wake: Boolean(owner.results[0].wake), createdId: saved.results[0]?.id ?? null } : null;
+    return owner.results[0] ? { createdId: saved.results[0]?.id ?? null } : null;
   }
   const [row] = await db()`WITH owner AS (
-    SELECT id,tg_chat_id IS NOT NULL AND is_tg_active AS can_notify
+    SELECT id
     FROM users WHERE id=${userId}::uuid AND merged_into IS NULL FOR UPDATE
   ), saved AS (
     INSERT INTO user_follows(user_id,trader_id,position_ref,symbol,side,entry_price,virtual_margin,notify_on_exit)
     SELECT id,${data.traderId},${data.ref},${data.symbol},${data.side},${data.price},${data.margin},${data.notify} FROM owner
-    ON CONFLICT (user_id,trader_id,symbol,side) WHERE status='OPEN' DO NOTHING RETURNING notify_on_exit,id
-  ) SELECT (SELECT id FROM saved) AS created_id, can_notify AND (EXISTS (SELECT 1 FROM saved WHERE notify_on_exit) OR EXISTS (
-    SELECT 1 FROM user_follows WHERE user_id=owner.id AND trader_id=${data.traderId} AND symbol=${data.symbol}
-      AND side=${data.side} AND status='OPEN' AND notify_on_exit
-  )) AS wake FROM owner`;
-  return row ? { wake: Boolean(row.wake), createdId: row.created_id } : null;
+    ON CONFLICT (user_id,trader_id,symbol,side) WHERE status='OPEN' DO NOTHING RETURNING id
+  ) SELECT (SELECT id FROM saved) AS created_id FROM owner`;
+  return row ? { createdId: row.created_id } : null;
 }
 
 export async function simulatedFollowForClose(userId: string, follow: string) {
@@ -112,21 +105,10 @@ export async function closeSimulatedFollow(userId: string, follow: string, price
 }
 
 export async function publicFollowCounts() {
-  const key = "simulated-follows/open-counts/v1";
-  let cache;
-  try {
-    cache = getCache();
-    const cached = await cache.get(key) as CountsBatch | null;
-    if (Array.isArray(cached?.counts) && cached.expiresAt > Date.now()) return cached;
-  } catch {
-    // The indexed aggregate still serves requests if the runtime cache is unavailable.
-  }
   const sqlite = d1();
   const rows = await (sqlite ? sqlite.query(st`SELECT trader_id,symbol,side,count(*) AS count
     FROM user_follows WHERE status='OPEN' GROUP BY trader_id,symbol,side`) : db()`SELECT trader_id,symbol,side,count(*)::int AS count
     FROM user_follows WHERE status='OPEN' GROUP BY trader_id,symbol,side`);
   const counts: FollowCount[] = rows.map(row => ({ traderId: row.trader_id, symbol: row.symbol, side: row.side, count: row.count }));
-  const batch = { counts, expiresAt: Date.now() + followCountsTtl * 1000 };
-  await cache?.set(key, batch, { ttl: followCountsTtl }).catch(() => undefined);
-  return batch;
+  return { counts, expiresAt: Date.now() + followCountsTtl * 1000 };
 }

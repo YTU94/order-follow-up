@@ -16,6 +16,6 @@ export async function GET(request: Request) {
   const reading = await activityFeed(channel, Number(cursor));
   return Response.json(storeMarketData(reading), {
     status: reading.state === "unavailable" ? 503 : 200,
-    headers: reading.state === "fresh" ? { "Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "public, s-maxage=20" } : { "Cache-Control": "no-store" },
+    headers: reading.state === "fresh" ? { "Cache-Control": "no-store", "CDN-Cache-Control": "public, s-maxage=20" } : { "Cache-Control": "no-store" },
   });
 }

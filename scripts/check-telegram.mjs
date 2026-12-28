@@ -79,7 +79,6 @@ assert.match(exitText.text, /逃顶提醒 · 减仓.*【持仓量】<\/b>100 →
 assert.equal(new URL(exitText.reply_markup.inline_keyboard[0][0].url).pathname, "/my-follows");
 assert.deepEqual(await processUpdate({update_id:2,message:{chat:{id:2,type:"group"},from:{id:3},text:"/start"}}),{});
 const inline = await processUpdate({ update_id: 3, inline_query: { id: "fixture", query: "???" } });
-assert.equal(inline.wake, undefined);
 assert.equal(inline.reply.method, "answerInlineQuery");
 assert.equal(inline.reply.inline_query_id, "fixture");
 assert.deepEqual(inline.reply.results, []);
@@ -162,10 +161,9 @@ if (process.argv.includes("--db")) {
     await command("/start sub_btc");
     const open = await command("/open_notif");
     const openUpdateId = updateId;
-    assert.equal(open.wake, true);
     assert.match(open.reply.text, /全量通知/);
     assert.deepEqual(await processUpdate({ update_id: openUpdateId,
-      message: { chat: privateChat, from, text: "/open_notif" } }), { wake: true });
+      message: { chat: privateChat, from, text: "/open_notif" } }), {});
     const [firstMode] = await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`;
     await command("/open_notif");
     assert.deepEqual((await sql`SELECT notification_mode,notifications_since FROM telegram_subscribers WHERE chat_id=${chat}`)[0], firstMode);
@@ -197,9 +195,8 @@ if (process.argv.includes("--db")) {
     };
     assert.equal(Number((await enqueueExit("follow-before-mute"))[0].queued), 1);
     const stopped = await command("/close_notif");
-    assert.equal(stopped.wake, false);
     assert.match(stopped.reply.text, /已关闭/);
-    assert.equal((await command("/list")).wake, false);
+    assert.match((await command("/list")).reply.text, /关闭/);
     assert.deepEqual(await processUpdate({ update_id: openUpdateId, message: { chat: privateChat, from, text: "/open_notif" } }), {});
     assert.equal(Number((await enqueueAll("while-muted"))[0].queued), 0);
     assert.equal(Number((await enqueueExit("follow-while-muted"))[0].queued), 0);

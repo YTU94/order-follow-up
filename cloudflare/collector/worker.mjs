@@ -8,7 +8,7 @@ import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshBinancePublic, refreshXActivity } from "../../lib/upstream.ts";
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
-import { compareLegacyJob, jobs, recoverTraders, runJob, supplementOwned, validRole } from "./jobs.mjs";
+import { jobs, selectJobs, runJob, supplementOwned, validRole } from "./jobs.mjs";
 import { scope } from "./runtime.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 
@@ -45,7 +45,6 @@ export class Collector extends WorkerEntrypoint {
         return history.state === "fresh" ? "fresh" : "okx_history_failed";
       }
       if (job === "x" || job === "btc7875") return (await refreshXActivity(job === "x" ? xChannel : starChannel)).state;
-      if (job === "trader-recovery") return recoverTraders(this.env.TRADER_RECOVERY_SECRET);
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);
       if (job === "daily") {
         const day = new Date(slot * 60000).toISOString().slice(0, 10);
@@ -99,7 +98,7 @@ export class Collector extends WorkerEntrypoint {
 }
 
 export default {
-  async scheduled({ scheduledTime, cron }, env, ctx) {
+  async scheduled({ scheduledTime, cron }, env) {
     if (cron !== "* * * * *" || !enabled(env)) throw Error("Invalid schedule or binding");
     const { slot, due, initial, retryDay } = jobs(scheduledTime);
     const tasks = await useDatabase(env,async () => {
@@ -108,19 +107,9 @@ export default {
         const report = await readArchiveReport(retryDay).catch(() => console.warn("Daily retry check failed"));
         if (report?.ok === false) due.push("daily");
       }
-      const sqlite = d1();
-      return sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (
-        job IN (SELECT value FROM json_each(${JSON.stringify(due)})) OR (slot=-1 AND job IN (SELECT value FROM json_each(${JSON.stringify(initial)})))
-        OR (job='trader-recovery' AND EXISTS (SELECT 1 FROM cf_jobs WHERE owner='vercel' AND
-          (job IN ('shuangfantian','sky') OR (job LIKE 'binance/%' AND substr(job,9) IN (SELECT job FROM cf_jobs WHERE owner='cloudflare'))))
-          AND (slot=-1 OR NOT EXISTS (SELECT 1 FROM watch_feed WHERE feed_key='job/trader-archive-schedule'
-            AND refresh_after>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-15 seconds')))))`) :
-        db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
+      return selectJobs(due, initial);
     });
     const results = await Promise.allSettled(tasks.map(({ job }) => ctx.exports.Collector.execute(job, slot)));
-    if (env.BN_SHADOW_MODE === "compare") {
-      ctx.waitUntil(compareLegacyJob(env, slot).catch(() => console.warn("Binance comparison failed")));
-    }
     if (results.some(r => r.status === "rejected")) throw Error("Collection incomplete");
   },
 };

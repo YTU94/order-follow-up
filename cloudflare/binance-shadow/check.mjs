@@ -3,9 +3,7 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { profiles } from "../../lib/catalog.ts";
-import { readBinance } from "../../lib/binance-reader.mjs";
-import { verifySubmittedTrader } from "../../lib/trader-request-relay.ts";
-import { compareLegacyJob } from "../collector/jobs.mjs";
+import { readBinance, verifySubmittedTrader } from "../../lib/binance-reader.mjs";
 import { compare } from "./compare.mjs";
 import worker from "./worker.mjs";
 
@@ -95,30 +93,9 @@ test("shadow defaults off, rejects privileged bindings and reads only the two ar
   assert.equal(reads,3);
 });
 
-test("Collector opt-in checks only Vercel ownership and never claims the job",async t=>{
-  const queries=[], calls=[];
-  let legacy=false;
-  t.mock.method(console,"log",()=>{});
-  const bindings = { ...env,BN_SHADOW_MODE:"compare", D1_COLLECTOR:{query:async stmt=>{
-    assert.equal(stmt.text,"SELECT job FROM cf_jobs WHERE job=? AND owner='vercel'");
-    queries.push(stmt.params[0]);
-    return legacy?[{job:stmt.params[0]}]:[];
-  }}, BN_SHADOW:{fetch:async url=>{calls.push(url);return Response.json({state:"match"});}} };
-  await compareLegacyJob({...bindings,BN_SHADOW_MODE:"off"},0);
-  await compareLegacyJob(bindings,1);
-  assert.equal(queries.length,0);
-  await compareLegacyJob(bindings,0);
-  assert.equal(calls.length,0);
-  legacy=true;
-  for (let slot=0;slot<60;slot+=10) await compareLegacyJob(bindings,slot);
-  assert.deepEqual(queries.slice(1),["binance/aoying-binance","binance/btc_xingchen","binance/liuyuan",
-    "binance/chaodi_jiedao","shuangfantian","sky"]);
-  assert.equal(calls.length,6);
-});
-
 test("Private lookup uses its own key and preserves name + ID checks without recording a request",async t=>{
   const key="cd".repeat(32);
-  t.mock.property(process,"env",{CF_PRIVATE_SERVICE:"1",BN_LOOKUP_MODE:"reader",BN_LOOKUP_KEY:key});
+  t.mock.property(process,"env",{CF_PRIVATE_SERVICE:"1",BN_LOOKUP_KEY:key});
   t.mock.method(globalThis,"fetch",async (url,opts)=>{
     const q=validate(url,opts,key);
     return Response.json({version:1,...q,sampledAt:q.at,search:{total:1,list:[detail]},detail});

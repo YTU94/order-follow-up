@@ -3,7 +3,7 @@ import { profiles } from "../../../lib/catalog.ts";
 import { checkSubmissionProof, readSubmission, sameSubmissionOrigin, submissionChallenge, submissionKeys } from "../../../lib/submission.ts";
 import { consumeTraderChallenge, saveTraderRequest } from "../../../lib/trader-request-store.ts";
 import { parseTraderTarget } from "../../../lib/trader-request-verification.ts";
-import { verifySubmittedTrader } from "../../../lib/trader-request-relay.ts";
+import { verifySubmittedTrader } from "../../../lib/binance-reader.mjs";
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
