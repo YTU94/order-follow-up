@@ -3,9 +3,9 @@ import { useLanguage } from "./language";
 import { useMemo } from "react";
 import { visitChanges } from "../lib/return-visit";
 import { changeKey } from "../lib/feed-page";
-import type { ChangesPage, Position } from "../lib/model";
+import { assetOf, type ChangesPage, type Position } from "../lib/model";
 import type { useFeed } from "../lib/use-feed";
-import type { Profile } from "../lib/catalog";
+import { traderSlug, type Profile } from "../lib/catalog";
 import { ReportButton } from "./report-button";
 import { reportHref } from "../lib/site";
 import { marketValue, timeText } from "./feed-ui";
@@ -85,7 +85,8 @@ export function PositionChanges({ profile, tab, feed, matches }: {
             <small className="cell-meta">{t("observation" in row && row.observation ? "信号与快照一致" : observed ? "快照推算" : source)}</small>
           </td>
           <td className="change-report">
-            <ReportButton report={{ account: t(profile.name) + " · " + t(profile.platform), title: row.instrument + " · " + t(action),
+            <ReportButton context={{ location: "change_row", trader: traderSlug(profile), symbol: assetOf(row.instrument) }}
+              report={{ account: t(profile.name) + " · " + t(profile.platform), title: row.instrument + " · " + t(action),
               label: side + " · " + t(leverage ? "杠杆" : "数量"), value,
               detail: leverage ? t("杠杆调整") : t("数量单位") + " · " + t(row.unit),
               source: [t(source), state === "stale" && t("上次快照")].filter(Boolean).join(" · "),

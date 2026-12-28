@@ -3,7 +3,7 @@
 import { DashboardHero, DashboardLayout } from "./dashboard-layout";
 import { dashboardNav } from "./dashboard-nav";
 import { Select } from "./select";
-import { switchTrader } from "../lib/analytics/client";
+import { trackEvent } from "../lib/analytics/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
@@ -87,7 +87,7 @@ function Sources() {
         <p>{t("本站仅整理公开信息，不构成投资建议。历史表现不代表未来收益。")}</p>
         <div className="source-links">
           <OriginLink href={officialX}>{t("官方 X")} · @y_jianking</OriginLink>
-          {tgChannelUrl && <OriginLink href={tgChannelUrl}>{t("官方 Telegram 频道")}</OriginLink>}
+          {tgChannelUrl && <OriginLink href={tgChannelUrl} onClick={() => trackEvent({ event: "tg_subscribe_click", location: "sources" })}>{t("官方 Telegram 频道")}</OriginLink>}
           <OriginLink href={developerTelegram}>{t("联系开发者")} · @linyi017</OriginLink>
         </div>
       </div></article>
@@ -293,7 +293,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
           {profiles.map(profile => {
             return <Link prefetch={false} key={profile.key} href={traderHref(profile.key, tab)} scroll={false} onNavigate={() => {
-              if (profile.key !== selected.key) switchTrader(profile.key);
+              if (profile.key !== selected.key) trackEvent({ event: "switch_trader", trader: traderSlug(profile),
+                exchange: profile.platform === "OKX" ? "okx" : "binance" });
             }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
               <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
               <span className="profile-info"><strong>{t(profile.name)}</strong><small>{t(profile.platform)}
@@ -310,7 +311,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           detail={share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
             : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
         <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
-          {snapshot && pnl.value !== null && <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
+          {snapshot && pnl.value !== null && <ReportButton context={{ location: "account_positions", trader: traderSlug(selected) }}
+            report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
             label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),
             source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
             href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
@@ -324,7 +326,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           {officialWins && officialWins.total > 0 && <p>{t("币安公布胜率")} {sharePercent.format(officialWins.wins / officialWins.total)} ({officialWins.wins}/{officialWins.total})</p>}
         </Metric>}
         {performance && <Metric icon={TrendingUp} label={returnLabel} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`}>
-          <ReportButton report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
+          <ReportButton context={{ location: "account_performance", trader: traderSlug(selected) }}
+            report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
             detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t(performance.source ?? "公开收益快照"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),
             tone: performance.rate > 0 ? "gain" : performance.rate < 0 ? "loss" : undefined }} />
         </Metric>}

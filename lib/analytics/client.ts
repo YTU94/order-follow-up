@@ -4,8 +4,19 @@ import type { FollowPlatform } from "../position-follow.ts";
 
 type Fields = {
   account?:string; channel?:string; target?:string; entry?:string;
-  location?:"position_row"|"footer"; exchange?:FollowPlatform; symbol?:string|null;
 };
+export type ReportContext =
+  | { location: "consensus_card" }
+  | { location: "consensus_modal"; symbol: string }
+  | { location: "account_positions" | "account_performance"; trader: string }
+  | { location: "position_row" | "change_row"; trader: string; symbol: string };
+type Action =
+  | { event: "switch_trader"; trader: string; exchange?: FollowPlatform }
+  | { event: "consensus_drilldown" | "copy_consensus_summary"; symbol: string }
+  | ({ event: "generate_report" } & ReportContext)
+  | { event: "cta_exchange_click"; exchange: FollowPlatform; location: "position_row" | "footer"; symbol?: string }
+  | { event: "copy_ref_code"; exchange: FollowPlatform }
+  | { event: "tg_subscribe_click"; location: "hero" | "hero_alerts" | "notifications_channel" | "notifications_bot" | "sources" };
 type EventRow = Fields & {name:string;page:string;at:number;id:string};
 const endpoint = "/api/analytics";
 const sessionKey = "pw.usage-session";
@@ -63,16 +74,13 @@ export function record(name:string,page:string,fields:Fields={}) {
   queue.push({...fields,id,name,page,at:Date.now()});
   if (queue.length >= 8 || name.endsWith("_start")) flush();
   else if(!timer) timer=window.setTimeout(flush,3500);
-  return id;
 }
-export function switchTrader(key:string) {
-  if(!active || choice()!=="accept")return;
-  try { sessionStorage.setItem("pw.switch",JSON.stringify([key,Date.now()])); } catch {}
-}
-export function consumeSwitch(account:string) {
+
+export function trackEvent(action: Action) {
+  if (!active || document.hidden || choice() !== "accept") return;
   try {
-    const [key,at]=JSON.parse(sessionStorage.getItem("pw.switch") || "[]");
-    sessionStorage.removeItem("pw.switch");
-    return account===key && Date.now()-at < 30000 ? "manual":false;
-  } catch {return false;}
+    const lang = document.documentElement.lang === "en" ? "en" : "zh";
+    const body = JSON.stringify({ ...action, path: location.pathname, lang });
+    navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
+  } catch { /* Analytics must never interrupt the action. */ }
 }

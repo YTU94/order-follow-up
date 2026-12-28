@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
 import { profiles, channels, traderProfile, traderSlug } from "../lib/catalog";
 import { defaultProfile, siteUrl } from "../lib/site";
-import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
+import { choice, choiceKey, flush, record, setActive } from "../lib/analytics/client";
 import { useLanguage } from "./language";
 
 function Visits() {
@@ -27,10 +27,8 @@ function Visits() {
     function view() {
       if(document.hidden || last.current===route) return;
       last.current=route;
-      const manual=positions && consumeSwitch(account);
       const fields={account:positions?account:undefined,channel,target:page==="trader"?slug:undefined};
-      record("view",page,{...fields,entry:manual || (defaultLanding?"default":document.referrer?"link":"direct")});
-      if(manual) record("trader_switch",page,{account,entry:manual});
+      record("view",page,{...fields,entry:defaultLanding?"default":document.referrer?"link":"direct"});
       if(page==="follows" && editor && position && document.querySelector(".follow-editor .follow-primary:enabled"))record("follow_start","follows",{account:editor});
       if(channel) record("activity",page,{channel});
       if (timeline) {
@@ -156,7 +154,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     </aside>}
     {open && <aside className="usage-panel" data-open id="privacy-settings">
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
-        <p>{en ? "Allow anonymous usage cookies and Cloudflare traffic and performance metrics? Usage records are kept for 90 days. You can withdraw and erase this browser’s usage records at any time. Declining does not affect features." : "是否允许使用匿名 Cookie 和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的行为记录。拒绝不影响功能。"}</p>
+        <p>{en ? "Allow anonymous cookies, usage statistics and Cloudflare traffic and performance metrics? You can withdraw and erase this browser’s 90-day usage history at any time. Cloudflare also receives anonymous button clicks without a visitor ID. Past clicks cannot be erased by browser. Declining does not affect features." : "是否允许匿名 Cookie、使用统计和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的记录。匿名按钮点击另记入 Cloudflare 日志，不含访客标识，无法按浏览器删除。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
         <div>
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}

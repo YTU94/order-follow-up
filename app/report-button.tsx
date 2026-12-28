@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ImageDown, X } from "lucide-react";
+import { trackEvent, type ReportContext } from "../lib/analytics/client";
 import type { Report } from "../lib/report-image";
 import { useLanguage, type Language } from "./language";
 
@@ -64,10 +65,13 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
   </SelectReport.Provider>;
 }
 
-export function ReportButton({ report, label }: { report: Report; label?: string }) {
+export function ReportButton({ report, label, context }: { report: Report; label?: string; context?: ReportContext }) {
   const { t, language } = useLanguage();
   const select = useContext(SelectReport);
   const action = label ?? t("生成战报");
   return <button type="button" className="report-trigger" title={action} aria-haspopup="dialog" aria-label={`${action} · ${report.title}`}
-    onClick={() => select?.({ report, language })}><ImageDown aria-hidden="true" size={15} />{action}</button>;
+    onClick={() => {
+      if (context) trackEvent({ event: "generate_report", ...context });
+      select?.({ report, language });
+    }}><ImageDown aria-hidden="true" size={15} />{action}</button>;
 }

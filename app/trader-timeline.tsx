@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { profiles } from "../lib/catalog";
 import { topics, traderSlug } from "../lib/topics";
-import { record } from "../lib/analytics/client";
+import { record, trackEvent } from "../lib/analytics/client";
 import type { PositionRef, TimelinePage } from "../lib/trader-timeline";
 import { marketValue, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
@@ -112,8 +112,7 @@ export default function TraderTimeline({initial}:{initial:string}) {
     <form onSubmit={e=>{e.preventDefault();setSymbol(String(new FormData(e.currentTarget).get("symbol")??"").trim().toUpperCase());}}>
       <Select variant="filter" aria-label={en?"Trader":"交易员"} value={trader} onChange={e=>{
         setTrader(e.target.value);
-        record("trader_switch","timeline",{target:e.target.value,entry:"manual"});
-        record("view","timeline",{target:e.target.value,entry:"manual"});
+        trackEvent({ event: "switch_trader", trader: e.target.value });
       }}>
         {traders.map(p=><option key={p.slug} value={p.slug}>{t(p.name)}</option>)}
       </Select>

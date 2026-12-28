@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { trackEvent } from "../lib/analytics/client";
 import type { Consensus } from "../lib/consensus";
 import { beijingDate } from "../lib/beijing-day";
 import { consensusView, missingConsensusDetails } from "../lib/consensus-view";
@@ -57,7 +58,7 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
           onClick={() => { setYesterday(day); setExpanded(false); setSelected(null); }}>{t(day ? "昨日" : "当前")}</button>)}
       </div>
       {!!included && !refreshFailed &&
-        <ReportButton label={t(yesterday ? "生成昨日战报" : "生成今日战报")} report={report} />}
+        <ReportButton context={{ location: "consensus_card" }} label={t(yesterday ? "生成昨日战报" : "生成今日战报")} report={report} />}
     </div>
     {refreshFailed && <p role="status" className="consensus-warning">{t("刷新失败，正在显示上次汇总。")}</p>}
     {rows.length ? <>
@@ -71,7 +72,10 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
           <th scope="col">{column}</th></tr></thead>
         <tbody>{(expanded ? rows : rows.slice(0, previewRows)).map(row =>
           <tr key={row.name}><th scope="row">
-            <button type="button" aria-haspopup="dialog" onClick={() => setSelected(row.name)}
+            <button type="button" aria-haspopup="dialog" onClick={() => {
+              trackEvent({ event: "consensus_drilldown", symbol: row.name });
+              setSelected(row.name);
+            }}
               aria-label={row.name + " " + t("多空共识明细")}>{row.name}<ChevronRight size={14} aria-hidden="true" /></button>
           </th>
             <td className={row.kind === "long" ? "positive" : row.kind === "short" ? "negative" : row.kind}>{row.mix}</td>

@@ -1,6 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { device, parseEvents, identify, preference } from "../lib/analytics/server.ts";
+import { choiceKey, setActive, trackEvent } from "../lib/analytics/client.ts";
+
+test("UX beacons require active consent on every click and omit query, fragment and identifiers", async t => {
+  const sendBeacon = t.mock.fn(() => true);
+  const storage = new Map();
+  for (const [key, value] of Object.entries({
+    navigator: { sendBeacon }, location: new URL("https://example.test/history?account=sky#private"),
+    document: { hidden: false, documentElement: { lang: "en" } },
+    localStorage: { getItem: key => storage.get(key) },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  const action = { event: "copy_ref_code", exchange: "okx" };
+  setActive(true);
+  for (const value of ["", "reject", "exclude", "accept", "reject"]) {
+    storage.set(choiceKey, value);
+    trackEvent(action);
+  }
+  setActive(false);
+  storage.set(choiceKey, "accept");
+  trackEvent(action);
+  assert.equal(sendBeacon.mock.callCount(), 1);
+  const [url, body] = sendBeacon.mock.calls[0].arguments;
+  assert.equal(url, "/api/telemetry");
+  assert.equal(body.type, "application/json");
+  assert.deepEqual(JSON.parse(await body.text()), { ...action, path: "/history", lang: "en" });
+});
 
 test("analytics only accepts bounded client actions, never claimed successes or raw fields",()=>{
   const session=crypto.randomUUID();

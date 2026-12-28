@@ -40,6 +40,6 @@ export function Refresh({ busy, onClick }: { busy: boolean; onClick: () => void 
   </button>;
 }
 
-export function OriginLink({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>;
+export function OriginLink({ href, children, className, onClick }: { href: string; children: React.ReactNode; className?: string; onClick?: () => void }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={className} onClick={onClick}>{children}</a>;
 }

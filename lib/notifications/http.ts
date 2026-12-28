@@ -41,8 +41,7 @@ export function notificationJson(body: unknown, status = 200, cookies: string[] 
   return Response.json(body, { status, headers });
 }
 
-export async function readNotificationInput(request: Request): Promise<Record<string, unknown> | null> {
-  const maxBytes = 4096;
+export async function readNotificationInput(request: Request, maxBytes = 4096): Promise<Record<string, unknown> | null> {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json" ||
       Number(request.headers.get("content-length")) > maxBytes || !request.body) return null;
   const reader = request.body.getReader();

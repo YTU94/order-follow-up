@@ -3,7 +3,7 @@ import { feishuKeyword, tgChannelUrl } from "../../lib/site-config";
 import { number } from "../../lib/numbers";
 import { defaultDingTalkKeyword, maxDingTalkKeywordLength } from "../../lib/notifications/dingtalk";
 import type { NotificationProvider as Provider, WebhookResult } from "../../lib/notifications/providers";
-import { record, usageHeaders } from "../../lib/analytics/client";
+import { record, trackEvent, usageHeaders } from "../../lib/analytics/client";
 
 import { botLink, deepLink } from "../../lib/telegram/targets";
 import { Send, Check, Radio, MessagesSquare, Bot, ArrowUpRight } from "lucide-react";
@@ -207,22 +207,23 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const wechat = provider === "pushplus";
 
   const telegram = [
-    { icon: Radio, title: say("TG 异动频道", "TG alerts channel"), href: tgChannelUrl,
+    { icon: Radio, title: say("TG 异动频道", "TG alerts channel"), href: tgChannelUrl, location: "notifications_channel",
       description: say("单向播报关键异动和每日多空共识战报，减少打扰。", "Key position changes and daily consensus reports. Broadcasts only.") },
-    { icon: MessagesSquare, title: say("TG 交流群（讨论组）", "TG discussion group"), href: process.env.NEXT_PUBLIC_TG_GROUP_URL,
+    { icon: MessagesSquare, title: say("TG 交流群（讨论组）", "TG discussion group"), href: process.env.NEXT_PUBLIC_TG_GROUP_URL, location: null,
       description: say("讨论行情、交流策略，提名想追踪的交易员。", "Discuss markets, share strategies and nominate traders to track.") },
-    { icon: Bot, title: say("TG 机器人（Bot）", "TG bot"), href: initial ? deepLink(initial) : botLink(),
+    { icon: Bot, title: say("TG 机器人（Bot）", "TG bot"), href: initial ? deepLink(initial) : botLink(), location: "notifications_bot",
       description: say("私聊机器人，按交易员或标的定制提醒。", "Chat privately with the bot to customize alerts by trader or asset.") },
-  ];
+  ] as const;
 
   return <DashboardLayout view="notifications">
     <DashboardHero title={say("通知渠道", "Notification channels")}
       description={say("通过 Telegram、飞书、钉钉、微信、Discord 或 Bark 订阅多位交易员的仓位异动。", "Follow position changes from multiple traders via Telegram, Feishu, DingTalk, WeChat, Discord or Bark.")} />
     <div className="dashboard-section notification-settings">
       <nav className="panel telegram-links" aria-label={say("Telegram 订阅方式", "Telegram subscriptions")}>
-        {telegram.map(({ icon: Icon, title, description, href }, index) => <div key={title}>
+        {telegram.map(({ icon: Icon, title, description, href, location }, index) => <div key={title}>
           <h2><Icon size={18} aria-hidden="true" />
-            {href ? <a href={href} target="_blank" rel="noopener noreferrer">{title}<ArrowUpRight size={15} aria-hidden="true" /></a> : title}
+            {href ? <a href={href} target="_blank" rel="noopener noreferrer"
+              onClick={() => location && trackEvent({ event: "tg_subscribe_click", location })}>{title}<ArrowUpRight size={15} aria-hidden="true" /></a> : title}
             {index === 0 && href && <span>{say("推荐", "Recommended")}</span>}
           </h2>
           <p>{description}</p>

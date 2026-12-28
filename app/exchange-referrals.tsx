@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, Copy } from "lucide-react";
 import { useState } from "react";
-import { record } from "../lib/analytics/client";
+import { trackEvent } from "../lib/analytics/client";
 import { buildExchangeTradeUrl, exchangeContract, referralCodes } from "../lib/exchange-contracts";
 import type { FollowPlatform } from "../lib/position-follow";
 import { exchangeRegistrationHref } from "../lib/site";
@@ -22,10 +22,8 @@ export function ExchangeLink({ exchange, instrument, row = false, className }: {
   const label = href === signup ? t("去注册") : t(exchange === "okx" ? "去 OKX 下单" : "去币安下单");
   const title = [href === signup ? name + " · " + label : label, instrument, t("推广")].filter(Boolean).join(" · ");
   function track() {
-    const page = window.location.pathname.split("/")[1] || "overview";
-    record("cta_click", page === "my-follows" ? "follows" : page, {
-      location: row ? "position_row" : "footer", exchange, symbol: instrument ? exchangeContract(instrument)?.base ?? "OTHER" : null,
-    });
+    trackEvent({ event: "cta_exchange_click", location: row ? "position_row" : "footer", exchange,
+      symbol: instrument ? exchangeContract(instrument)?.base ?? "OTHER" : undefined });
   }
   return <a href={href} className={className} target="_blank" rel="noopener noreferrer sponsored"
     aria-label={title} title={title} onClick={track}>
@@ -54,7 +52,9 @@ export function ExchangeReferrals() {
   const { t } = useLanguage();
   const [copied, setCopied] = useState<{ code: string; success: boolean } | null>(null);
 
-  async function copyCode(code: string) {
+  async function copyCode(exchange: FollowPlatform) {
+    trackEvent({ event: "copy_ref_code", exchange });
+    const code = referralCodes[exchange];
     try {
       await navigator.clipboard.writeText(code);
       setCopied({ code, success: true });
@@ -75,7 +75,7 @@ export function ExchangeReferrals() {
           <ExchangeLink exchange={platform} className="button" />
           <span className="referral-code">{t("邀请码")} <code>{code}</code></span>
           <button type="button" className="text-link referral-copy" aria-label={t("复制邀请码") + " · " + t(name)}
-            onClick={() => void copyCode(code)}><Copy size={14} aria-hidden="true" />{t("复制")}</button>
+            onClick={() => void copyCode(platform)}><Copy size={14} aria-hidden="true" />{t("复制")}</button>
         </li>;
       })}
     </ul>
