@@ -74,6 +74,14 @@ const queries = {
       WHERE p.value->>'instrument'=? AND p.value->>'side'=? AND p.value->>'unit'=?
         AND (NOT ? OR p.value->>'id'=?)
       ) END AS sample FROM recent ORDER BY observed_at`,
+  consensusEvents: `SELECT source, recorded_at, event->'close' AS closed FROM position_events
+    WHERE account_key IN (SELECT value FROM json_each(?)) AND source_event_id IS NOT NULL
+      AND event_at BETWEEN ? AND ? AND recorded_at<=? AND ${closeEvents}`,
+  consensusHeartbeat: `SELECT finished_at,state FROM cf_jobs WHERE job='consensus' AND owner='cloudflare'`,
+  consensusTracking: `SELECT asset, symbol, issued_at, entry_at, decision->>'$.recommendation.action' AS action,
+      decision->>'$.recommendation.confidenceScore' AS score, decision->>'$.recommendation.tp.price' AS tp,
+      decision->>'$.recommendation.sl.price' AS sl, progress, status, next_at
+    FROM consensus_signals WHERE issued_at >= (unixepoch()-2592000)*1000 ORDER BY issued_at DESC,asset`,
   consensusCloses: `SELECT day,feed_key,packet FROM watch_daily
     WHERE day IN (?,?) AND feed_key IN (SELECT value FROM json_each(?))`,
   timelineFeeds: `SELECT feed_key,CASE WHEN feed_key LIKE 'job/%' THEN packet->'$.current.snapshot' ELSE packet->'snapshot' END AS snapshot

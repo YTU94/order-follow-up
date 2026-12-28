@@ -114,9 +114,9 @@ body:has(.consensus-dialog[open]) { overflow: hidden; }
 .strategy button:is(:hover, [aria-expanded=true]) { color: var(--blue); background: #e2eaff; }
 .strategy-info { position: relative; z-index: 1; }
 .strategy-popup { position: fixed; inset: auto; margin: 0; width: min(336px, 100vw - 20px); max-height: calc(100dvh - 20px); overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 8px 36px #18223829; padding: 12px 14px; color: var(--ink); text-align: start; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; font-size: .8rem; }
-.strategy-head { display: flex; align-items: center; gap: 6px; margin: -4px -6px 7px 0; }
-.strategy-head h3 { font-size: .9rem; margin-right: auto; }
-.strategy-head .strategy-pill { font-size: .7rem; }
+.strategy-head { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; margin: -4px -6px 7px 0; }
+.strategy-head h3 { overflow-wrap: anywhere; font-size: .9rem; margin-right: auto; }
+.strategy-head .strategy-pill { white-space: normal; max-width: 142px; text-align: center; font-size: .7rem; }
 .strategy-params { background: var(--canvas); padding: 1px 10px; border-radius: 9px; }
 .strategy-params > div { display: grid; grid-template-columns: 35% 1fr; gap: 6px; padding: 6px 0; }
 .strategy-params > div + div { border-top: 1px solid var(--line); }
@@ -153,3 +153,15 @@ body:has(.consensus-dialog[open]) { overflow: hidden; }
   .strategy-popup { line-height: 1.4; }
   .strategy-params > div { padding-block: 4px; }
 }
+
+.signal-log table { width: 100%; border-spacing: 0; text-align: right; margin-block: 7px; }
+.signal-log :is(th,td) { padding: 4px; }
+.signal-log :is(th,td):first-child { text-align: left; }
+.signal-log :is(thead,ul) { background: var(--canvas); }
+.signal-log .signal-filter, .signal-log li div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
+.signal-filter { margin-top: 8px; }
+.signal-filter select { background: white; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px; font: inherit; }
+.consensus .signal-log ul { display: block; max-height: 330px; overflow: auto; padding: 0 10px; border-radius: 9px; }
+.consensus .signal-log li { display: grid; gap: 3px; padding: 10px 0; overflow-wrap: anywhere; }
+.signal-log li + li { border-top: 1px solid var(--line); }
+.signal-log b:not([class]) { color: var(--ink); }

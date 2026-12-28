@@ -6,7 +6,7 @@ import { jobKey } from "../trader-archive.ts";
 import type { AdminEnv } from "./auth.ts";
 
 const minuteJobs = profiles.map(p => p.key);
-const recurring = [...minuteJobs, "x", "btc7875", "telegram", "daily"];
+const recurring = [...minuteJobs, "consensus", "x", "btc7875", "telegram", "daily"];
 
 function jobHealth({ job, owner, state, slot, leased_until, finished_at }: Row, now: number) {
   const lease = Date.parse(leased_until);

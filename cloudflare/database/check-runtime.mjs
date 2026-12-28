@@ -524,3 +524,87 @@ for (const total of [0, 600, 601, 801]) test(`replay collector reconciles cached
     }
   });
 });
+
+test("consensus leases freeze episodes, settle after exit and expose only observed results", async () => {
+  const { recordSignals, updateSignals } = await import("../collector/consensus.mjs");
+  const { GET } = await import("../../app/api/consensus/route.ts");
+  const migration = readFileSync(new URL("./consensus.sql",import.meta.url),"utf8");
+  const schema = readFileSync(new URL("./schema.sql",import.meta.url),"utf8");
+  assert.ok(schema.includes(migration.split("INSERT OR IGNORE")[0]));
+  for(let i=0;i<2;i++) await binding.batch(migration.split(";").map(s=>s.trim()).filter(Boolean).map(s=>binding.prepare(s)));
+  const now = Date.now(), slot=Math.floor(now/60000), entry=(slot+1)*60000;
+  const account = {accountSlug:"one",exchange:"币安",contract:"BTCUSDT"};
+  const live = (kind="long",score=71) => ({current:{asOf:now,instruments:[{instrument:"BTC",kind,traders:[account]}],
+    recommendations:{BTC:{action:"strong_"+kind,confidenceScore:score,markPrice:100,tp:{price:103},sl:{price:96}}}},
+    history:{one:{wins:4,total:5}}});
+  const read = async()=>withD1(archiveReader(client),async()=>{
+    const result=await GET(new Request("https://example.test/api/consensus?tracking=1"));
+    assert.equal(result.status,200);
+    const {snapshot}=await result.json();
+    assert.doesNotMatch(JSON.stringify(snapshot),/traders|stats|accountSlug/);
+    return snapshot.rows;
+  });
+  await client.query(st`UPDATE cf_jobs SET slot=${slot},leased_until=${dbTime(50000)} WHERE job='consensus'`);
+  await withD1(collectorDatabase(binding),async()=>{
+    await recordSignals(live(),now,slot-1);
+    assert.equal((await read()).length,0);
+    await recordSignals(live(),now,slot);
+    await recordSignals(live("long",80),now,slot);
+    await recordSignals(live("long",80),now+60000,slot);
+    let [row]=await read();
+    assert.equal(row.score,71);
+    assert.equal(row.entry_at,entry);
+    assert.equal(row.returns["4h"],null);
+    await recordSignals(live("single"),now+120000,slot);
+    await recordSignals(live(),now+180000,slot);
+    assert.equal((await read()).length,1);
+    let calls=0;
+    const bars=async({symbol,start,end})=>{
+      assert.equal(symbol,"BTCUSDT");
+      calls++;
+      return Array.from({length:(end-start)/60000},(_,i)=>{
+        const t=start+i*60000;
+        return [t,"100","104","99","102","0",t+59999];
+      });
+    };
+    await updateSignals(entry+59999,bars);
+    assert.equal(calls,0);
+    assert.equal(await updateSignals(entry+60000,async()=>[]),false);
+    assert.equal((await read())[0].next_at,entry);
+    for(const n of [240,720,1219,1440,1500])await updateSignals(entry+n*60000,bars);
+    assert.equal(calls,4);
+    [row]=await read();
+    assert.equal(row.firstTouch,"TP");
+    assert.equal(row.progress.tp.at,entry);
+    assert.equal(row.status,"complete");
+    for(const h of [4,12,24])assert.ok(Math.abs(row.returns[h+"h"]-.02)<1e-10);
+    await recordSignals(live(),now+86400000,slot);
+    await recordSignals(live("long",81),now+2*86400000,slot);
+    assert.equal((await read()).length,2);
+    await recordSignals(live("short"),now+2*86400000+60000,slot);
+    assert.equal((await read()).length,3);
+    assert.equal(await updateSignals(entry+6*86400000,async()=>[]),false);
+    assert.equal((await read())[0].status,"incomplete");
+  });
+});
+
+test("live scoring reads committed snapshots only, rejecting future positions and missing accounts", async () => {
+  const { liveConsensus } = await import("../../lib/consensus.ts");
+  const read = () => withD1(collectorDatabase(binding), liveConsensus);
+  const now = Date.now(), checkedAt = new Date(now).toISOString();
+  const save = async (key, openedAt) => {
+    const snapshot = { updatedAt:checkedAt, source:"公开监测快照", closed30d:{wins:40,total:50,updatedAt:checkedAt},
+      positions:openedAt ? [{instrument:"BTCUSDT",side:"long",entry:100,price:100,quantity:1,openedAt}] : [] };
+    const packet = JSON.stringify({checkedAt,current:{state:"fresh",snapshot}});
+    await client.query(st`INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES (${"job/trader-position-archive/"+key},${packet})`);
+  };
+  await client.query(st`DELETE FROM watch_feed`);
+  await assert.rejects(read, /Incomplete consensus snapshot/);
+  for (const p of profiles.filter(p=>!p.reconstructPositions)) await save(p.key,p.key==="liuyuan" ? now-1000 : null);
+  await save("btc_xingchen",now+60000);
+  await assert.rejects(read, /Incomplete consensus snapshot/);
+  await save("btc_xingchen",now-1000);
+  const {current}=await read();
+  assert.equal(current.recommendations.BTC.action,"strong_long");
+  assert.equal(current.recommendations.BTC.total,100);
+});

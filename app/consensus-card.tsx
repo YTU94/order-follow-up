@@ -11,6 +11,7 @@ import { timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 import { ConsensusDialog } from "./consensus-dialog";
+import { ConsensusTracking } from "./consensus-tracking";
 import { ConsensusStrategy } from "./consensus-strategy";
 import "./consensus-card.css";
 
@@ -107,12 +108,13 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
       <span>{report.timeLabel} {timeText(asOf, language)} UTC+8</span>
       {!!included && <span>{comparison}</span>}
     </div>
+    {!yesterday && <ConsensusTracking/>}
     <details className="consensus-sources">
       <summary>{t("数据来源与口径")}</summary>
       {range && <p>{range}</p>}
       <p>{t("同一交易员在同一标的只计一次，跨平台合并。至少两人同向且无反向持仓才计为共识。双向持仓单列，空仓和未披露方向不计入多空人数。")}</p>
       <p>{t("按北京时间取午夜前最后一份有效快照。仅比较两期均有效、来源一致且方向完整的账户。变化为持仓人数之差。")}</p>
-      <p>{t("参考胜率按近 30 日可核实的平仓记录平滑估算，按样本量、来源和资金占比加权，再降低同向信号的重复影响。监测浮盈不计入。")}</p>
+      <p>{t("共识置信评分采用近 30 日可核实的平仓记录，按样本量、来源和资金占比加权，再降低同向信号的重复影响。监测浮盈不计入。")}</p>
       <ul>{accounts.map(account => <li key={account.key}>
         <strong>{t(account.name)} · {t(account.platform)}</strong>
         <span>{t(account.state === "fresh" ? account.flat ? "无持仓" : "已同步" :
