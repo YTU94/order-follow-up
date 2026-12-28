@@ -82,7 +82,7 @@ export async function readTimeline(params:URLSearchParams):Promise<TimelinePage|
   const linksChannel=params.get("links");
   if(linksChannel && !["x","statements","btc7875"].includes(linksChannel))return null;
   if(!accounts.length || ![7,30,90].includes(days) || !["all","open","add","reduce","close","post"].includes(kind) ||
-    !/^[A-Z0-9_-]{0,48}$/.test(symbol) || (cursor && !/^\d{13}:.{1,450}$/.test(cursor)) ||
+    !/^[A-Z0-9_\p{Script=Han}-]{0,48}$/u.test(symbol) || (cursor && !/^\d{13}:.{1,450}$/.test(cursor)) ||
     (related && (!accounts.some(p=>p.key===related) || !params.get("id") || !params.get("source"))))return null;
   const since=Date.now()-days*day;
   const from=new Date(since-matchWindowMs).toISOString();

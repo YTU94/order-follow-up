@@ -1,5 +1,5 @@
 import type { Period, TradeBook } from "./copy-trades.ts";
-import type { CopyTrade, Position, SizeEvidence } from "./model.ts";
+import { binancePair, type CopyTrade, type Position, type SizeEvidence } from "./model.ts";
 
 type Size = { quantity: number; entry: number | null; reduced: number; through: number;
   firstIncreaseAt?: number; range?: [number, number];
@@ -163,7 +163,7 @@ export function reconcileBook(book: TradeBook, portfolio: string, previous?: Tra
     if (!open && !first && close && book.checkedAt - end < 30 * 60_000) settled[id] = close.openedAt;
     if (!open && (!book.completePeriods || (!first?.increase && !same))) continue;
     const { instrument, side } = open ?? first ?? old;
-    if (!/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(instrument) || !side) continue;
+    if (!binancePair.test(instrument) || !side) continue;
     const pending = periods.filter(p => !p.closedAt).length > 1 || !!(open && open.openedAt < end) || (!open && same && old.period) ||
       orders.some(t => !t.increase && (!open || (open.updatedAt && t.at > open.updatedAt))) ||
       !!(open?.updatedAt && latest && open.updatedAt > latest.at + 1000);

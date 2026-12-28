@@ -8,6 +8,7 @@ export const portfolios = new Map([
   ["5170016259600335617", "replay"],
   ["4532994172262753536", "replay"],
   ["4892870556182209281", "replay"],
+  ["4788776444236355328", "replay"],
 ]);
 
 const root = "https://www.binance.com/bapi/futures/v1/";
@@ -110,7 +111,7 @@ export async function collect(input, send) {
   const mode = portfolios.get(id);
   const { symbols } = input;
   if (symbols !== undefined && !(mode === "replay" && size === 20 && Array.isArray(symbols) &&
-    symbols.length <= 20 && symbols.every(s => typeof s === "string" && /^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(s)))) return;
+    symbols.length <= 20 && symbols.every(s => typeof s === "string" && /^[A-Z0-9_\p{Script=Han}]{1,32}(USDT|USDC)$/u.test(s)))) return;
   if (!single && !(op === "snapshot" && only(input, ["op","id","size","symbols"]) && [20,200].includes(size))) return;
   const row = await detail(send, id);
   if (row?.portfolioType !== "PUBLIC") throw new SourceError("visibility", 200);

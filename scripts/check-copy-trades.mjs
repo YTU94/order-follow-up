@@ -11,7 +11,7 @@ import { profiles, starChannel, usesBinanceHistory, xChannel } from "../lib/cata
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { buildLifecycle } from "../lib/position-lifecycle.ts";
 import { priceChanges } from "../lib/order-evidence.ts";
-import { binanceClosed30d, binancePositions, binanceReconstructedPositions } from "../lib/binance.ts";
+import { binanceClosed30d, binanceHistory, binancePositions, binanceReconstructedPositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { quantities } from "../lib/telegram/events.ts";
 import { followTarget } from "../lib/position-follow.ts";
@@ -26,6 +26,23 @@ const trade = (quantity, at, side = "SELL") => ({ symbol: "BTCUSDT", positionSid
 const position = { instrument: "BTCUSDT", side: "short", unit: "BTC", quantity: 30, openedAt: null, closedAt: null };
 const period = { symbol: "BTCUSDT", side: "Short", opened: now - 117 * 86400000, closed: null, status: "Partially Closed" };
 const book = (orders, periods = []) => ({ trades: binanceTrades(packet(orders)), periods: binancePeriods(packet(periods)), checkedAt: now, fullAt: now });
+
+test("Yiqin keeps Chinese contracts in history, win counts, replay and last settlement", () => {
+  const symbol="龙虾USDT", at=new Date(now).toISOString();
+  const closed={...period, symbol, positionId:"1158095250179649536", closed:now, status:"All Closed", closingPnl:2};
+  const list=[closed,{...closed,symbol:"BTCUSDT",positionId:"2",closingPnl:-2,closed:now-5000}];
+  assert.equal(binanceHistory(packet(list),at,1).snapshot.positions[0].unit,"龙虾");
+  assert.deepEqual(binanceClosed30d(list,at),{wins:1,total:2,updatedAt:at});
+  const open = {...trade(3,now-1000),symbol};
+  const held = binanceReconstructedPositions({...book([open]),completePeriods:true,orderTotal:1},undefined,[]).snapshot;
+  assert.equal(held.positions[0].quantity,3);
+  const flat = {...book([{...trade(3,now,"BUY"),symbol},open],list),completePeriods:true,orderTotal:2};
+  assert.deepEqual(binanceReconstructedPositions(flat,undefined,[]).snapshot.lastSettlement,{instrument:symbol,side:"short",at:now});
+  for(const symbol of ["龙虾/USDT","龙虾 USDT","龙虾USDT?","龙".repeat(33)+"USDT"]) {
+    assert.throws(()=>binanceTrades(packet([{...open,symbol}])));
+    assert.throws(()=>binanceHistory(packet([{...closed,symbol}]),at,1));
+  }
+});
 
 test("match only unique executions in the same position and weight complete batches by size", () => {
   const change = { id: "snapshot", source: "公开监测快照", at: now, instrument: "BTCUSDT", unit: "BTC",

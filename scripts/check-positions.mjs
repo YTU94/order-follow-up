@@ -340,7 +340,10 @@ try {
 }
 console.log("Shuangfantian public closes, orders, reconstructed positions and 30-day win counts checked.");
 
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1"]);
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1", "xingchen_yiqin"]);
+const yiqin = siteProfiles.find(p => p.name === "星辰社区-意钦");
+assert.equal(yiqin.url, "https://www.binance.com/zh-CN/copy-trading/lead-details/4788776444236355328");
+assert.ok(yiqin.reconstructPositions && hasHistory(yiqin));
 const smartStar = siteProfiles.find(p => p.name === "智能操作星1号");
 assert.equal(smartStar.url, "https://www.binance.com/zh-CN/copy-trading/lead-details/4892870556182209281");
 assert.ok(smartStar.reconstructPositions && hasHistory(smartStar));

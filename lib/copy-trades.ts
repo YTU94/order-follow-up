@@ -1,4 +1,4 @@
-import { assetOf, decimal, timeMs, type CopyTrade, type Position, type PositionChange, type Snapshot } from "./model.ts";
+import { assetOf, binancePair, decimal, timeMs, type CopyTrade, type Position, type PositionChange, type Snapshot } from "./model.ts";
 import type { Baseline } from "./binance-replay.ts";
 import { matchWindowMs } from "./position-lifecycle.ts";
 
@@ -31,7 +31,7 @@ export function binanceTrades(payload: unknown, replay = false): CopyTrade[] {
     const quantity = decimal(row?.executedQty);
     if (quantity === 0) continue;
     const at = stamp(row?.orderUpdateTime);
-    if (!at || !quantity || quantity < 0 || typeof row.symbol !== "string" || !/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(row.symbol) ||
+    if (!at || !quantity || quantity < 0 || typeof row.symbol !== "string" || !binancePair.test(row.symbol) ||
         !["BUY", "SELL"].includes(row.side) || !["SHORT", "LONG"].includes(row.positionSide)) throw new Error("Ambiguous copy trade");
     const side = row.positionSide === "LONG" ? "long" : "short";
     const increase = (row.side === "BUY") === (side === "long");

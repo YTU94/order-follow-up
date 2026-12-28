@@ -87,7 +87,7 @@ test("one vote per trader per asset, including repeated subpositions and cross-p
     liuyuan: snapshot([btc, eth, eth, { ...position("ZECUSDT", "long"), quantity: 0 }]),
   }, now);
   assert.deepEqual([current.included, current.traders, current.unknown], [4, 3, 1]);
-  assert.equal(current.accounts.length, 8);
+  assert.equal(current.accounts.length, 9);
   assert.equal(current.accounts.find(account => account.key === "btc_xingchen").flat, true);
   assert.deepEqual(current.instruments.map(row => row.traders.length), [4, 4]);
   assert.deepEqual(current.instruments.map(counts), [
@@ -118,6 +118,7 @@ test("excludes delayed, expired and reconstructed positions while preserving sou
     liuyuan: snapshot([btc], now, { checkedAt: iso(now - 6 * 60_000) }),
     chaodi_jiedao: snapshot([btc], now, { updatedAt: iso(now + 60_001) }),
     sky: snapshot([btc], now, { source: binanceReplaySource }),
+    xingchen_yiqin: snapshot([btc], now, { source: binanceReplaySource }),
     smartstar1: snapshot([eth], now, { source: binanceReplaySource }),
   }, now);
   assert.equal(current.included, 0);
@@ -126,7 +127,7 @@ test("excludes delayed, expired and reconstructed positions while preserving sou
   assert.equal(current.accounts[0].source, okx.source);
   assert.equal(current.accounts.find(a => a.key === "sky").source, binanceReplaySource);
   assert.equal(current.accounts.find(a => a.key === "smartstar1").source, binanceReplaySource);
-  assert.deepEqual(current.accounts.map(a => a.state), ["stale", "stale", "unavailable", "stale", "unavailable", "unavailable", "unavailable", "unavailable"]);
+  assert.deepEqual(current.accounts.map(a => a.state), ["stale", "stale", "unavailable", "stale", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable"]);
   assert.equal(yesterday.included, 0);
   assert.match(view(yesterday, true).empty, /缺少昨日/);
 });
@@ -240,7 +241,7 @@ test("today and yesterday reports share counts, coverage, changes, sources and B
     const file = await renderReport(report, "zh-CN");
     assert.equal(file.name, prior ? "position-consensus-yesterday-2026-12-13.png" : "position-consensus-today-2026-12-14.png");
     assert.equal(file.type, "image/png");
-    for (const expected of ["多空共识汇总", "BTC", "2 人做多", "2 名交易员 · 2/8 个账户",
+    for (const expected of ["多空共识汇总", "BTC", "2 人做多", "2 名交易员 · 2/9 个账户",
       "数据来源 · OKX 公开接口 · 公开监测快照", prior ? "昨日战报" : "今日战报", prior ? "做多 +1" : "人数不变"]) {
       assert.ok(text.includes(expected), expected);
       assert.ok(report.caption.includes(expected), expected);

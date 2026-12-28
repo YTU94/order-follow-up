@@ -99,7 +99,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 | 检查 | 如何判断 |
 | --- | --- |
-| 币安采集停更 `/api/health?check=collectors` | 从 D1 读取七户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，Eth孙满仓、爽翻天、Sky株式会社或智能操作星1号的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
+| 币安采集停更 `/api/health?check=collectors` | 从 D1 读取各户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，Eth孙满仓、爽翻天、Sky株式会社、智能操作星1号或星辰社区-意钦的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
 | 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
@@ -120,7 +120,7 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 | --- | --- |
 | 交易员仓位 | Cloudflare 每分钟检查已分配账户。采集需要已有的仓位基准。历史回填结束后约每 4 分钟检查一次，有待续页或失败时逐轮处理。 |
 | 币安官方补充数据 | 按 `binance/<账户键>` 归属采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的实时仓位如未公开，沿用 Sky 的成交推算口径。两户的近 30 天平仓胜率按币安仓位 ID 去重，以完整平仓中平仓盈亏大于零的笔数除以完整平仓数，持平计入分母。历史缺页或样本盈亏缺失时显示缺失标记，币安业绩栏的胜率另列。 |
-| 币安成交推算 | [Sky株式会社](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)（`sky`）和[智能操作星1号](https://www.binance.com/zh-CN/copy-trading/lead-details/4892870556182209281)（`smartstar1`）由各自主任务通过独立读取服务获取公域组合。币安隐藏实时仓位时，按公开订单和仓位历史推算。数量须从开仓成交或已知平仓点回放并对账，开仓前的成交已超出公开窗口时保留缺失值。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
+| 币安成交推算 | [Sky株式会社](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)（`sky`）、[智能操作星1号](https://www.binance.com/zh-CN/copy-trading/lead-details/4892870556182209281)（`smartstar1`）和[星辰社区-意钦](https://www.binance.com/zh-CN/copy-trading/lead-details/4788776444236355328)（`xingchen_yiqin`）由各自主任务通过独立读取服务获取公域组合。币安隐藏实时仓位时，按公开订单和仓位历史推算。按[冷启动规则](TRADER_ONBOARDING.md)区分成交可核、暂估和待核仓位。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
 | X 和订阅 | 熬鹰 X 在偶数分钟运行，星辰 X 与通知任务在奇数分钟运行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
 | 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
 | 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |

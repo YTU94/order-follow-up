@@ -7,7 +7,7 @@ import { profiles } from "../../lib/catalog.ts";
 
 const now = Date.now();
 const iso = (age = 0) => new Date(now - age * 60000).toISOString();
-const jobs = ["binance/aoying-binance", "binance/btc_xingchen", "binance/liuyuan", "binance/chaodi_jiedao", "shuangfantian", "sky", "smartstar1"];
+const jobs = ["binance/aoying-binance", "binance/btc_xingchen", "binance/liuyuan", "binance/chaodi_jiedao", "shuangfantian", "sky", "smartstar1", "xingchen_yiqin"];
 const tasks = jobs.map(job => ({ job, bookAt: iso(), historyAt: iso(), problems: [] }));
 const traders = { ok: true, accounts: Object.fromEntries(profiles.map(p => [p.key, { ready:true, currentState:"fresh" }])) };
 const archive = { ok: true, day: iso().slice(0, 10), feeds: 28, archived: 28, fresh: 28, unavailable: 0 };
