@@ -24,7 +24,7 @@ import {
   Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
 } from "lucide-react";
 import { channels, okxDocs, originPage, profiles, usesBinanceHistory, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import { binanceReplaySource, positionCoverage, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
+import { positionSymbol, binanceReplaySource, positionCoverage, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
 import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges } from "./position-changes";
@@ -145,7 +145,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const [updatingTopic, refreshTopic] = useTransition();
   const topic = trader && topicText(trader, t, language === "en");
   const symbols = params.getAll("symbol");
-  const initialQuery = symbols.length === 1 && /^[A-Z0-9_-]{2,48}$/.test(symbols[0]) ? symbols[0] : "";
+  const initialQuery = symbols.length === 1 && positionSymbol.test(symbols[0]) ? symbols[0] : "";
   const [showAll,setShowAll] = useState(false);
   useEffect(() => {
     if (showAll || !matchMedia("(max-width:635px)").matches) return;

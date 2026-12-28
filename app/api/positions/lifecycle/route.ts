@@ -1,3 +1,4 @@
+import { positionSymbol } from "../../../../lib/model.ts";
 import { storeMarketData } from "../../../../lib/market-storage.ts";
 import { profiles } from "../../../../lib/catalog.ts";
 import { readPositionLifecycle } from "../../../../lib/trader-archive.ts";
@@ -9,9 +10,9 @@ export async function GET(request: Request) {
   const id = query.get("id"), source = query.get("source");
   const error = (status: number) => Response.json({ error: status === 400 ? "Invalid position" : "Position unavailable" },
     { status, headers: { "Cache-Control": "no-store" } });
-  if (!profile || (feed !== "current" && feed !== "history") || !instrument || !/^[A-Z0-9_-]{2,48}$/.test(instrument) ||
+  if (!profile || (feed !== "current" && feed !== "history") || !instrument || !positionSymbol.test(instrument) ||
       (side !== "long" && side !== "short" && side !== "unknown") || !source || source.length > 48 ||
-      !id || !/^[A-Za-z0-9_+=.:/-]{1,300}$/.test(id)) return error(400);
+      !id || !/^[A-Za-z0-9_+=.:/\p{Script=Han}-]{1,300}$/u.test(id)) return error(400);
   try {
     const data = await readPositionLifecycle(profile, feed, { instrument, side: side === "unknown" ? null : side, id, source });
     if (!data) return error(404);

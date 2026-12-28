@@ -31,6 +31,7 @@ export const profiles: readonly Profile[] = [
   { key: "shuangfantian", name: "爽翻天", mark: "爽", platform: "币安", color: "violet", source: "binance", url: binance + "5170016259600335617", reconstructPositions: true },
   { key: "sky", name: "Sky株式会社", mark: "S", platform: "币安", color: "blue", source: "binance", url: binance + "4532994172262753536", reconstructPositions: true },
   { key: "smartstar1", name: "智能操作星1号", mark: "智", platform: "币安", color: "mint", source: "binance", url: binance + "4892870556182209281", reconstructPositions: true },
+  { key: "xingchen_yiqin", name: "星辰社区-意钦", mark: "意", platform: "币安", color: "amber", source: "binance", url: binance + "4788776444236355328", reconstructPositions: true },
 ];
 
 export function usesBinanceHistory(profile: Profile) {

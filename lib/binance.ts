@@ -1,6 +1,8 @@
 import { direction, reconcileBook } from "./binance-replay.ts";
-import { accountEquity, assetOf, binanceReplaySource, decimal, timeMs, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
+import { binancePair, accountEquity, assetOf, binanceReplaySource, decimal, timeMs, type Performance, type Position, type Reading, type Snapshot } from "./model.ts";
 import type { TradeBook } from "./copy-trades.ts";
+
+const validContract = (s: unknown): s is string => typeof s === "string" && (/^[A-Z0-9_]{2,48}$/.test(s) || binancePair.test(s));
 
 type Envelope = { code?: string; data?: unknown };
 function publicData(payload: unknown) {
@@ -53,7 +55,7 @@ export function binancePositions(payload: unknown, at: string, account?: Snapsho
     const size = decimal(row?.positionAmount);
     if (size === null) throw new Error("Missing Binance size");
     if (!size) continue;
-    if (typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) || !["LONG","SHORT","BOTH"].includes(row.positionSide)) throw new Error("Invalid Binance contract");
+    if (!validContract(row.symbol) || !["LONG","SHORT","BOTH"].includes(row.positionSide)) throw new Error("Invalid Binance contract");
     const side = row.positionSide === "BOTH" ? (size < 0 ? "short" : "long") : (row.positionSide === "LONG" ? "long" : "short");
     const currency = typeof row.collateral === "string" && /^[A-Z0-9]{2,12}$/.test(row.collateral) ? row.collateral : row.symbol.match(/USDT$|USDC$/)?.[0] ?? "";
     const opened = timeMs(row.openTime);
@@ -148,7 +150,7 @@ function closedPositions(list: unknown[], at: string) {
     if (row.status !== "All Closed") continue;
     const closedAt = timeMs(row.closed);
     if (typeof row.positionId !== "string" || !/^\d{1,32}$/.test(row.positionId) ||
-        typeof row.symbol !== "string" || !/^[A-Z0-9_]{2,48}$/.test(row.symbol) ||
+        !validContract(row.symbol) ||
         (row.side !== "Long" && row.side !== "Short") || !closedAt || closedAt > Date.parse(at) + 60_000) {
       throw new Error("Invalid Binance closed position");
     }

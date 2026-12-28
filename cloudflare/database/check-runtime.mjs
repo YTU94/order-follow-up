@@ -137,7 +137,7 @@ test("D1 trader archive compares the exact source packet and merges top-level ev
   assert.ok(JSON.parse(row.event).change);
 }));
 
-for (const key of ["sky", "smartstar1"]) test(`${key} exposes committed positions and unique closes through the limited reader`, async () => {
+for (const key of ["sky", "smartstar1", "xingchen_yiqin"]) test(`${key} exposes committed positions and unique closes through the limited reader`, async () => {
   const profile = profiles.find(p => p.key === key), now = Date.now(), at = new Date(now).toISOString();
   const position = { id:"BTCUSDT:long", instrument:"BTCUSDT", unit:"BTC", side:"long", quantity:0.25, source:"币安成交推算" };
   const progress = { checkedAt:at, current:{ state:"fresh", snapshot:{ positions:[position], source:position.source, updatedAt:at } },
@@ -421,7 +421,7 @@ test("admin health reads only keyed feeds, the job list and the write gate, and 
   let clock = now;
   t.mock.method(Date,"now",()=>clock);
   const health = await adminHealth(sql,env,true);
-  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error","error"]);
+  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error","error","error"]);
   assert.equal(health.accounts[0].openPositionCount,1);
   assert.equal(health.accounts[6].openPositionCount,null);
   assert.equal(health.accounts[3].lagSeconds,601);

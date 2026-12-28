@@ -152,6 +152,9 @@ export type ChangesPage = {
   nextCursor?: string; incomplete?: boolean; storage?: "neon" | "d1";
 };
 
+export const binancePair = /^[A-Z0-9_\p{Script=Han}]{1,32}(USDT|USDC)$/u;
+export const positionSymbol = /^[A-Z0-9_\p{Script=Han}-]{2,48}$/u;
+
 export function assetOf(symbol: string) {
   return symbol.replace(/-?(USDT|USDC)(-SWAP)?$/, "");
 }

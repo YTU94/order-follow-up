@@ -124,7 +124,7 @@ export default function TraderTimeline({initial}:{initial:string}) {
       <Select variant="filter" aria-label={en?"Period":"时间范围"} value={days} onChange={e=>setDays(e.target.value)}>
         {[7,30,90].map(d=><option key={d} value={d}>{d} {t("天")}</option>)}
       </Select>
-      <input name="symbol" aria-label={t("搜索合约")} placeholder={en?"e.g. BTC":"标的，如 BTC"} maxLength={48} pattern={"[A-Za-z0-9_\\-]*"} type="search"
+      <input name="symbol" aria-label={t("搜索合约")} placeholder={en?"e.g. BTC":"标的，如 BTC"} maxLength={48} pattern={"[A-Za-z0-9_\\p{Script=Han}\\-]*"} type="search"
         onChange={e=>{if(!e.target.value)setSymbol("");}}/>
       <button type="submit" className="button">{en?"Filter":"筛选"}</button>
     </form>

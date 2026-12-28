@@ -6,6 +6,7 @@ import { topicMetadata } from "../../lib/topic-route";
 import { readTopic } from "../../lib/topic-data";
 import { TopicView } from "../topic-view";
 import Dashboard from "../dashboard";
+import { positionSymbol } from "../../lib/model";
 import { profiles } from "../../lib/catalog";
 import { dashboardMetadata, defaultProfile, historyTab, pageHref, resolveSection, siteUrl } from "../../lib/site";
 import { activityFeed, overviewFeed, positionFeed } from "../../lib/upstream";
@@ -22,7 +23,7 @@ async function readRoute({ params, searchParams }: RouteProps) {
   if (!route) notFound();
   const { view, channel } = route;
   const positions = view === "overview" || view === "history";
-  const initialQuery = positions && typeof symbol === "string" && /^[A-Z0-9_-]{2,48}$/.test(symbol) ? symbol : "";
+  const initialQuery = positions && typeof symbol === "string" && positionSymbol.test(symbol) ? symbol : "";
   if (account === "liuyuan_private") {
     const destination = new URL(pageHref(view, "liuyuan", channel?.key), siteUrl);
     if (view === "history" && (tab === "trades" || tab === "changes")) destination.searchParams.set("tab", tab);

@@ -52,6 +52,7 @@ export const english: Readonly<Record<string, string>> = {
   "币安公域": "Binance public portfolio",
   "最新仓位与加减仓变化": "Latest positions and size changes",
   "查看智能操作星1号的最新持仓与加减仓变化，对照多空共识。": "Compare 智能操作星1号’s latest positions and changes in size with the long/short consensus.",
+  "查看星辰社区-意钦的最新持仓与加减仓变化，对照多空共识。": "Compare 星辰社区-意钦’s latest positions and changes in size with the long/short consensus.",
   "查看 Sky株式会社的最新持仓与加减仓变化，对照多空共识。": "Compare Sky株式会社’s latest positions and changes in size with the long/short consensus.",
   "同一合约分多次调整时，可在交易历史中逐笔核对。": "Check trade history for individual changes to the same contract.",
   "对照多空共识，查看爽翻天的最新持仓和加减仓变化。": "Compare 爽翻天’s latest positions and changes in size with the long/short consensus.",
