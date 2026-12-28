@@ -25,7 +25,7 @@ function stamp(value: unknown) {
   return time && time >= 1_500_000_000_000 && time <= Date.now() + 60_000 ? time : null;
 }
 
-export function binanceTrades(payload: unknown): CopyTrade[] {
+export function binanceTrades(payload: unknown, replay = false): CopyTrade[] {
   const result: CopyTrade[] = [];
   for (const row of rows(payload)) {
     const quantity = decimal(row?.executedQty);
@@ -34,8 +34,9 @@ export function binanceTrades(payload: unknown): CopyTrade[] {
     if (!at || !quantity || quantity < 0 || typeof row.symbol !== "string" || !/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(row.symbol) ||
         !["BUY", "SELL"].includes(row.side) || !["SHORT", "LONG"].includes(row.positionSide)) throw new Error("Ambiguous copy trade");
     const side = row.positionSide === "LONG" ? "long" : "short";
+    const increase = (row.side === "BUY") === (side === "long");
     result.push({ instrument: row.symbol, unit: assetOf(row.symbol), side, quantity, price: decimal(row.avgPrice),
-      increase: (row.side === "BUY") === (side === "long"), at });
+      ...(replay && !increase && { realizedPnl: decimal(row.totalPnl) }), increase, at });
   }
   // One row is an executed order, possibly several fills. orderTime is placement, not execution.
   return result.sort((a, b) => b.at - a.at);

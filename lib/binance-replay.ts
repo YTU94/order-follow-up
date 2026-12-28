@@ -2,6 +2,7 @@ import type { Period, TradeBook } from "./copy-trades.ts";
 import type { CopyTrade, Position, SizeEvidence } from "./model.ts";
 
 type Size = { quantity: number; entry: number | null; reduced: number; through: number;
+  firstIncreaseAt?: number; range?: [number, number];
   evidence: Exclude<SizeEvidence, "unknown" | "pending"> };
 type Direction = Pick<CopyTrade, "instrument" | "side">;
 type Holding = Direction & { openedAt: number | null; leverage: number | null;
@@ -26,7 +27,15 @@ function apply(orders: CopyTrade[], evidence: Size["evidence"], start?: Size): S
     quantity = after;
     through = trade.at;
   }
-  if (quantity) return { quantity, entry, reduced: amount(reduced), through, evidence };
+  if (quantity) {
+    const size: Size = { quantity, entry, reduced: amount(reduced), through, evidence };
+    if (evidence === "window") size.firstIncreaseAt = start?.firstIncreaseAt ?? orders[0]?.at;
+    if (start?.range) {
+      const delta = quantity - start.quantity;
+      size.range = [amount(Math.max(0,start.range[0] + delta)), amount(start.range[1] + delta)];
+    }
+    return size;
+  }
 }
 
 function overlap(book: TradeBook, last: TradeBook) {
@@ -38,13 +47,20 @@ function overlap(book: TradeBook, last: TradeBook) {
   return book.trades.slice(start).every((t, i) => {
     const old = last.trades[i];
     return old && t.at === old.at && t.quantity === old.quantity && t.price === old.price &&
+      (old.realizedPnl === undefined || t.realizedPnl === old.realizedPnl) &&
       t.increase === old.increase && direction(t) === direction(old);
   });
 }
 
-// For a cycle opened before the window, avgCost is the cumulative opening average,
-// not the remaining entry price. Never use this inversion to value unrealized PnL.
-function infer(open: Period, orders: CopyTrade[], history: Period[]): Size | undefined {
+// A reduction reveals the average entry just before it. Between two reductions
+// only additions can move that average, so their weighted cost constrains size.
+function reductionEntry(t: CopyTrade) {
+  if (t.increase || t.realizedPnl == null || !t.price || t.price <= 0) return;
+  const entry = t.price + (t.side === "short" ? 1 : -1) * t.realizedPnl / t.quantity;
+  if (Number.isFinite(entry) && entry > 0) return entry;
+}
+
+function infer(open: Period, orders: CopyTrade[], history: Period[], advanced?: Size): Size | undefined {
   const peak = open.maximum, closed = open.closedVolume, latest = orders.at(-1);
   if (!peak || peak <= 0 || closed == null || closed < 0 || !latest || !open.updatedAt ||
       Math.abs(latest.at - open.updatedAt) > 1000) return;
@@ -58,18 +74,19 @@ function infer(open: Period, orders: CopyTrade[], history: Period[]): Size | und
   const before = amount(closed - reductions);
   const upper = amount(peak - high + net);
   if (before < 0 || upper - net + low <= 1e-8) return;
-  const size = (quantity: number, evidence: "peak" | "cost"): Size =>
+  const size = (quantity: number, evidence: Size["evidence"]): Size =>
     ({ quantity, entry: null, reduced: closed, through: latest.at, evidence });
   // If the peak predated this window, at most 'before' units could have been
   // reduced since that peak. A larger visible rise forces the peak into the window.
   if (high > before + 1e-7) return size(upper, "peak");
-  const avg = open.entry;
-  if (!avg || avg <= 0) return;
   const step = 10 ** -Math.max(...[peak, closed, ...orders.map(t => t.quantity)]
     .map(q => (q.toFixed(8).replace(/0+$/, "").split(".")[1]?.length ?? 0)));
+  const lower = amount(net + Math.max(peak - before, -low));
+  const valid = (q: number) => q > 0 && q <= upper + 1e-7 && q - net + low > 1e-8 && q >= lower - 1e-7;
+  const avg = open.entry;
   let candidate: number | undefined;
   for (const prev of history) {
-    if (direction(prev) !== direction(open) || prev.openedAt !== open.openedAt || prev.closedAt ||
+    if (!avg || avg <= 0 || direction(prev) !== direction(open) || prev.openedAt !== open.openedAt || prev.closedAt ||
         !prev.entry || prev.entry <= 0 || !prev.updatedAt || prev.updatedAt >= open.updatedAt ||
         prev.closedVolume == null) continue;
     const delta = orders.filter(t => t.at > prev.updatedAt!);
@@ -80,12 +97,39 @@ function infer(open: Period, orders: CopyTrade[], history: Period[]): Size | und
     const cumulative = adds.reduce((sum,t) => sum + t.quantity * (t.price! - prev.entry!), 0) / diff;
     // Reject ill-conditioned inversions and inconsistent historical observations.
     const q = amount(Math.round((cumulative - closed) / step) * step);
-    if (cumulative * 1e-8 / Math.abs(diff) >= step / 2 || !(q > 0) || q > upper + 1e-7 ||
-        q - net + low <= 1e-8 || q - net < peak - before - 1e-7 || Math.abs(q + closed - cumulative) > step / 4) continue;
+    if (cumulative * 1e-8 / Math.abs(diff) >= step / 2 || !valid(q) || Math.abs(q + closed - cumulative) > step / 4) continue;
     if (candidate !== undefined && candidate !== q) return;
     candidate = q;
   }
   if (candidate) return size(candidate, "cost");
+  if (advanced?.evidence === "cost" && valid(advanced.quantity)) return advanced;
+  let anchor: number | undefined, added = 0, cost = 0, delta = 0;
+  for (const t of orders) {
+    if (t.increase) {
+      if (!t.price || t.price <= 0) return;
+      added += t.quantity;
+      cost += t.price * t.quantity;
+      delta += t.quantity;
+      continue;
+    }
+    const entry = reductionEntry(t);
+    if (entry && anchor && added && Math.abs(entry - anchor) > anchor * 1e-7) {
+      const raw = (cost - added * anchor) / (entry - anchor) + net - delta;
+      const q = amount(Math.round(raw / step) * step);
+      if (!valid(q) || Math.abs(raw - q) > step / 4 || (candidate !== undefined && q !== candidate)) return;
+      candidate = q;
+    }
+    anchor = entry;
+    added = cost = 0;
+    delta -= t.quantity;
+  }
+  if (candidate) return size(candidate,"realized");
+  if (advanced && advanced.evidence !== "range" && valid(advanced.quantity)) return advanced;
+  if (upper < lower || (!anchor && (reductions > 0 || !avg || avg <= 0))) return;
+  // No unique solution. Carry the feasible interval, never the midpoint as a verified holding.
+  const range: [number, number] = [Math.max(lower, advanced?.range?.[0] ?? lower), Math.min(upper, advanced?.range?.[1] ?? upper)];
+  const q = amount((range[0] + range[1]) / 2);
+  if (range[0] <= range[1] && valid(q)) return { ...size(q,"range"), range };
 }
 
 export function reconcileBook(book: TradeBook, portfolio: string, previous?: TradeBook, history: Period[] = [], observed?: Position[]): Baseline {
@@ -138,13 +182,26 @@ export function reconcileBook(book: TradeBook, portfolio: string, previous?: Tra
       else {
         if (complete && open && open.openedAt < oldest) {
           const observations = [...(last?.periods ?? []), ...history].filter(p => p.updatedAt && p.updatedAt >= oldest);
-          size = infer(open, orders, observations);
+          size = infer(open, orders, observations, advanced);
         }
+        if (size && advanced?.entry && equal(advanced.quantity,size.quantity)) size.entry = advanced.entry;
         size ??= advanced;
         if (!size && complete && !open && first?.increase && orders.every(t => t.increase))
           size = apply(orders, "window");
       }
       if (size && open?.maximum && size.quantity > open.maximum + 1e-7) size = undefined;
+      if (size && size.evidence !== "verified" && open && complete) {
+        let i = orders.length - 1;
+        while (i >= 0 && orders[i].increase) i--;
+        const entry = i >= 0 && reductionEntry(orders[i]);
+        if (entry && orders[i+1]?.at !== orders[i].at) {
+          const adds = orders.slice(i + 1);
+          const remaining = size.quantity - adds.reduce((n,t) => n + t.quantity, 0);
+          if (remaining > 0) size.entry = apply(adds, size.evidence, {
+            ...size, quantity:remaining, entry, through:orders[i].at,
+          })?.entry ?? null;
+        }
+      }
     }
     const corrected = !!(same && size && (!continuous || old.size?.evidence !== size.evidence));
     const opening = matched ? first?.at : same ? old.openedAt : null;

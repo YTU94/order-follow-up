@@ -619,3 +619,66 @@ test("replay of revised orders and two-sided positions never doubles the quantit
   assert.equal(view(changed).positions.find(r=>r.side==="long").quantity,3);
   assert.equal(btc(refresh([fill(4,-1)],[cycle(1,4,1)],changed)).quantity,null);
 });
+
+test("opening-only positions price margin from portfolio history without asserting actual leverage or opening time", () => {
+  const orders = [fill(0,1,50,"ETHUSDT"),fill(1,.011),fill(2,.018)];
+  const history = [1,2,3].map(i=>({...done(-2*i,-2*i+1,1),instrument:"SOLUSDT",leverage:20}));
+  const first = refresh(orders,history);
+  const p = btc(first);
+  assert.equal(p.firstIncreaseAt,orders[1].at);
+  assert.deepEqual([p.leverage,p.openedAt,p.estimatedLeverage,p.marginEstimated],[null,null,20,true]);
+  assert.equal(p.margin,.029*90/20);
+  const snapshot = {...view(first),positions:[p]};
+  assert.equal(checkPositions(snapshot,positionCoverage([p])).quality,"partial");
+  assert.throws(()=>checkPositions({...snapshot,positions:[{...p,margin:0}]},positionCoverage([p])));
+  assert.equal(btc(refresh(orders,[history[0]])).margin,null);
+  assert.equal(btc(refresh(orders,history.map((p,i)=>({...p,leverage:i+1})))).margin,null);
+  assert.equal(btc(refresh(orders,history.map(p=>({...p,instrument:"SOLUSDC"})))).margin,null);
+  const grown = refresh([...orders.slice(2),fill(3,.001)],history,first);
+  assert.equal(btc(grown).firstIncreaseAt,orders[1].at);
+  assert.equal(btc(grown).margin,.03*90/20);
+  const confirmed = btc(refresh([...orders,fill(3,-.009)],[cycle(1,3,.009,{leverage:5}),...history],first));
+  assert.deepEqual([confirmed.sizeEvidence,confirmed.openedAt,confirmed.leverage,confirmed.estimatedLeverage,confirmed.firstIncreaseAt],
+    ["verified",orders[1].at,5,undefined,undefined]);
+  assert.equal(confirmed.margin,.02*90/5);
+});
+
+test("old cycles use reduction PnL to narrow bounds and reprice later additions once", () => {
+  const [raw] = binanceTrades(packet([{...trade(2,now,"BUY"),totalPnl:"0.00015369"}]),true);
+  assert.equal(parseMarketJson(marketJson(raw)).realizedPnl,.00015369);
+  const a = {...fill(1,-2,90),realizedPnl:20}, b = fill(2,2,140), c = {...fill(3,-1,95),realizedPnl:15};
+  const open = cycle(-10,1,7,{maximum:11});
+  const first = refresh([a],[open]);
+  const range = btc(first);
+  assert.deepEqual([range.sizeEvidence,range.sizeRange,range.quantity,range.entry],["range",[4,9],6.5,100]);
+  checkPositions(view(first),positionCoverage(view(first).positions));
+  const shifted = refresh([a,b],[{...open,updatedAt:b.at}],first);
+  assert.deepEqual(btc(shifted).sizeRange,[6,11]);
+  const part = cycle(-10,3,8,{maximum:11});
+  const resolved = refresh([a,b,c],[part],shifted);
+  const p = btc(resolved);
+  assert.deepEqual([p.sizeEvidence,p.sizeRange,p.quantity,p.entry,p.pnl,p.corrected],["realized",undefined,7,110,140,true]);
+  const more = [a,b,c,fill(4,1,150)];
+  const last = {...part,updatedAt:more[3].at};
+  const next = refresh(more,[last],resolved);
+  assert.deepEqual([btc(next).quantity,btc(next).entry,btc(next).pnl],[8,115,200]);
+  assert.deepEqual(btc(refresh(more,[last],next)),btc(next));
+  const orders = [a,b,c].map(t=>({...t,side:"long",realizedPnl:t.increase?undefined:-t.realizedPnl}));
+  const long = view(refresh(orders,[{...part,side:"long"}])).positions[0];
+  assert.deepEqual([long.quantity,long.entry,long.pnl],[7,110,-140]);
+  assert.equal(btc(refresh([a,b,{...c,realizedPnl:6}],[part])).quantity,null);
+  assert.equal(btc(refresh([a],[open],undefined,{total:801})).quantity,null);
+  assert.equal(btc(refresh([a],[{...open,closedVolume:1}])).quantity,null);
+});
+
+test("cumulative entry is a labeled display proxy for old cycles with visible additions only", () => {
+  const period = cycle(-10,1,1,{maximum:10,entry:120});
+  const b = refresh([fill(1,5)],[period]);
+  const p = btc(b);
+  assert.deepEqual([p.sizeEvidence,p.entryEvidence,p.entry,p.pnl],["peak","average",120,300]);
+  assert.equal(b.baseline.rows[0].size.entry,null);
+  const bounded = btc(refresh([fill(1,2)],[{...period,closedVolume:5}]));
+  assert.deepEqual([bounded.sizeRange,bounded.quantity,bounded.entryEvidence],[[7,10],8.5,"average"]);
+  const traded = btc(refresh([fill(1,5),{...fill(2,-1,95),realizedPnl:15}],[cycle(-10,2,2,{maximum:10,entry:120})],b));
+  assert.deepEqual([traded.entryEvidence,traded.entry,traded.quantity,traded.pnl],["realized",110,9,180]);
+});

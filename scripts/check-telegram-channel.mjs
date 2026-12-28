@@ -285,7 +285,7 @@ test("provisional sizes, a correction and its recovery cannot publish a trade", 
   const {tick,calls}=fixture(t,{TG_CHANNEL_COOLDOWN_SECONDS:"0"});
   const row={id:"BTCUSDT:short",instrument:"BTCUSDT",side:"short",unit:"BTC",closedAt:null};
   for(const [minute,sizeEvidence,quantity,corrected] of [
-    [0,"verified",2],[1,"window",20],[2,"peak",13],[3,"cost",12],[4,"verified",9,true],[5,"verified",9],
+    [0,"verified",2],[1,"window",20],[2,"peak",13],[3,"cost",12],[4,"range",15],[5,"realized",11],[6,"verified",9,true],[7,"verified",9],
   ]) await tick(minute,0,{snapshot:{updatedAt:new Date(start+minute*60000).toISOString(),
     source:binanceReplaySource,positions:[{...row,sizeEvidence,quantity,corrected}]}});
   assert.equal(calls.length,0);

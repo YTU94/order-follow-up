@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { profiles, usesBinanceHistory } from "../lib/catalog.ts";
 import { restoreMarketData } from "../lib/market-storage.ts";
-import { binanceReplaySource, positionCoverage } from "../lib/model.ts";
+import { binanceReplaySource, positionCoverage, marginShare } from "../lib/model.ts";
 import { hasHistory, siteUrl } from "../lib/site.ts";
 
 async function get(path) {
@@ -48,12 +48,21 @@ export function checkPositions(snapshot, coverage) {
   for (const [field,value] of Object.entries(summary)) assert.equal(coverage[field],value,field);
   assert.equal(new Set(rows.map(r => r.instrument + ":" + r.side)).size,rows.length,"Duplicate direction");
   for (const r of rows) {
-    assert.ok(["verified","window","cost","peak","unknown"].includes(r.sizeEvidence),r.instrument + " missing evidence");
+    assert.ok(["verified","window","cost","peak","realized","range","unknown"].includes(r.sizeEvidence),r.instrument + " missing evidence");
     assert.ok(r.price > 0 && (r.sizeEvidence === "unknown" ? r.quantity === null : r.quantity > 0),r.instrument);
-    if (r.sizeEvidence === "peak" || r.sizeEvidence === "cost" || r.quantity === null) assert.equal(r.entry,null);
+    if (r.sizeEvidence === "range") {
+      const [lo,hi] = r.sizeRange;
+      assert.ok(lo >= 0 && lo <= hi && Math.abs(r.quantity - (lo+hi)/2) < 1e-7,r.instrument);
+    }
+    if (r.entry && !["verified","window"].includes(r.sizeEvidence))
+      assert.ok(r.entryEvidence === "realized" || (r.entryEvidence === "average" && ["peak","range"].includes(r.sizeEvidence)));
+    if (r.estimatedLeverage != null) assert.ok(r.leverage === null && r.estimatedLeverage >= 1 && r.marginEstimated);
+    const leverage = r.leverage ?? r.estimatedLeverage;
     if (!r.quantity || !r.entry) assert.equal(r.pnl,null);
-    if (!r.leverage || !r.quantity) assert.equal(r.margin,null);
-    if (r.sizeEvidence === "window") assert.ok(!r.openedAt && !r.leverage);
+    else assert.ok(r.pnl != null && Math.abs(r.pnl - (r.price-r.entry)*r.quantity*(r.side==="long"?1:-1)) <= .005001,r.instrument);
+    if (!leverage || !r.quantity) assert.equal(r.margin,null);
+    else assert.ok(r.margin > 0 && Math.abs(r.margin - r.price*r.quantity/leverage) < 1e-7,r.instrument);
+    if (r.sizeEvidence === "window") assert.ok(!r.openedAt && !r.leverage && r.firstIncreaseAt > 0);
   }
   return summary;
 }
@@ -84,7 +93,8 @@ async function verify(profile, once) {
   assert.equal(snapshot.source,account.source);
   assert.equal(overview.current.snapshot.source,account.source);
   const rows = snapshot.positions;
-  const identity = list => list.map(p=>[p.instrument,p.side,p.id,p.quantity,p.entry,p.openedAt,p.sizeEvidence]);
+  const identity = list => list.map(p=>[p.instrument,p.side,p.id,p.quantity,p.entry,p.openedAt,p.sizeEvidence,
+    p.firstIncreaseAt,p.leverage,p.estimatedLeverage,p.entryEvidence,p.sizeRange]);
   assert.deepEqual(identity(overview.current.snapshot.positions),identity(rows),"Overview mismatch");
   const positions = checkPositions(snapshot,account.coverage);
   const evidence = rows.map(p => [p.instrument,p.side,p.quantity,p.sizeEvidence ?? snapshot.source]);
@@ -112,8 +122,14 @@ async function verify(profile, once) {
     } while (cursor);
     if (usesBinanceHistory(profile)) assert.equal(ids.size,account.closes,"Archive close count mismatch");
   }
-  const fields = Object.fromEntries(["quantity","entry","price","openedAt","leverage","margin","pnl"]
+  const fields = Object.fromEntries(["quantity","entry","price","openedAt","firstIncreaseAt","leverage","estimatedLeverage","margin","pnl"]
     .map(field=>[field,rows.filter(row=>row[field] != null).length]));
+  fields.share = rows.filter(r => marginShare(r.margin,r.currency,snapshot.account) !== null).length;
+  if (snapshot.source === binanceReplaySource) {
+    for (const field of ["quantity","entry","price","margin","pnl","share"])
+      assert.equal(fields[field],rows.length,key+" incomplete "+field+" "+JSON.stringify(fields));
+    assert.equal(fields.openedAt+fields.firstIncreaseAt,rows.length,"Missing opening or first visible increase");
+  }
   console.log(JSON.stringify({key,mode:once ? "single" : "advanced",source:account.source,collection:"healthy",positions,evidence,lastSettlement:snapshot.lastSettlement,fields,closes:ids.size}));
 }
 

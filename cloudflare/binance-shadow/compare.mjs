@@ -16,7 +16,7 @@ function pages(data, profile, orders) {
   for (const [index, part] of data.entries()) {
     const page = binanceHistoryPage(envelope(part), 200, index+1);
     if (page.total !== total) throw Error("changing total");
-    const batch = orders ? binanceTrades(envelope(part)) : binancePeriods(envelope(part), replay);
+    const batch = orders ? binanceTrades(envelope(part),profile.reconstructPositions) : binancePeriods(envelope(part), replay);
     if (orders && batch[0]?.at > rows.at(-1)?.at) throw Error("out of order");
     if (!orders && batch.length !== page.list.length) throw Error("invalid period");
     rows.push(...batch);
@@ -61,9 +61,9 @@ function difference(actual, expected, keys) {
   return { actual:actual.length, expected:expected.length, equal, match };
 }
 
-const tradeKeys = ["instrument","side","at","increase","quantity","price"];
+const tradeKeys = ["instrument","side","at","increase","quantity","price","realizedPnl"];
 const periodKeys = ["instrument","side","openedAt","closedAt","closedVolume","updatedAt","entry","leverage"];
-const positionKeys = ["instrument","side","quantity","entry","leverage","openedAt"];
+const positionKeys = ["instrument","side","quantity","entry","leverage","estimatedLeverage","openedAt","firstIncreaseAt"];
 const sorted = rows => [...rows].sort((a,b) => (a.instrument+a.side).localeCompare(b.instrument+b.side));
 
 export function compare(profile, sample, baseline, progress, now = Date.now()) {
@@ -139,7 +139,7 @@ export async function compareAccount(env, profile, mode = "full") {
     const payload = envelope(history ? sample.history : sample.orders[0]);
     const page = binanceHistoryPage(payload,history ? 100 : 20);
     if (history && usesBinanceHistory(profile)) binanceHistory(payload,at,1);
-    const rows = history ? binancePeriods(payload,usesBinanceHistory(profile)) : binanceTrades(payload);
+    const rows = history ? binancePeriods(payload,usesBinanceHistory(profile)) : binanceTrades(payload,profile.reconstructPositions);
     if (history && rows.length !== page.list.length) throw Error("invalid period");
     const diff = history ? difference(rows,saved.periods.slice(0,100),periodKeys) :
       difference(rows,saved.trades.slice(0,20),tradeKeys);

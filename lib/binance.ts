@@ -19,13 +19,29 @@ export function binanceVisibility(payload: unknown, id: string) {
 
 // Only linear contracts quoted in the margin currency have base-unit quantities here.
 export function estimateBinanceMargin(row: Position) {
-  const { instrument, quantity, price, leverage, currency, unit } = row;
+  const { instrument, quantity, price, currency, unit } = row;
+  const leverage = row.leverage ?? row.estimatedLeverage;
   if (row.margin !== null || !/^(USDT|USDC)$/.test(currency) || instrument !== unit + currency ||
       !quantity || quantity <= 0 || !price || price <= 0 || !leverage || leverage < 1) return;
   const margin = quantity * price / leverage;
   if (Number.isFinite(margin) && margin > 0) {
     row.margin = margin;
     row.marginEstimated = true;
+  }
+}
+
+// A single prior cycle cannot establish leverage for a newly opened position.
+function typicalLeverage(book: TradeBook, instrument: string) {
+  const samples = book.periods.filter(p => p.instrument.endsWith(instrument.slice(-4)) &&
+    Number.isSafeInteger(p.leverage) && p.leverage! >= 1 && p.leverage! <= 125);
+  const same = samples.filter(p => p.instrument === instrument);
+  const recent = (same.length >= 3 ? same : samples).slice(0, 30);
+  if (recent.length < 3) return;
+  const counts = new Map<number, number>();
+  for (const p of recent) {
+    const n = (counts.get(p.leverage!) ?? 0) + 1;
+    if (n > recent.length / 2) return p.leverage!;
+    counts.set(p.leverage!, n);
   }
 }
 
@@ -81,14 +97,27 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
     if (price === null) replay.missingPrices++;
     const size = pending ? undefined : holding.size;
     const quantity = size?.quantity ?? null;
-    const entry = size?.entry ?? null;
+    // Keep cumulative avgCost out of the running cost basis. It is a display
+    // proxy only when all visible orders for this old cycle were additions.
+    const average = size && !size.entry && (size.evidence === "peak" || size.evidence === "range") && replay.completeOrders && replay.completePeriods &&
+      !book.trades.some(t => direction(t) === direction(holding) && !t.increase && t.at >= (openedAt ?? 0))
+      ? book.periods.find(p => direction(p) === direction(holding) && p.openedAt === openedAt && !p.closedAt)?.entry : null;
+    const entry = size?.entry ?? (average && average > 0 ? average : null);
     const pnl = quantity && entry && price ? (price - entry) * quantity * (side === "long" ? 1 : -1) : null;
     const row: Position = { id: direction(holding), instrument, side, unit: assetOf(instrument),
       currency: instrument.slice(-4), quantity, entry, price, leverage, margin: null, pnl, roi: null,
       ...(holding.corrected && { corrected: true }),
+      ...(size?.range && { sizeRange:size.range }),
+      ...(size?.firstIncreaseAt && { firstIncreaseAt:size.firstIncreaseAt }),
+      ...(entry && size && size.evidence !== "verified" && size.evidence !== "window" &&
+        { entryEvidence:size.entry ? "realized" : "average" }),
       sizeEvidence: pending ? "pending" : size?.evidence ?? "unknown",
       openedAt, closedAt: null, source: binanceReplaySource,
       openingSource: holding.period ? "币安仓位历史" : openedAt ? "币安最新交易记录" : undefined };
+    if (quantity && leverage === null && replay.completeOrders && replay.completePeriods) {
+      const estimate = typicalLeverage(book, instrument);
+      if (estimate) row.estimatedLeverage = estimate;
+    }
     estimateBinanceMargin(row);
     positions.push(row);
   }

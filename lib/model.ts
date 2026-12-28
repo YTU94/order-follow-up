@@ -1,8 +1,12 @@
 export type Feed = "current" | "history";
 export type State = "fresh" | "stale";
-export type SizeEvidence = "verified" | "peak" | "cost" | "window" | "unknown" | "pending";
+export type SizeEvidence = "verified" | "peak" | "cost" | "window" | "realized" | "range" | "unknown" | "pending";
 export type Position = {
   sizeEvidence?: SizeEvidence;
+  sizeRange?: [number, number];
+  entryEvidence?: "realized" | "average";
+  estimatedLeverage?: number;
+  firstIncreaseAt?: number;
   corrected?: boolean;
   id: string;
   instrument: string;
@@ -31,7 +35,7 @@ export function positionCoverage(rows: Position[]) {
   const withMargin = rows.filter(p => p.margin !== null).length;
   const withPnl = rows.filter(p => p.pnl !== null).length;
   return { directions, withQuantity, verified, estimated: withQuantity - verified, unknown: directions - withQuantity,
-    withMargin, withPnl, quality: !directions ? "empty" : verified === directions && withMargin === directions &&
+    withMargin, withPnl, quality: !directions ? "empty" : verified === directions && !rows.some(p => p.estimatedLeverage) && withMargin === directions &&
       withPnl === directions ? "complete" : "partial" };
 }
 
@@ -42,6 +46,7 @@ export type Source = "币安最新交易记录" | "币安仓位历史" | "币安
 export type CopyTrade = {
   instrument: string; side: "long" | "short"; unit: string; at: number;
   increase: boolean; quantity: number; price: number | null;
+  realizedPnl?: number | null;
 };
 export type Snapshot = {
   updatedAt: string;
