@@ -312,7 +312,11 @@ export async function refreshBinancePublic(profile: Profile, owns: () => Promise
 
 async function monitoredBinance(profile: Profile): Promise<Reading> {
   const [packet, book] = await Promise.all([
-    readStored<ExchangePacket>(exchangeKey(profile)), readStored<BookReading>(tradeBookKey(profile.key)),
+    readStored<ExchangePacket>(exchangeKey(profile)),
+    readStored<BookReading>(tradeBookKey(profile.key), packet => {
+      const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
+      return age >= 0 && age < traderCheckMaxAge;
+    }),
   ]);
   const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
   const exchange = age >= 0 && age <= 90_000 ? packet.snapshot : null;
@@ -322,8 +326,7 @@ async function monitoredBinance(profile: Profile): Promise<Reading> {
     if (book.snapshot) enrichOpenings(reading.snapshot, book.snapshot);
     // The 110 s book cache can expire just before the next minute's supplement.
     if (profile.historySource === "binance") {
-      if (!reading.snapshot.positions.length && book.state === "fresh" && book.snapshot.baseline &&
-          Date.now() - book.snapshot.checkedAt < traderCheckMaxAge)
+      if (!reading.snapshot.positions.length && book.state === "fresh" && book.snapshot.baseline?.portfolio === portfolioId(profile))
         reading.snapshot.lastSettlement = lastSettlement(book.snapshot);
       const stats = book.snapshot?.closed30d;
       const age = stats ? Date.now() - Date.parse(stats.updatedAt) : Infinity;
