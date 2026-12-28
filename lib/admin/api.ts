@@ -38,7 +38,17 @@ export async function adminApi(request: Request, env: AdminEnv, service?: Privat
     if (path === "/api/admin/health") {
       if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "method");
       if (!service) return fail(503, "service_unavailable");
-      return json(await service.adminHealth(url.searchParams.get("force") === "1"));
+      // Share only the projection between isolates. Never cache a session or a client response.
+      const force = url.searchParams.get("force") === "1";
+      const cache = await globalThis.caches?.open?.("poswatch-admin-health-v1").catch(() => undefined);
+      const key = url.origin + "/.aoying-admin/health";
+      if (cache && !force) {
+        const hit = await cache.match(key).then(r => r?.json()).catch(() => null);
+        if (hit && Date.now() - Date.parse(hit.checkedAt) < 30000) return json(hit);
+      }
+      const data = await service.adminHealth(force);
+      if (cache) await cache.put(key, Response.json(data, { headers: { "Cache-Control": "max-age=30" } })).catch(() => {});
+      return json(data);
     }
     if (request.method !== "POST") return fail(405, "method");
     if (!sameOrigin(request)) return fail(403, "origin");
