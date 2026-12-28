@@ -115,7 +115,8 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
     <span className="strategy-pill">{label} · {rate}</span>
     <button type="button" className="strategy-info" ref={trigger} popoverTarget={id} popoverTargetAction="show"
       aria-label={name + " · " + t("策略参考")} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
-      onPointerEnter={e => { if (e.pointerType === "mouse") tip.current?.showPopover?.(); }}
+      // Closing a card can expose another info button under a stationary pointer.
+      onPointerMove={e => { if (e.pointerType === "mouse" && !open) tip.current?.showPopover?.(); }}
       onClick={e => { e.stopPropagation(); pinned.current = true; }}><Info size={16} aria-hidden="true" /></button>
     <div id={id} role="dialog" aria-labelledby={id + "-title"} ref={tip} popover="auto" className="strategy-popup"
       onToggle={e => {
