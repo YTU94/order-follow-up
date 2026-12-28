@@ -15,6 +15,7 @@ export function GET() {
     "## Position topics", "",
     ...topics.map(topic => `- [${topic.kind === "trader" ? positionLabel(topic.name) : topic.name}](${siteUrl}${topicPath(topic)})`), "",
     "## Public activity", "",
+    `- [发言与仓位时间轴 · Posts and positions](${siteUrl}${pageHref("activity")})`,
     ...channels.map(channel => `- [${channel.name}](${siteUrl}${pageHref("activity", undefined, channel.key)})`), "",
     "## References", "",
     `- [OKX public copy trading API](${okxDocs})`,

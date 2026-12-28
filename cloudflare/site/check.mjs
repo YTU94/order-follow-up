@@ -111,6 +111,23 @@ test("archive reads use SELECT only, preserve pagination and keep stale data on 
   for (const { query } of queries) assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|ALTER|CREATE|TRUNCATE)\b/i);
 });
 
+test("retired pages redirect and old API clients cannot reach D1 or upstream", async t => {
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  const access = t.mock.fn(() => assert.fail("Unexpected feed access"));
+  t.mock.method(globalThis, "fetch", access);
+  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { query: access, batch: access } };
+  for (const key of ["shuqin", "sanma", "yanchi", "fengge"]) {
+    const page = await send("/activity/" + key + "?account=sky", {}, env);
+    assert.equal(page.status, 301);
+    assert.equal(page.headers.get("Location"), host + "/activity");
+    for (const path of ["/api/activity?channel=" + key, "/api/activity?cursor=1&channel=" + key,
+      "/api/trader-timeline?trader=aoying&links=" + key]) {
+      assert.equal((await send(path, {}, env)).status, 410);
+    }
+  }
+  assert.equal(access.mock.callCount(), 0);
+});
+
 test("both X channels are archive-only, including cold starts and older pages", async t => {
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
