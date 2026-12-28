@@ -102,6 +102,14 @@ assert.equal((await get('/api/activity?channel=anything')).status, 400);
 const sitemap = await (await get('/sitemap.xml')).text();
 assert.ok(sitemap.includes('/activity/statements</loc>') && sitemap.includes('/sources</loc>'));
 assert.ok(!sitemap.includes('#'));
+assert.ok(sitemap.includes('/activity</loc>') && sitemap.includes('/activity/x</loc>'));
+for (const key of ['shuqin', 'sanma', 'yanchi', 'fengge']) {
+  assert.ok(!sitemap.includes('/activity/' + key));
+  const old = await get('/activity/' + key);
+  assert.equal(old.status, 301, key);
+  assert.equal(new URL(old.headers.get('location'), base).href, new URL('/activity', base).href);
+  assert.equal((await get('/api/activity?channel=' + key)).status, 410, key);
+}
 const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
 assert.ok(locations.every(url => new URL(url).origin === siteUrl));
 assert.equal(new Set(locations).size, locations.length);
@@ -168,11 +176,21 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx',
+for (const path of ['/sources', '/activity', '/history?account=aoying-okx',
   '/history?account=aoying-okx&tab=trades', '/history?account=liuyuan&tab=changes']) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
+  if (path === '/activity') {
+    assert.match(html, /aria-current="location"[^>]*>发言与仓位时间轴<.*?>公开频道</s);
+    assert.doesNotMatch(html, /class="channel-strip"|交易员信号/);
+    for (const name of ["navigation", "mobile-nav"]) {
+      const nav = html.match(new RegExp(`<nav class="${name}"[^>]*>(.*?)</nav>`, "s"))?.[1];
+      const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
+      assert.equal(current?.length, 1, name);
+      assert.ok(current[0].includes('href="/activity"'), name);
+    }
+  }
   if (path === '/sources') {
     assert.ok(html.includes('5108371059752839168'));
     assert.match(html, /不构成投资建议/);
@@ -203,7 +221,7 @@ for (const path of ['/sources', '/activity/shuqin', '/history?account=aoying-okx
   assert.ok(graph.some(page => page.name === title && page.url === canonical), path);
   assert.ok(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').includes('<h1'));
 }
-for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '约 2 分钟'], ['/activity', '采集频率', '约 2 分钟']]) {
+for (const [path, label, interval] of [['/activity/btc7875', '采集频率', '约 2 分钟'], ['/activity/x', '采集频率', '约 2 分钟']]) {
   const response = await get(path);
   assert.equal(response.status, 200, path);
   assert.ok((await response.text()).includes(`<dt>${label}</dt><dd>${interval}</dd>`), path);
@@ -253,7 +271,7 @@ for (let i=0;i<checks.length;i+=4) {
         const post = channels.find(c => c.key === key && c.kind === 'post');
         const imageUrl = post
           ? /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+\.(?:png|jpe?g|webp)$/i
-          : /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/(?:media\?|trader-signal-media\/)/;
+          : /^https:\/\/www\.qwer22\.com\/api\/ao-ying\/media\?id=\d{1,24}$/;
         assert.ok(rows.every(item => (item.images ?? []).every(url => imageUrl.test(url))));
         if (post) {
           assert.ok(rows.every(item => item.author === '@' + post.handle && item.url === post.source + '/status/' + item.id));

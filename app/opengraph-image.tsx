@@ -5,5 +5,5 @@ export { shareImageSize as size, shareImageType as contentType } from "../lib/sh
 export const alt = siteName;
 
 export default function Image() {
-  return shareImage({ title: siteName, subtitle: siteDescription, label: "实时监控 · 交易员信号" });
+  return shareImage({ title: siteName, subtitle: siteDescription, label: "实时监控 · 仓位变动" });
 }

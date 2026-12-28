@@ -191,7 +191,7 @@ CREATE VIEW site_watch_feed AS SELECT feed_key,packet,refresh_after FROM watch_f
   'job/trader-position-archive/liuyuan','job/trader-position-archive/chaodi_jiedao','job/trader-position-archive/shuangfantian',
   'job/trader-position-archive/sky','copy-trades/sky',
   'copy-trades/aoying-binance','copy-trades/btc_xingchen','copy-trades/liuyuan','copy-trades/chaodi_jiedao','copy-trades/shuangfantian',
-  'activity/x','activity/statements','activity/mute','activity/shuqin','activity/sanma','activity/yanchi','activity/fengge','activity/btc7875'
+  'activity/x','activity/statements','activity/mute','activity/btc7875'
 );
 CREATE VIEW site_watch_daily AS SELECT day,feed_key,packet FROM watch_daily WHERE feed_key IN (
   'consensus/close/aoying-okx','consensus/close/aoying-binance','consensus/close/btc_xingchen','consensus/close/liuyuan',
@@ -205,5 +205,6 @@ CREATE VIEW site_position_snapshots AS SELECT account_key,source,observed_at,sna
 CREATE VIEW site_public_statements AS SELECT trader,channel,post_id,author,body,excerpt,linkable,url,posted_at,first_seen_at
   FROM public_statements WHERE (trader='aoying' AND channel IN ('x','statements')) OR (trader='btc_xingchen' AND channel='btc7875');
 CREATE VIEW collector_watch_feed AS SELECT feed_key,packet,refresh_after FROM watch_feed WHERE
-  feed_key GLOB 'positions/*' OR feed_key GLOB 'changes/*' OR feed_key GLOB 'activity/*' OR feed_key GLOB 'copy-trades/*'
+  feed_key GLOB 'positions/*' OR feed_key GLOB 'changes/*' OR feed_key GLOB 'copy-trades/*'
+  OR feed_key IN ('activity/x','activity/statements','activity/mute','activity/btc7875')
   OR feed_key GLOB 'job/trader-position-archive/*' OR feed_key='job/trader-archive-schedule';

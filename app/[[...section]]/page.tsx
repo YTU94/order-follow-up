@@ -24,13 +24,12 @@ async function readRoute({ params, searchParams }: RouteProps) {
   const positions = view === "overview" || view === "history";
   const initialQuery = positions && typeof symbol === "string" && /^[A-Z0-9_-]{2,48}$/.test(symbol) ? symbol : "";
   if (account === "liuyuan_private") {
-    const destination = new URL(pageHref(view, "liuyuan", channel.key), siteUrl);
+    const destination = new URL(pageHref(view, "liuyuan", channel?.key), siteUrl);
     if (view === "history" && (tab === "trades" || tab === "changes")) destination.searchParams.set("tab", tab);
     if (initialQuery) destination.searchParams.set("symbol", initialQuery);
     permanentRedirect(destination.pathname + destination.search);
   }
   const profile = profiles.find(item => item.key === account) ?? defaultProfile;
-  if (section[1] === "x") permanentRedirect(pageHref(view, profile.key));
   return { view, profile, channel, tab: view === "history" ? historyTab(profile, tab) : undefined };
 }
 
@@ -49,7 +48,7 @@ export default async function Page(props: RouteProps) {
   const [overview, history, activity, consensus] = await Promise.all([
     view === "overview" || tab === "trades" || tab === "changes" ? overviewFeed(profile) : undefined,
     tab === "closed" ? positionFeed(profile, "history") : undefined,
-    view === "activity" ? activityFeed(channel, 0) : undefined,
+    channel ? activityFeed(channel, 0) : undefined,
     view === "overview" ? readConsensus() : undefined,
   ]);
   return <Dashboard view={view} initialProfile={profile} channel={channel}

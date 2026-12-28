@@ -136,19 +136,11 @@ export function activityText(cleaned: string, paragraphs: boolean) {
 
 const mediaOrigin = "https://www.qwer22.com";
 const sourcePrefix = /^https:\/\/(?:www\.)?qwer22\.com(?=\/)/i;
-const signalImage = /^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/;
 
-function activityImages(row: Record<string, unknown>, channel: ActivitySource) {
-  const result = new Set<string>();
-  if (channel.kind === "signal") {
-    for (const file of Array.isArray(row.media) ? row.media : []) {
-      if (typeof file === "string" && signalImage.test(file)) result.add(mediaOrigin + "/api/ao-ying/trader-signal-media/" + file);
-    }
-  } else if (typeof row.image === "string") {
-    const path = row.image.replace(sourcePrefix, "");
-    if (/^\/api\/ao-ying\/media\?id=\d{1,24}$/.test(path)) result.add(mediaOrigin + path);
-  }
-  return [...result];
+function activityImages(row: Record<string, unknown>) {
+  if (typeof row.image !== "string") return [];
+  const path = row.image.replace(sourcePrefix, "");
+  return /^\/api\/ao-ying\/media\?id=\d{1,24}$/.test(path) ? [mediaOrigin + path] : [];
 }
 
 function statementContext(raw: unknown) {
@@ -176,10 +168,8 @@ function positionBulletin(value: unknown) {
 export function qwerActivity(payload: unknown, channel: ActivitySource, offset = 0): ActivityReading {
   const body = object(payload);
   const key = channel.key;
-  const messages = key === "statements" || key === "mute" || key === "position";
   if (channel.kind === "post") throw new Error("Unexpected X channel");
-  const field = key === "statements" ? "messages" : key === "mute" ? "muteMessages" : key === "position" ? "positions" : "items";
-  if (!messages && body.channel !== key) throw new Error("Mismatched signal channel");
+  const field = key === "statements" ? "messages" : key === "mute" ? "muteMessages" : "positions";
   if (body.status !== "ok" && body.status !== "delayed" && body.status !== "stale") throw new Error("Activity source unavailable");
   const observedAt = body.lastSyncAt ?? body.observedAt ?? body.checkedAt;
   const updatedAt = isoTime(observedAt);
@@ -193,16 +183,14 @@ export function qwerActivity(payload: unknown, channel: ActivitySource, offset =
         (typeof id !== "string" && typeof id !== "number") || String(id).length > 100 || usedIds.has(String(id))) continue;
     const caption = withoutAttribution(row.text);
     const text = [...activityText(caption, false)];
-    const images = activityImages(row, channel);
-    const count = channel.kind === "signal" && typeof row.imageCount === "number" && Number.isSafeInteger(row.imageCount) ? row.imageCount : 0;
-    const pendingImages = Math.max(0, count - images.length);
-    if (!text.length && ((!images.length && !pendingImages) || promotions.test(caption.replace(/[\s\p{Cf}]/gu, "")))) continue;
+    const images = activityImages(row);
+    if (!text.length && (!images.length || promotions.test(caption.replace(/[\s\p{Cf}]/gu, "")))) continue;
     const max = 68;
     const preview = text.slice(0, max).join("") + (text.length > max ? "…" : "");
     const claimedAuthor = plain(row.senderName ?? row.author);
     const author = claimedAuthor && !promotions.test(claimedAuthor) ? claimedAuthor.slice(0, 40) : channel.name;
     items.push({ id: String(id), author, preview, postedAt, url: channel.source, images: images.length ? images : undefined,
-      pendingImages: pendingImages || undefined, context: key === "statements" ? statementContext(row.context) : undefined,
+      context: key === "statements" ? statementContext(row.context) : undefined,
       bulletin: channel.kind === "broadcast" ? positionBulletin(row.text) : undefined });
     if(key==="statements") {
       const raw=String(row.text??"");

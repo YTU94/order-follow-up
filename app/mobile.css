@@ -127,10 +127,8 @@
 @media (max-width:635px) {
   .mobile-ui .activity-titlebar { margin:0; padding:0 }
   .mobile-ui .activity-titlebar h1 { font-size:1.18rem }
-  .mobile-ui .activity-titlebar p,.mobile-ui .source-switch small { display:none }
-  .mobile-ui .source-switch { margin-block:6px; gap:6px }
-  .mobile-ui .source-switch a,.mobile-ui .channel-strip a { min-height:44px; padding:6px 8px }
-  .mobile-ui .source-switch .switch-icon { width:24px; height:24px; flex-basis:24px }
+  .mobile-ui .channel-strip:lang(en) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .mobile-ui .channel-strip a { white-space:normal; text-align:center }
   .mobile-ui .activity-layout { margin-top:6px }
   .mobile-ui .lifecycle { width:calc(100% - 16px); max-height:calc(100dvh - 24px - env(safe-area-inset-bottom)) }
   .mobile-ui .dashboard-section { margin-top:12px }

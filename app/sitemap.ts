@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     entry("/", profiles),
     ...profiles.filter(hasHistory).map(profile => entry(pageHref("history", profile.key), [profile])),
+    entry(pageHref("activity")),
     ...channels.map(channel => entry(pageHref("activity", undefined, channel.key))),
     entry("/sources"), entry("/request-trader"),
     ...topics.map(topic => entry(topicPath(topic), topicProfiles(topic))),

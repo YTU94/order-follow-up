@@ -2,7 +2,7 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
-import { profiles, channels, traderProfile } from "../lib/catalog";
+import { profiles, channels, traderProfile, traderSlug } from "../lib/catalog";
 import { defaultProfile, siteUrl } from "../lib/site";
 import { choice, choiceKey, consumeSwitch, flush, record, setActive } from "../lib/analytics/client";
 import { useLanguage } from "./language";
@@ -10,8 +10,9 @@ import { useLanguage } from "./language";
 function Visits() {
   const path=usePathname(), query=useSearchParams();
   const [,part,slug]=path.split("/");
-  const account = (part === "trader" ? traderProfile(slug, query.get("platform")) :
-    profiles.find(p=>p.key===query.get("account")))?.key ?? defaultProfile.key;
+  const profile = (part === "trader" ? traderProfile(slug, query.get("platform")) :
+    profiles.find(p=>p.key===query.get("account"))) ?? defaultProfile;
+  const account = profile.key;
   const last = useRef("");
   const editor=profiles.find(p=>p.key===query.get("trader"))?.key;
   const position=query.get("position");
@@ -19,9 +20,10 @@ function Visits() {
   useEffect(()=>{
     const page = !part ? "overview" : part==="my-follows" ? "follows" : part==="request-trader" ? "request" : part;
     const positions=page==="overview" || page==="history" || page==="trader";
-    const channel=page==="activity" ? channels.find(c=>c.key===(slug||"x"))?.key : undefined;
+    const timeline = page === "activity" && !slug && process.env.NEXT_PUBLIC_TRADER_TIMELINE !== "off";
+    const channel = page === "activity" && !timeline ? channels.find(c => c.key === (slug || "x"))?.key : undefined;
     if(!["overview","activity","history","sources","follows","notifications","request","trader","watch","strategy"].includes(page)) return;
-    const route = path+(positions?account:page==="follows" && editor?editor+position:"");
+    const route = path+(positions || timeline?account:page==="follows" && editor?editor+position:"");
     function view() {
       if(document.hidden || last.current===route) return;
       last.current=route;
@@ -31,6 +33,11 @@ function Visits() {
       if(manual) record("trader_switch",page,{account,entry:manual});
       if(page==="follows" && editor && position && document.querySelector(".follow-editor .follow-primary:enabled"))record("follow_start","follows",{account:editor});
       if(channel) record("activity",page,{channel});
+      if (timeline) {
+        const target = traderSlug(profile);
+        record("activity", "timeline", {target, entry:"timeline"});
+        record("view", "timeline", {target, entry:"timeline"});
+      }
     }
     view();
     document.addEventListener("visibilitychange",view);
@@ -64,7 +71,7 @@ function Visits() {
     document.addEventListener("visibilitychange", observeRows);
     return ()=>{ document.removeEventListener("visibilitychange",view);document.removeEventListener("visibilitychange",observeRows);
       observer?.disconnect();updates?.disconnect(); };
-  },[path,part,slug,account,defaultLanding,editor,position]);
+  },[path,part,slug,account,profile,defaultLanding,editor,position]);
   return null;
 }
 
