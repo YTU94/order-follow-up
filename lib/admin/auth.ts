@@ -3,7 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export type AdminEnv = Record<string, string | undefined>;
 const cookie = "__Host-pw_admin";
-const lifetime = 8 * 3600;
+const lifetime = 30 * 24 * 3600;
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const sign = (secret: string, expires: string) =>
   createHmac("sha256", secret).update("pw/admin/v1/" + expires).digest("base64url");
