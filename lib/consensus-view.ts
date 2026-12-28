@@ -1,4 +1,5 @@
 import type { Consensus, ConsensusTrader } from "./consensus.ts";
+import type { Recommendation } from "./consensus-recommendation.ts";
 import type { Report } from "./report-image.ts";
 import { beijingDate } from "./beijing-day.ts";
 import { siteUrl } from "./site.ts";
@@ -19,6 +20,13 @@ export function summarizeConsensusCost(traders: readonly Pick<ConsensusTrader, "
     };
   }
   return { long: cost("long"), short: cost("short") };
+}
+
+export function reachedLevel(r: Recommendation, key: "tp" | "sl") {
+  const level = r[key];
+  if (!level || r.markPrice == null) return false;
+  const rises = r.action.endsWith("_long") === (key === "tp");
+  return rises ? r.markPrice >= level.price : r.markPrice <= level.price;
 }
 
 const smallPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 7 });

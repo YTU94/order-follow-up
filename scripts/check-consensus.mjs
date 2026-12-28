@@ -4,7 +4,7 @@ import { neonConfig } from "@neondatabase/serverless";
 import { beijingDate, beijingMidnight, dayMs } from "../lib/beijing-day.ts";
 import { consensusHistory, consensusRecommendation } from "../lib/consensus-recommendation.ts";
 import { readConsensus, summarizePositions } from "../lib/consensus.ts";
-import { consensusDetailView, consensusView, missingConsensusDetails, summarizeConsensusCost } from "../lib/consensus-view.ts";
+import { consensusDetailView, consensusView, missingConsensusDetails, reachedLevel, summarizeConsensusCost } from "../lib/consensus-view.ts";
 import { siteUrl } from "../lib/site.ts";
 import { savedCloses } from "../lib/saved-positions.ts";
 import { closeKey, consensusCloseDay } from "../lib/trader-archive.ts";
@@ -327,6 +327,16 @@ test("TP and SL use independent public triggers first, otherwise bounded P50 mov
     assert.deepEqual(direct.tp, { source: "exchange_public", price: rows[0].takeProfitPrice, pct: sign * .19 });
     assert.deepEqual(direct.sl, { source: "exchange_public", price: rows[1].stopLossPrice, pct: -sign * .09 });
     assert.equal(direct.holdRiskWarning, false);
+  }
+});
+
+test("flag only the level already reached by the snapshot mark for either direction", () => {
+  for (const side of ["long", "short"]) {
+    const sign = side === "long" ? 1 : -1;
+    for (const [move, tp, sl] of [[3, true, false], [4, true, false], [-2.5, false, true], [-3, false, true], [0, false, false], [null, false, false]]) {
+      const r = signal(side, voters(side, { markPrice: move == null ? null : 100 + sign * move }));
+      assert.deepEqual([reachedLevel(r, "tp"), reachedLevel(r, "sl")], [tp, sl]);
+    }
   }
 });
 
