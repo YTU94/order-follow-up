@@ -388,9 +388,8 @@ export function positionFeed(profile: Profile, feed: Feed, cursor?: string) {
 async function collectActivity(channel: ActivitySource, offset: number, signal?: AbortSignal): Promise<ActivityReading> {
   const key = channel.key;
   if (channel.kind === "post") return collectXPosts(channel);
-  const resource = key === "statements" || key === "position" || key === "mute" ? messagesPath(key, offset) : `trader-signals?channel=${key}`;
   try {
-    const payload = await json(original + resource, 90, signal).catch(error => {
+    const payload = await json(original + messagesPath(key, offset), 90, signal).catch(error => {
       if (!(error instanceof UpstreamHttpError) || error.status < 500) throw error;
       if (key === "position") return json(original + messagesPath(key, offset, 1), 90, signal);
       throw error;

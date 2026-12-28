@@ -60,13 +60,7 @@ const post = xPost(channels[0], "123456789", Date.parse(now), "行情观察。",
 assert.equal(post.url, "https://x.com/thankUcrypto/status/123456789");
 assert.equal(xPost(channels[0], "123456780", Date.parse(now), "QQ群二维码和邀请码", [], false), undefined);
 console.log('qwer22 source and filtering checks passed');
-const signal = qwerActivity({ status:'ok', channel:'sanma', observedAt:Date.now(), items:[
-  { id:'signal1', at:Date.now(), author:'交易员', text:'BTC 合约笔记【转发来源 q w e r 2 3 . com，免费订阅】\n确认成交记录' },
-] }, channels.find(channel=>channel.key==='sanma'));
-assert.equal(signal.snapshot.items[0].preview, 'BTC 合约笔记 确认成交记录');
-
-assert.deepEqual(channels.filter(channel => channel.kind !== 'signal').map(channel => channel.key), ['x', 'statements', 'mute', 'btc7875']);
-assert.equal(channels.filter(channel => channel.kind === 'signal').length, 4);
+assert.deepEqual(channels.map(channel => channel.key), ['x', 'btc7875', 'statements', 'mute']);
 const bulletinChannel = legacyPositionChannel;
 function bulletin(text) {
   return qwerActivity({ status: 'ok', lastSyncAt: now, positions: [{ id: 'event', postedAt: now, text }] }, bulletinChannel).snapshot.items[0];
@@ -80,7 +74,6 @@ const paragraphs = xPost(channels[0], "123456789", Date.parse(now), "首段\n\n�
 assert.equal(paragraphs.preview, "首段\n\n次段");
 
 const mediaBase = 'https://www.qwer22.com/api/ao-ying/';
-const photoFile = 'a'.repeat(64) + '.jpg';
 const readItems = (key, field, rows) => qwerActivity({
   status: 'ok', channel: key, lastSyncAt: now, [field]: rows,
 }, key === 'position' ? legacyPositionChannel : channels.find(c => c.key === key)).snapshot.items;
@@ -99,14 +92,10 @@ assert.deepEqual(withContext.context, [{ author: '甲', text: '先看成交量' 
 const image = "https://pbs.twimg.com/media/abc.jpg";
 const multi = xPost(channels[0], "123456789", Date.parse(now), "", [image, "https://unrelated.test/media/img.png", image.replace("abc", "xyz")], false);
 assert.deepEqual(multi.images, [image, image.replace("abc", "xyz")]);
-const [photoSignal, pending] = readItems('sanma', 'items', [
-  { id:'a', at:now, text:'【转发来源 q w e r 2 3 . com，免费订阅】', media:[photoFile, photoFile, '../promo.jpg'], imageCount:2 },
-  { id:'b', at:now, text:'', media:[], imageCount:1 },
+const [cleaned] = readItems('statements', 'messages', [
+  { id:'a', at:now, text:'BTC 合约笔记【转发来源 q w e r 2 3 . com，免费订阅】\n确认成交记录' },
 ]);
-assert.deepEqual(photoSignal.images, [mediaBase + 'trader-signal-media/' + photoFile]);
-assert.equal(photoSignal.preview, '');
-assert.equal(photoSignal.pendingImages, 1);
-assert.equal(pending.pendingImages, 1);
+assert.equal(cleaned.preview, 'BTC 合约笔记 确认成交记录');
 console.log('Activity photo, image-only, context and unavailable-media checks passed');
 
 const { binanceChanges } = await import('../lib/position-changes.ts');
@@ -360,7 +349,9 @@ for (const channel of siteChannels) {
   const url = pageHref("activity", undefined, channel.key);
   assert.equal(resolveSection(url.split("/").filter(Boolean)).channel.key, channel.key);
 }
-assert.equal(pageHref("activity", undefined, "x"), "/activity");
+assert.equal(pageHref("activity"), "/activity");
+assert.equal(resolveSection(["activity"]).channel, undefined);
+assert.equal(pageHref("activity", undefined, "x"), "/activity/x");
 const { siteOrigin, publicTelegramUrl, siteName, siteNameEn } = await import("../lib/site-config.ts");
 const { english } = await import("../lib/english.ts");
 assert.equal(english[siteName], siteNameEn);

@@ -1,15 +1,12 @@
 import { Select } from "./select";
 import dynamic from "next/dynamic";
-import { record } from "../lib/analytics/client";
-import { profiles } from "../lib/catalog";
-import { traderSlug } from "../lib/topics";
 import Link from "next/link";
 import { pageHref } from "../lib/site";
 import { PostText, usePostTranslator } from "./post-translation";
 import { useLanguage } from "./language";
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUpRight, Bird, CalendarDays, ChevronRight, MessagesSquare, Radio, RadioTower, UsersRound } from "lucide-react";
-import { channels, type Channel } from "../lib/catalog";
+import { useState } from "react";
+import { ArrowDown, ArrowUpRight, Bird, CalendarDays, MessagesSquare, Radio, UsersRound } from "lucide-react";
+import { channels, traderSlug, type Channel, type Profile } from "../lib/catalog";
 import type { Activity, ActivityReading, ActivitySnapshot } from "../lib/model";
 import { useFeed } from "../lib/use-feed";
 import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
@@ -18,9 +15,7 @@ import "./activity.css";
 
 import type { PositionRef, TimelinePage } from "../lib/trader-timeline";
 const PositionButton=dynamic(()=>import("./trader-timeline").then(m=>m.PositionButton),{ssr:false});
-const TraderTimeline=dynamic(()=>import("./trader-timeline"),{ssr:false});
-const eagle = [...channels.filter(c => c.kind === "post"), ...channels.filter(c => c.kind === "chat")];
-const traders = channels.filter(channel => channel.kind === "signal");
+const TraderTimeline = dynamic(() => import("./trader-timeline"));
 const dayOptions: Intl.DateTimeFormatOptions = { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" };
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 const dayFormats = { en: new Intl.DateTimeFormat("en-US", dayOptions), "zh-CN": new Intl.DateTimeFormat("zh-CN", dayOptions) };
@@ -34,7 +29,7 @@ function mergeActivity(previous: ActivitySnapshot, page: ActivitySnapshot, refre
 
 function ChannelIcon({ channel }: { channel: Channel }) {
   if (channel.kind === "post") return <span className="x-glyph" aria-hidden="true">𝕏</span>;
-  const Icon = channel.kind === "signal" ? RadioTower : channel.key === "mute" ? UsersRound : MessagesSquare;
+  const Icon = channel.key === "mute" ? UsersRound : MessagesSquare;
   return <Icon size={17} strokeWidth={1.8} aria-hidden="true" />;
 }
 
@@ -65,24 +60,46 @@ function FeedEntry({ item, channel, continued, translator, positions }: { positi
     </div>
   </li>;
 
-  const post = channel.kind === "post";
-  return <li className={post ? "social-entry" : "signal-entry"}>
-    <span className={post ? "post-avatar" : "signal-mark"} aria-hidden="true">{post ? channel.key === "btc7875" ? t("星") : t("鹰") : <RadioTower size={17} />}</span>
+  return <li className="social-entry">
+    <span className="post-avatar" aria-hidden="true">{channel.key === "btc7875" ? t("星") : t("鹰")}</span>
     <div className="entry-copy">
-      <div className="entry-byline"><strong>{post ? t(channel.trader) : t(item.author)}</strong>{post && <span>{t(item.author)}</span>}<Clock at={item.postedAt} /></div>
+      <div className="entry-byline"><strong>{t(channel.trader)}</strong><span>{t(item.author)}</span><Clock at={item.postedAt} /></div>
       {item.preview && <p><PostText text={item.preview} language={language} translator={translator} /></p>}
       <ActivityImages item={item} />
       {related}
-      <OriginLink className="entry-link" href={item.url}>{post ? t("在 X 查看原帖") : t("查看原栏目")} <ArrowUpRight size={14} /></OriginLink>
+      <OriginLink className="entry-link" href={item.url}>{t("在 X 查看原帖")} <ArrowUpRight size={14} /></OriginLink>
     </div>
   </li>;
 }
 
-export function ActivityView({ channel, account, initial }: { channel: Channel; account: string; initial?: ActivityReading }) {
+export function ActivityView({ channel, profile, initial }: { channel?: Channel; profile: Profile; initial?: ActivityReading }) {
+  const { t } = useLanguage();
+  const feed = useFeed<ActivitySnapshot>(channel ? `/api/activity?channel=${channel.key}` : null,
+    channel?.kind === "post" ? 60_000 : 120_000, mergeActivity, initial);
+  const account = profile.key;
+  const timelineAccount = channel?.key === "btc7875" ? "btc_xingchen" : channel ? "aoying-binance" : account;
+  const publicChannel = channel?.key ?? (account === "btc_xingchen" ? "btc7875" : "x");
+
+  return <section className="activity-view" aria-labelledby="activity-title">
+    <header className="activity-titlebar">
+      <h1 id="activity-title">{t("公开动态")}</h1>
+      {channel && <div className="top-actions">
+        <span role="status"><Status {...statusOf(feed.reading?.state)} /></span>
+        <Refresh busy={feed.refreshing} onClick={() => void feed.load()} />
+      </div>}
+    </header>
+    {process.env.NEXT_PUBLIC_TRADER_TIMELINE !== "off" && <nav className="segments timeline-mode" aria-label={t("动态分类")}>
+      <Link prefetch={false} href={pageHref("activity", timelineAccount)} aria-current={!channel ? "location" : undefined}>{t("发言与仓位时间轴")}</Link>
+      <Link prefetch={false} href={pageHref("activity", account, publicChannel)} aria-current={channel ? "location" : undefined}>{t("公开频道")}</Link>
+    </nav>}
+    {channel ? <ChannelFeed channel={channel} account={account} feed={feed} /> : <TraderTimeline initial={traderSlug(profile)} />}
+  </section>;
+}
+
+function ChannelFeed({ channel, account, feed }: { channel: Channel; account: string; feed: ReturnType<typeof useFeed<ActivitySnapshot>> }) {
   const { t, language } = useLanguage();
   const translation = usePostTranslator(language);
-  const [timeline,setTimeline]=useState(false);
-  const initialTrader=channel.key==="btc7875"?"btc_xingchen":channel.key==="statements"?"aoying":traderSlug(profiles.find(p=>p.key===account)!);
+  const { reading, busy, load, pagingError } = feed;
   const [related,setRelated]=useState<Map<string,PositionRef[]>>();
   const [lookup,setLookup]=useState("");
   const linkable=["x","statements","btc7875"].includes(channel.key);
@@ -96,18 +113,6 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
       setRelated(new Map(links));setLookup("ready");
     }catch{setLookup("error");}
   }
-  const signal = channel.kind === "signal";
-  const [last, setLast] = useState({ eagle: eagle[0].key as Channel["key"], trader: traders[0].key as Channel["key"] });
-  useEffect(() => {
-    const group = signal ? "trader" : "eagle";
-    try {
-      sessionStorage.setItem(`activity.last.${group}`, channel.key);
-      setLast({ eagle: eagle.find(item => item.key === sessionStorage.getItem("activity.last.eagle"))?.key ?? eagle[0].key,
-        trader: traders.find(item => item.key === sessionStorage.getItem("activity.last.trader"))?.key ?? traders[0].key });
-    } catch { setLast(previous => ({ ...previous, [group]: channel.key })); }
-  }, [signal, channel.key]);
-
-  const { reading, busy, refreshing, load, pagingError } = useFeed<ActivitySnapshot>(`/api/activity?channel=${channel.key}`, channel.kind === "post" ? 60_000 : 120_000, mergeActivity, initial);
   const snapshot = reading?.snapshot;
   const days = new Map<string, Activity[]>();
   for (const item of [...(snapshot?.items ?? [])].sort((a, b) => b.postedAt - a.postedAt)) {
@@ -118,42 +123,16 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
   }
   const dates = [...days.keys()];
   const dayLabel = (date: string) => dayFormats[language].format(days.get(date)![0].postedAt);
-  const groupName = signal ? "交易员信号" : "公开频道";
   function jump(date: string) {
     const heading = document.getElementById(`feed-date-${date}`);
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
   }
 
-  return <section className="activity-view" aria-labelledby="activity-title">
-    <header className="activity-titlebar">
-      <h1 id="activity-title">{t("公开动态")}</h1>
-      <div className="top-actions">{!timeline && <><span role="status"><Status {...statusOf(reading?.state)} /></span><Refresh busy={refreshing} onClick={() => void load()} /></>}</div>
-    </header>
-
-    {process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <div className="segments timeline-mode">
-      <button type="button" aria-pressed={!timeline} onClick={()=>setTimeline(false)}>{language==="en"?"Channels":"频道动态"}</button>
-      <button type="button" aria-pressed={timeline} onClick={()=>{
-        if(!timeline){
-          record("activity","timeline",{target:initialTrader,entry:"timeline"});
-          record("view","timeline",{target:initialTrader,entry:"timeline"});
-        }
-        setTimeline(true);
-      }}>{language==="en"?"Posts & positions":"发言与仓位时间轴"}</button>
-    </div>}
-    {timeline?<TraderTimeline initial={initialTrader}/>:<>
-    <nav className="source-switch" aria-label={t("动态分类")}>
-      <Link prefetch={false} href={pageHref("activity", account, last.eagle)} aria-current={!signal ? "true" : undefined}>
-        <span className="switch-icon eagle-icon"><Bird size={24} /></span><span><strong>{t("公开频道")}</strong><small>{eagle.length} {t("个频道")}</small></span><ChevronRight size={16} />
-      </Link>
-      <Link prefetch={false} href={pageHref("activity", account, last.trader)} aria-current={signal ? "true" : undefined}>
-        <span className="switch-icon trader-icon"><RadioTower size={23} /></span><span><strong>{t("交易员信号")}</strong><small>{traders.length} {t("位交易员")}</small></span><ChevronRight size={16} />
-      </Link>
-    </nav>
-
-    <nav className="channel-strip" aria-label={signal ? t("交易员列表") : t("公开频道")}>
-      {(signal ? traders : eagle).map(item => <Link prefetch={false} href={pageHref("activity", account, item.key)} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
-        {!signal && <ChannelIcon channel={item} />}{t(item.kind === "post" ? item.trader : item.name)}
+  return <>
+    <nav className="channel-strip" aria-label={t("公开频道")}>
+      {channels.map(item => <Link prefetch={false} href={pageHref("activity", account, item.key)} key={item.key} aria-current={item.key === channel.key ? "page" : undefined}>
+        <ChannelIcon channel={item} />{t(item.kind === "post" ? item.trader : item.name)}
       </Link>)}
     </nav>
 
@@ -168,7 +147,7 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
     <div className="activity-layout">
       <section className={`feed-pane feed-${channel.kind} channel-${channel.key}`} aria-labelledby="feed-title">
         <header className="feed-heading"><span className="channel-emblem"><ChannelIcon channel={channel} /></span>
-          <div><h2 id="feed-title">{t(channel.name)}</h2><span>{channel.kind === "post" ? "@" + channel.handle : signal ? t("交易员信号帖") : t("熬鹰公开消息")}</span></div>
+          <div><h2 id="feed-title">{t(channel.name)}</h2><span>{channel.kind === "post" ? "@" + channel.handle : t("熬鹰公开消息")}</span></div>
           <span className="ordering"><ArrowDown size={13} />{t("最新在前")}</span>
         </header>
         {translation.downloadable && <button className="button" type="button" onClick={translation.enable}>{language === "en" ? "Enable on-device post translation" : "启用设备端动态翻译"}</button>}
@@ -190,7 +169,6 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
       <aside className="feed-rail" aria-label={t("频道信息")}>
         <section className="source-note"><h2><Radio size={17} />{t("频道来源")}</h2>
           <dl>
-            <div><dt>{t("所属分类")}</dt><dd>{t(groupName)}</dd></div>
             <div><dt>{t(channel.kind === "post" ? "采集频率" : "刷新频率")}</dt><dd>{t("约 2 分钟")}</dd></div>
             {snapshot?.checkedAt && <div><dt>{t("最近检查")}</dt><dd>{timeText(snapshot.checkedAt, language)}</dd></div>}
             <div><dt>{t("来源同步")}</dt><dd>{snapshot ? timeText(snapshot.updatedAt, language) : "—"}</dd></div>
@@ -202,6 +180,5 @@ export function ActivityView({ channel, account, initial }: { channel: Channel; 
         </nav>}
       </aside>
     </div>
-    </>}
-  </section>;
+  </>;
 }

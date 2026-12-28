@@ -34,8 +34,7 @@ BEGIN
       'job/trader-position-archive/sky', 'copy-trades/sky',
       'copy-trades/aoying-binance', 'copy-trades/btc_xingchen', 'copy-trades/liuyuan',
       'copy-trades/chaodi_jiedao', 'copy-trades/shuangfantian',
-      'activity/x', 'activity/statements', 'activity/mute', 'activity/shuqin',
-      'activity/sanma', 'activity/yanchi', 'activity/fengge', 'activity/btc7875'
+      'activity/x', 'activity/statements', 'activity/mute', 'activity/btc7875'
     ));
   CREATE POLICY aoying_cf_read ON public.watch_daily FOR SELECT TO aoying_cf_public_reader
     USING (feed_key IN (

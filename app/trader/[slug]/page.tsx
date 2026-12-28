@@ -1,7 +1,7 @@
 import { readConsensus } from "../../../lib/consensus";
 import { readTraderTopic } from "../../../lib/topic-data";
 import { requireTopic, topicMetadata, type TopicRouteProps } from "../../../lib/topic-route";
-import { channels, traderProfile } from "../../../lib/catalog";
+import { traderProfile } from "../../../lib/catalog";
 import Dashboard from "../../dashboard";
 import { TopicDetails } from "../../topic-view";
 
@@ -19,7 +19,7 @@ export default async function Page({ params, searchParams }: TopicRouteProps & {
   const [{ stats, current, closed, changes }, consensus] = await Promise.all([
     readTraderTopic(topic, profile, tab === "closed"), history ? undefined : readConsensus(),
   ]);
-  return <Dashboard trader={topic} view={history ? "history" : "overview"} initialProfile={profile} channel={channels[0]}
+  return <Dashboard trader={topic} view={history ? "history" : "overview"} initialProfile={profile}
     position={history ? closed : current} initialChanges={changes} consensus={consensus}>
     <TopicDetails topic={topic} stats={stats} />
   </Dashboard>;

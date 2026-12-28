@@ -79,7 +79,7 @@ function Sources() {
         <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
       </div><Status tone="blue" text={t("公开页面数据")} /></article>
       <article><span className="icon-tile rose"><Activity size={18} /></span><div>
-        <h3>{t("公开动态与信号")}</h3><p>{t("动态显示作者、时间、短摘录和原帖配图。点击配图可放大，长文可打开来源查看。交易员信号来自原站公开栏目。")}</p>
+        <h3>{t("公开动态")}</h3><p>{t("按时间对照实盘交易员的公开发言和仓位变化。公开频道收录熬鹰和 btc星辰的 X 原帖，以及熬鹰发言和禁言群消息。")}</p>
         <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink><OriginLink href={starChannel.source}>{t("btc星辰 X 主页")}</OriginLink></div>
       </div><Status tone="blue" text={t("原帖索引")} /></article>
       <article><span className="icon-tile violet"><ShieldCheck size={18} /></span><div>
@@ -109,12 +109,12 @@ const historyTabs = [
   { key: "changes", label: "仓位变动" },
 ] as const;
 
-function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile; channel: Channel }) {
+function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile; channel?: Channel }) {
   const { title, description, canonical } = dashboardMetadata(view, profile, channel);
   const noindex = view === "history" && !hasHistory(profile);
   const website = { "@type": "WebSite", "@id": siteUrl + "/#website", url: siteUrl + "/", name: siteName, alternateName: siteNameEn };
   const webpage = { "@type": view === "sources" ? "AboutPage" : "CollectionPage", url: canonical, name: title, description,
-    inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(view === "activity" ? { isBasedOn: channel.source } : {}) };
+    inLanguage: "zh-CN", isPartOf: { "@id": website["@id"] }, ...(channel ? { isBasedOn: channel.source } : {}) };
   return <>{noindex && <meta name="robots" content="noindex, follow" />}
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@graph": [website, webpage] }).replace(/</g, "\\u003c") }} /></>;
 }
@@ -137,7 +137,7 @@ function overviewLoader(account: string) {
 
 export default function Dashboard({ view, initialProfile: selected, channel, position, initialChanges, activity, consensus, trader, children }: {
   trader?: Topic; children?: React.ReactNode;
-  view: View; initialProfile: Profile; channel: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
+  view: View; initialProfile: Profile; channel?: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
   const { t, language } = useLanguage();
   const params = useSearchParams();
@@ -278,7 +278,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
     {summary.reading?.snapshot ? <div className="overview-intro">{hero}
       <ConsensusCard defaultOpen={!!trader} data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
     </div> : hero}
-    {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel.key} channel={channel} account={selected.key} initial={activity} /> : <>
+    {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel?.key ?? selected.key} channel={channel} profile={selected} initial={activity} /> : <>
       <section className="profile-section" aria-labelledby="profile-title">
         <div className="section-heading compact profile-heading">
           <h2 id="profile-title">{t("关注账户")}</h2>

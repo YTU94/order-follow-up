@@ -19,9 +19,9 @@ export function traderHref(account: string, tab?: HistoryTab, symbol?: string) {
   return "/trader/" + traderSlug(profile) + (query.size ? "?" + query : "");
 }
 
-export function pageHref(view: View, account?: string, channel: Channel["key"] = "x") {
+export function pageHref(view: View, account?: string, channel?: Channel["key"]) {
   if (view === "overview") return account ? traderHref(account) : "/";
-  const path = view === "activity" && channel !== "x" ? `/activity/${channel}` : `/${view}`;
+  const path = view === "activity" && channel ? `/activity/${channel}` : `/${view}`;
   return !account || account === defaultProfile.key ? path : `${path}?account=${encodeURIComponent(account)}`;
 }
 
@@ -57,11 +57,12 @@ export function reportHref(account: string, instrument: string, section: "curren
 export function resolveSection([section, subject, ...extra]: string[]) {
   if (extra.length) return null;
   if (section === "activity") {
-    const channel = channels.find(item => item.key === (subject ?? "x"));
+    if (!subject) return { view: "activity" as const, channel: process.env.NEXT_PUBLIC_TRADER_TIMELINE === "off" ? channels[0] : undefined };
+    const channel = channels.find(item => item.key === subject);
     return channel ? { view: "activity" as const, channel } : null;
   }
   if (!subject && (!section || section === "history" || section === "sources")) {
-    return { view: (section ?? "overview") as View, channel: channels[0] };
+    return { view: (section ?? "overview") as View, channel: undefined };
   }
   return null;
 }
@@ -79,27 +80,28 @@ export function positionLabel(name: string, t = (s: string) => s) {
   return t(name) + (label === "持仓" ? "" : " ") + label;
 }
 
-export function pageTitle(view: View, profile: Profile, channel: Channel, t = (s: string) => s) {
+export function pageTitle(view: View, profile: Profile, channel?: Channel, t = (s: string) => s) {
   if (view === "overview" && profile.key === defaultProfile.key) return `${t("币安与 OKX 交易员持仓查询")} | ${t(siteName)}`;
   if (view === "overview") {
     const name = profile.key === "liuyuan" ? "鎏渊" : profile.name;
     const platform = profile.key === "liuyuan" ? t("币安公域") : t(profile.platform);
     return `${positionLabel(name, t)} | ${platform} · ${t("最新仓位与加减仓变化")} | ${t(siteName)}`;
   }
-  const section = view === "activity" && channel.kind === "post" ? t(channel.name) : view === "activity" ? `${t(channel.kind === "signal" ? "交易员信号" : "熬鹰")} · ${t(channel.name)}` :
+  const section = view === "activity" ? t(channel?.name ?? "发言与仓位时间轴") :
     view === "sources" ? t("数据来源") : `${t(profile.name)} · ${t(profile.platform)} · ${t("交易历史")}`;
   return `${section} | ${t(siteName)}`;
 }
 
-export function dashboardMetadata(view: View, profile: Profile, channel: Channel) {
+export function dashboardMetadata(view: View, profile: Profile, channel?: Channel) {
   const positions = view === "overview" || view === "history";
-  const path = pageHref(view, positions && profile.key !== defaultProfile.key ? profile.key : undefined, channel.key);
+  const path = pageHref(view, positions && profile.key !== defaultProfile.key ? profile.key : undefined, channel?.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" && profile.key === defaultProfile.key ?
     "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天和 Sky株式会社在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
     view === "overview" ? `查看${profile.name}在${profile.platform}的最新公开持仓、合约方向、数量与加减仓变化，附数据来源与最近同步时间。` :
     view === "history" ? `按合约和方向查看${profile.name}在${profile.platform}的最近交易与仓位变动，核对${hasHistory(profile) ? "平仓记录、" : ""}开仓和加减仓的时间与来源。` :
-    view === "activity" ? `浏览${channel.name}的${channel.kind === "post" ? "X 原帖" : channel.kind === "signal" ? "交易员信号" : "公开消息"}，按北京时间查看摘录、配图和来源。` :
+    view === "activity" && channel ? `浏览${channel.name}，按北京时间查看摘录、配图和来源。` :
+    view === "activity" ? "按时间对照实盘交易员的公开发言、开仓、加减仓和平仓记录，查看关联仓位和原帖。" :
     "了解公开仓位、平仓信号、收益和动态的来源，区分交易所结算记录、检测快照与估算数据。";
   return { title, description, path, canonical: siteUrl + path };
 }

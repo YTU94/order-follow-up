@@ -1,3 +1,4 @@
+import { retiredActivityRedirect } from "../../lib/retired-activity.ts";
 import { siteUrl } from "../../lib/site-config.ts";
 import { GET as consensus } from "../../app/api/consensus/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
@@ -59,6 +60,10 @@ export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path.startsWith("/activity/") && (request.method === "GET" || request.method === "HEAD")) {
+      const redirect = retiredActivityRedirect(url);
+      if (redirect) return redirect;
+    }
     // Keep the public document URL consistent with the sitemap and canonical link.
     if (url.protocol === "http:" && url.host === new URL(siteUrl).host &&
         (request.method === "GET" || request.method === "HEAD") &&

@@ -257,6 +257,26 @@ test("X originals retain only the named author's public, dated posts and trusted
   assert.ok(!pageTitle("activity",profiles[2],starChannel).startsWith("熬鹰 ·"));
 });
 
+test("both X feeds recover from an RSS-only poll without changing the first-seen time", async t => {
+  const id = "2136516232006533400", firstSeenAt = "2026-12-25T17:47:37.635Z";
+  const agent = siteNameEn.replace(/[^a-z0-9_-]/gi, "");
+  t.mock.method(globalThis, "fetch", async (path, { headers }) => {
+    const channel = [xChannel, starChannel].find(c => path === "https://ruf.st/" + c.handle + "/rss");
+    if (!channel || headers["User-Agent"] !== agent + "-RSS-Reader/1.0 (+" + siteUrl + "/sources)")
+      return new Response(null, {status:403});
+    return new Response(`<channel><item><dc:creator>@${channel.handle}</dc:creator><guid>${id}</guid>` +
+      `<link>${channel.source}/status/${id}</link></item></channel>`, {headers:{"content-type":"application/rss+xml"}});
+  });
+  for (const channel of [xChannel, starChannel]) {
+    const items = [{id, author:"@" + channel.handle, preview:"Original"}];
+    const result = await collectXPosts(channel, {state:"stale", snapshot:{items}, poll:{failures:80,firstSeenAt,limits:{}}});
+    assert.equal(result.state, "fresh");
+    assert.equal(result.poll.failures, 0);
+    assert.equal(result.poll.firstSeenAt, firstSeenAt);
+    assert.deepEqual(result.snapshot.items, items);
+  }
+});
+
 test("btc7875 verifies indexed originals with X, keeps history and refuses stale or unverified heads", async t => {
   const prior = "1874581234567890123", id = "1874581234567890124";
   const url = starChannel.source + "/status/" + id;

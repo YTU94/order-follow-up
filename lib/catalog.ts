@@ -51,13 +51,9 @@ export const starChannel = { key: "btc7875", kind: "post", name: "btc星辰 X �
 
 export const channels = [
   xChannel,
+  starChannel,
   { key: "statements", kind: "chat", name: "熬鹰发言", source: originPage + "#aoying-messages" },
   { key: "mute", kind: "chat", name: "禁言群消息", source: originPage + "#aoying-mute" },
-  { key: "shuqin", kind: "signal", name: "舒琴实盘", source: originPage + "#trader-signals" },
-  { key: "sanma", kind: "signal", name: "三马哥合约", source: originPage + "#trader-signals" },
-  { key: "yanchi", kind: "signal", name: "颜驰策略", source: originPage + "#trader-signals" },
-  { key: "fengge", kind: "signal", name: "比特币峰哥", source: originPage + "#trader-signals" },
-  starChannel,
 ] as const;
 
 export type Channel = typeof channels[number];

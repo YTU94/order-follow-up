@@ -27,6 +27,7 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
   assert.equal(counts.btc7875, 720);
   assert.equal(counts.telegram, 720);
   assert.equal(counts.daily, 1);
+  assert.deepEqual(Object.keys(counts).sort(), [...profiles.map(p => p.key), "x", "btc7875", "telegram", "daily"].sort());
 });
 
 test("mismatched or insecure bindings are rejected", () => {

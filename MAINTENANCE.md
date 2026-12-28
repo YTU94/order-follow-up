@@ -138,6 +138,8 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 优先读取 X 公开原创时间线。主页不可用或内容回退时，从 [RSS 索引](https://ruf.st/btc7875/rss)和[公开列表](https://nitter.ip6arpa.uk/btc7875)发现候选 ID，由 [X oEmbed](https://docs.x.com/x-for-websites/oembed-api) 核对作者、原文和链接。排除回复、转发和引用。
 
+RSS 请求通过 `PosWatch-RSS-Reader/1.0` 和站点来源页标识读取器，品牌前缀随站点配置变化。两路同时延迟时，先查采集器日志中的 `X RSS unavailable` 和 `Missing current X post`，核对响应类型、账号及最新原创 ID。主页 HTTP 200 可能只有空壳。修复后等待退避到期，确认每个账号连续两轮成功，原帖未变化时首见时间应保持不变。
+
 两个索引的原图一致时直接采用。缺图或结果冲突时，采集器用帖子 ID 查询 [FxEmbed 免费公开接口](https://github.com/FxEmbed/FxEmbed/blob/main/docs/src/content/docs/api/introduction.mdx)，请求带项目名和站点地址。核对作者、原帖链接、X 图片短链、媒体 ID 和图片顺序后，只保存 `pbs.twimg.com/media/` 下的图片地址。无需付费密钥、图片存储或独立任务。
 
 单次核验失败仍展示正文，保留已确认的图片和待补数量。每轮每账号最多补 3 帖，失败后按约 2、4、8 分钟递增，最长间隔 1 小时，遇到限流遵守 Retry-After。帖子离开索引后仍可按 ID 补图。D1 的 `watch_feed.packet.media` 按账号保存重试时间和历史原图，按新到旧保留近 90 天内最多 90 条历史记录。网页沿用原有的 D1 分页读取。仅补图不会改变原文、首见时间或新增发言。

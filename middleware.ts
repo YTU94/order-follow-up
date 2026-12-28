@@ -1,11 +1,14 @@
+import { retiredActivityRedirect } from "./lib/retired-activity";
 import { NextResponse, type NextRequest } from "next/server";
 import { traderHref } from "./lib/site";
 
 // shortcut: keep the Edge runtime until OpenNext supports Node proxy on Workers without experimental bundling.
 export function middleware(request: NextRequest) {
+  if (!["GET", "HEAD"].includes(request.method)) return;
+  if (request.nextUrl.pathname.startsWith("/activity/")) return retiredActivityRedirect(new URL(request.url));
   const params = request.nextUrl.searchParams;
   const accounts = params.getAll("account");
-  if (accounts.length !== 1 || !["GET", "HEAD"].includes(request.method)) return;
+  if (accounts.length !== 1) return;
   const path = traderHref(accounts[0] === "liuyuan_private" ? "liuyuan" : accounts[0]);
   if (path === "/") return;
   const destination = new URL(path, request.url);
@@ -15,4 +18,4 @@ export function middleware(request: NextRequest) {
   return NextResponse.redirect(destination, 301);
 }
 
-export const config = { matcher: [{ source: "/", has: [{ type: "query", key: "account" }] }] };
+export const config = { matcher: ["/activity/:channel", { source: "/", has: [{ type: "query", key: "account" }] }] };
