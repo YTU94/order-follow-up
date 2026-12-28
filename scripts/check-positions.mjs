@@ -339,7 +339,10 @@ try {
 }
 console.log("Shuangfantian public closes, orders, reconstructed positions and 30-day win counts checked.");
 
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky"]);
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1"]);
+const smartStar = siteProfiles.find(p => p.name === "智能操作星1号");
+assert.equal(smartStar.url, "https://www.binance.com/zh-CN/copy-trading/lead-details/4892870556182209281");
+assert.ok(smartStar.reconstructPositions && hasHistory(smartStar));
 for (const profile of siteProfiles) {
   const url = new URL(pageHref("history", profile.key), "https://example.com");
   assert.equal(url.searchParams.get("account") ?? "aoying-binance", profile.key);

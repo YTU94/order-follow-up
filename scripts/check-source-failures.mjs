@@ -121,12 +121,13 @@ test("No trade book or cached changes returns 503, never an empty success", asyn
 });
 
 test("collector health identifies each missing or overdue book and independently checks Binance histories", async t => {
-  const keys = ["aoying-binance", "btc_xingchen", "chaodi_jiedao", "liuyuan", "shuangfantian", "sky"];
+  const keys = ["aoying-binance", "btc_xingchen", "chaodi_jiedao", "liuyuan", "shuangfantian", "sky", "smartstar1"];
   const rows = new Map(keys.map(key => ["copy-trades/" + key, [String(now), null]]));
   const history = "job/trader-position-archive/shuangfantian";
   rows.set(history, [null, stamp()]);
   rows.set("job/trader-position-archive/chaodi_jiedao", [null, stamp()]);
   rows.set("job/trader-position-archive/sky", [null, stamp()]);
+  rows.set("job/trader-position-archive/smartstar1", [null, stamp()]);
   fixture(t, ({query, params}) => {
     assert.match(query, /history,updatedAt/);
     assert.equal(query.includes("collected_at"), false);
@@ -137,14 +138,14 @@ test("collector health identifies each missing or overdue book and independently
     const response = await health(new Request("https://example.test/api/health?check=collectors"));
     assert.equal(response.status, status);
     const report = await response.json();
-    assert.equal(report.tasks.length, 6);
+    assert.equal(report.tasks.length, keys.length);
     return report.tasks.filter(task => task.problems.length);
   }
   assert.deepEqual(await check(200), []);
   for (const key of keys) {
     const feed = "copy-trades/" + key;
     rows.delete(feed);
-    const expected = ["shuangfantian", "sky"].includes(key) ? key : "binance/" + key;
+    const expected = ["shuangfantian", "sky", "smartstar1"].includes(key) ? key : "binance/" + key;
     assert.deepEqual((await check(503)).map(t => [t.job,t.problems]), [[expected,["book"]]]);
     rows.set(feed, [String(now), null]);
   }

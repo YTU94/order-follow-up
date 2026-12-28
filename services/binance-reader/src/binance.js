@@ -7,6 +7,7 @@ export const portfolios = new Map([
   ["5221328836951983617", "history"],
   ["5170016259600335617", "replay"],
   ["4532994172262753536", "replay"],
+  ["4892870556182209281", "replay"],
 ]);
 
 const root = "https://www.binance.com/bapi/futures/v1/";
