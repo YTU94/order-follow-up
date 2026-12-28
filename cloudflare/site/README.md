@@ -31,7 +31,7 @@
 
 ## 功能巡检
 
-直接打开正式域名的 `/admin`。网页 Worker 缺少加密绑定 `ADMIN_SECRET` 时，页面和接口均返回 503。配置独立随机长口令后，匿名访问只显示登录表单，受保护接口返回 401。登录请求使用同源 JSON `POST /api/admin/login` 和 `{"secret":"…"}`，网页 Worker 每个节点按来源 IP 限制每分钟 10 次。签名 Cookie 有效期为 8 小时，轮换口令会使原会话失效。管理页不加载统计、消息轮询，也不进入站点地图。
+直接打开正式域名的 `/admin`。网页 Worker 缺少加密绑定 `ADMIN_SECRET` 时，页面和接口均返回 503。配置独立随机长口令后，匿名访问只显示登录表单，受保护接口返回 401。登录请求使用同源 JSON `POST /api/admin/login` 和 `{"secret":"…"}`，网页 Worker 每个节点按来源 IP 限制每分钟 10 次。签名 Cookie 自登录起 30 天有效，访问不会自动续期，轮换口令会使原会话失效。管理页不加载统计、消息轮询，也不进入站点地图。
 
 - 可选的 Cloudflare Access 同时覆盖 `/admin` 和 `/api/admin/*`。网页 Worker 配置 `ADMIN_ACCESS_EMAILS`（逗号分隔）、`ADMIN_ACCESS_ISSUER`（`https://团队名.cloudflareaccess.com`，无末尾斜杠）和应用 `ADMIN_ACCESS_AUD`。邮箱头须与[校验通过的应用令牌](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)一致。仍需配置 `ADMIN_SECRET`。
 - 网页 Worker 的 `ADMIN_CLOUDFLARE_URL`、`ADMIN_D1_URL`、`ADMIN_WEB_ANALYTICS_URL` 可指定 `https://dash.cloudflare.com/` 下的快捷入口。未配置时使用通用控制台链接。

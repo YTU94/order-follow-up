@@ -446,10 +446,11 @@ test("admin fails closed, isolates login cookies and checks auth before dispatch
   env.ADMIN_LOGIN_LIMIT = {limit:async()=>({success:false})};
   assert.equal((await post("login",{secret:"fixture"})).status,429);
   delete env.ADMIN_LOGIN_LIMIT;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-28T00:00:00Z") });
   const login = await post("login",{secret:env.ADMIN_SECRET});
   assert.equal(login.status,200);
   const header = login.headers.get("set-cookie");
-  assert.match(header,/^__Host-pw_admin=.*Path=\/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict$/);
+  assert.match(header,/^__Host-pw_admin=.*Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict$/);
   assert.doesNotMatch(header,/fixture/);
   cookie=header.split(";")[0];
   const get = (action, value=cookie) => send("/api/admin/"+action,{headers:{cookie:value}},env);
@@ -479,8 +480,9 @@ test("admin fails closed, isolates login cookies and checks auth before dispatch
   assert.equal(fetch.mock.callCount(),5);
   assert.equal(smoke.results.find(row=>row.path==="/robots.txt").status,0);
   assert.ok(smoke.results.every(row=>row.ms>=0));
-  const later = Date.now()+28800000;
-  t.mock.method(Date,"now",()=>later);
+  t.mock.timers.tick(30 * 86_400_000 - 1);
+  assert.equal((await get("health")).status,200);
+  t.mock.timers.tick(1);
   assert.equal((await get("health")).status,401);
 });
 
