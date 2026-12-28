@@ -134,3 +134,25 @@ test("only incremental replay can request bounded extra public marks", async () 
   assert.deepEqual((await (await handle(request(query),env,send)).json()).marks,
     [{symbol:"BTCUSDT",markPrice:"1"},{symbol:"CLUSDT",markPrice:"1"}]);
 });
+
+test("mark bars are signed, pinned, closed minutes with a bounded lookback", async () => {
+  const end = Math.floor(Date.now()/60000)*60000;
+  const q = {op:"markBars", symbol:"BTCUSDT", start:end-60000, end};
+  let calls = 0;
+  const send = async url => {
+    calls++;
+    const parsed = new URL(url);
+    assert.equal(parsed.origin+parsed.pathname,"https://www.binance.com/fapi/v1/markPriceKlines");
+    assert.deepEqual(Object.fromEntries(parsed.searchParams),{
+      interval:"1m",symbol:q.symbol,startTime:String(q.start),endTime:String(end-1),limit:"1",
+    });
+    return Response.json([[q.start,"100","102","99","101","0",end-1,"ignored"]]);
+  };
+  for (const changes of [{symbol:"BTC&name=1USDT"},{start:q.start-1},{end:end+60000},{start:end-500*60000},{id}]) {
+    assert.equal((await handle(request({...q,...changes}),env,send)).status,400);
+  }
+  assert.equal((await handle(request(q,env.BN_LOOKUP_KEY),env,send)).status,403);
+  const data=await (await handle(request(q),env,send)).json();
+  assert.deepEqual(data.bars,[[q.start,"100","102","99","101","0",end-1]]);
+  assert.equal(calls,1);
+});

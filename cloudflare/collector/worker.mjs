@@ -9,6 +9,7 @@ import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, 
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
 import { jobs, selectJobs, runJob, supplementOwned, validRole } from "./jobs.mjs";
+import { trackConsensus } from "./consensus.mjs";
 import { scope } from "./runtime.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 
@@ -38,6 +39,7 @@ export class Collector extends WorkerEntrypoint {
   async execute(job, slot, retry = false) {
     if (!enabled(this.env)) throw Error("Invalid collector configuration");
     return useDatabase(this.env, () => scope.run(new Map(), () => runJob(d1() ? null : db(), job, slot, async () => {
+      if (job === "consensus" && d1()) return trackConsensus(this.env, slot);
       if (job === "preflight") {
         const okx = profiles.find(p => p.key === "aoying-okx");
         const [current, history, previous, telegram] = await Promise.all([
@@ -112,9 +114,11 @@ export default {
         const report = await readArchiveReport(retryDay).catch(() => console.warn("Daily retry check failed"));
         if (report?.ok === false) due.push("daily");
       }
+      if (d1()) due.push("consensus");
       return selectJobs(due, initial);
     });
-    const results = await Promise.allSettled(tasks.map(({ job }) => ctx.exports.Collector.execute(job, slot)));
+    const results = await Promise.allSettled(tasks.filter(t => t.job !== "consensus").map(({ job }) => ctx.exports.Collector.execute(job, slot)));
+    if (tasks.some(t => t.job === "consensus")) await ctx.exports.Collector.execute("consensus", slot);
     if (results.some(r => r.status === "rejected")) throw Error("Collection incomplete");
   },
 };

@@ -44,7 +44,7 @@ async function read(send, endpoint, url, body) {
       throw new SourceError(endpoint, res.status, res.headers.get("retry-after"));
     }
     const payload = await res.json();
-    if (endpoint === "premiumIndex" && Array.isArray(payload)) return payload;
+    if ((endpoint === "premiumIndex" || endpoint === "markPriceKlines") && Array.isArray(payload)) return payload;
     if (endpoint === "detail" && payload?.code === "11012030" && payload.success === false) return null;
     if (payload?.code === "000000" && payload.success === true && payload.data != null) return payload.data;
     throw new SourceError(endpoint, res.status, res.headers.get("retry-after"), payload?.code);
@@ -93,6 +93,17 @@ async function history(send, id, endpoint, pageNumber, pageSize) {
 
 export async function collect(input, send) {
   const { op, id, pageNumber = 1, size = 200 } = input;
+  if (op === "markBars" && only(input, ["op", "symbol", "start", "end"])) {
+    const { symbol, start, end } = input;
+    if (typeof symbol !== "string" || !/^[A-Z0-9_]{1,32}USD[TC]$/.test(symbol) ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start % 60000 || end % 60000 ||
+        start < Date.now() - 3 * 86400000 || end > Date.now() || end <= start || end - start > 499 * 60000) return;
+    const limit = (end - start) / 60000;
+    const bars = await read(send, "markPriceKlines", "https://www.binance.com/fapi/v1/markPriceKlines" +
+      "?interval=1m&symbol=" + symbol + "&startTime=" + start + "&endTime=" + (end - 1) + "&limit=" + limit);
+    if (bars.length > limit || !bars.every(b => Array.isArray(b) && b.length >= 7)) throw new SourceError("markPriceKlines", 200);
+    return { op, symbol, start, end, bars: bars.map(b => b.slice(0, 7)) };
+  }
   if (!portfolios.has(id)) return;
   const single = op === "history" && only(input, ["op","id","pageNumber"]) &&
     Number.isSafeInteger(pageNumber) && pageNumber > 0 && pageNumber <= 999999;

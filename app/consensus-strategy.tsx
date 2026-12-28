@@ -7,7 +7,7 @@ import { costPrice, reachedLevel } from "../lib/consensus-view";
 import { fullNumber, percent, percentagePoints, sharePercent } from "../lib/numbers";
 import { useLanguage } from "./language";
 
-const labels = {
+export const labels = {
   strong_long: "做多", mild_long: "轻仓做多", strong_short: "做空", mild_short: "轻仓做空",
   conflict_watch: "分歧观望", insufficient: "观望",
 };
@@ -43,7 +43,7 @@ function Parameters({ r }: { r: Recommendation }) {
 function Reasons({ r, mix, yesterday }: { r?: Recommendation; mix: string; yesterday: boolean }) {
   const { t, language } = useLanguage();
   const en = language === "en";
-  const watch = r?.expectedWinRate == null;
+  const watch = r?.confidenceScore == null;
   const conflict = r?.action === "conflict_watch";
   const deviation = r?.deviationPct;
   const factors = r && [
@@ -86,7 +86,7 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
   const [open, setOpen] = useState(false);
   const action = r?.action ?? "insufficient";
   const label = t(labels[action]);
-  const rate = r?.expectedWinRate != null ? r.expectedWinRate + "%" : "—";
+  const score = r?.confidenceScore != null ? r.confidenceScore + t("分") : "—";
   useLayoutEffect(() => {
     if (!open) return;
     const card = tip.current!, button = trigger.current!;
@@ -112,7 +112,7 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
   return <div className="strategy" data-action={action} onPointerLeave={e => {
     if (e.pointerType === "mouse" && !pinned.current) tip.current?.hidePopover?.();
   }}>
-    <span className="strategy-pill">{label} · {rate}</span>
+    <span className="strategy-pill">{label} · {score}</span>
     <button type="button" className="strategy-info" ref={trigger} popoverTarget={id} popoverTargetAction="show"
       aria-label={name + " · " + t("策略参考")} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
       // Closing a card can expose another info button under a stationary pointer.
@@ -126,13 +126,13 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
       {open && <>
         <div className="strategy-head">
           <h3 id={id + "-title"}>{name} · {label}</h3>
-          <span className="strategy-pill">{t("预期参考胜率")} {rate}</span>
+          <span className="strategy-pill">{t("共识置信评分")} {score}</span>
           <button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label={t("关闭")}>
             <X size={16} aria-hidden="true" /></button>
         </div>
-        {r?.expectedWinRate != null ? <Parameters r={r}/> : <p>{t("空仓观望")}</p>}
+        {r?.confidenceScore != null ? <Parameters r={r}/> : <p>{t("空仓观望")}</p>}
         <Reasons r={r} mix={mix} yesterday={yesterday}/>
-        <footer>{t("统计模型基于历史胜率、仓位、杠杆与平仓分布估算，仅作客观参考，不构成投资建议。")}</footer>
+        <footer>{t("评分衡量共识强度，不代表获胜概率。65 分起可评为强信号，仍受样本、杠杆和追单限制。仅供参考，不构成投资建议。")}</footer>
       </>}
     </div>
   </div>;

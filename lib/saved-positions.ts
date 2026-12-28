@@ -42,7 +42,7 @@ function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): 
   };
 }
 
-async function readSavedPositions(): Promise<SavedPositions> {
+export async function readSavedPositions(): Promise<SavedPositions> {
   if (!databaseAvailable()) return {};
   const exchange = await readTraderArchiveProgress().catch(() => null);
   const positions: SavedPositions = {};
@@ -66,37 +66,37 @@ export async function savedPositions(cache?: SnapshotCache) {
   return saved;
 }
 
-export async function savedTraderCloses(accounts: Profile[], now: number): Promise<Settlement[]> {
+export async function savedTraderCloses(accounts: Profile[], now: number, live = false): Promise<Settlement[]> {
   if (!databaseAvailable()) return [];
   const keys = accounts.map(p => p.key);
   const from = beijingMidnight(now) - 1 - traderStatsDays * dayMs;
-  const key = `positions/trader-samples/consensus/${from}/${keys.join(",")}`;
+  const key = `positions/trader-samples/consensus-v2/${from}/${keys.join(",")}`;
   const cache = getCache();
-  const saved = await cache.get(key);
+  const saved = !live && await cache.get(key);
   if (saved && saved.at <= now) return saved.rows;
   const [profile] = accounts;
   if (profile.platform === "币安" && profile.source === "leader" && !usesBinanceHistory(profile)) {
     const { snapshot } = await readStored<BookReading>(tradeBookKey(profile.key));
-    if (snapshot && Math.abs(now - snapshot.checkedAt) < traderCheckMaxAge &&
+    if (snapshot && snapshot.checkedAt <= now && now - snapshot.checkedAt < traderCheckMaxAge &&
         (snapshot.completePeriods || snapshot.periods.some(p => p.closedAt && p.closedAt <= from))) {
       const closed = snapshot.periods.filter(p => p.closedAt && p.closedAt >= from);
       if (closed.every(p => p.id) && new Set(closed.map(p => p.id)).size === closed.length) {
-        const rows = closed.map(p => ({ ...p, source: "币安仓位历史" as const }));
-        await cache.set(key, { at: now, rows }, { ttl: 120 });
+        const rows = closed.map(p => ({ ...p, seenAt: snapshot.checkedAt, source: "币安仓位历史" as const }));
+        if (!live) await cache.set(key, { at: now, rows }, { ttl: 120 });
         return rows;
       }
     }
   }
-  // Reuse the bounded trader queries without the 90-day signal join.
+  // A late settlement cannot enter an earlier decision, even if it closed inside the window.
   const start = new Date(from).toISOString(), end = new Date(now).toISOString();
   const sqlite = d1();
-  const events = await (sqlite ? sqlite.query(publicStatement(keys.length === 1 ? "traderTopicSamples" : "traderTopicPair",
-    ...keys, d1Timestamp(start), d1Timestamp(end), d1Timestamp(start), null)) : db()`
-    SELECT source, event->'close' AS closed FROM position_events
+  const events = await (sqlite ? sqlite.query(publicStatement("consensusEvents",
+    JSON.stringify(keys), d1Timestamp(start), d1Timestamp(end), d1Timestamp(end))) : db()`
+    SELECT source, recorded_at, event->'close' AS closed FROM position_events
     WHERE account_key = ANY(${keys}::text[]) AND source_event_id IS NOT NULL AND kind = 'close'
-      AND event_at BETWEEN ${start}::timestamptz AND ${end}::timestamptz AND event ? 'close'`);
-  const rows = events.map(row => ({ ...d1Json(row.closed), source: row.source }));
-  await cache.set(key, { at: now, rows }, { ttl: 120 });
+      AND event_at BETWEEN ${start}::timestamptz AND ${end}::timestamptz AND recorded_at<=${end}::timestamptz AND event ? 'close'`);
+  const rows = events.map(row => ({ ...d1Json(row.closed), source: row.source, seenAt: Date.parse(row.recorded_at) }));
+  if (!live) await cache.set(key, { at: now, rows }, { ttl: 120 });
   return rows;
 }
 

@@ -53,7 +53,7 @@ test("consensus details and share links use the selected snapshot, per-account r
   const item = current.instruments[0];
   assert.deepEqual(item.traders[0], {
     accountSlug: "aoying", accountKey: "aoying-okx", traderName: "熬鹰", exchange: "OKX", side: "short",
-    entryPrice: 48800, markPrice: 49000, currency: "USDT", unrealizedPnl: -200, positionRatio: .125,
+    contract: "BTCUSDT", entryPrice: 48800, markPrice: 49000, currency: "USDT", unrealizedPnl: -200, positionRatio: .125,
     leverage: null, takeProfitPrice: null, stopLossPrice: null,
     ratioEstimated: true, isEstimated: false, openedAt: short.openedAt, updatedAt: iso(now - 90_000),
   });
@@ -262,14 +262,14 @@ const signal = (side, rows, a = sampleStats, b = a) => consensusRecommendation({
 test("independent size weights, neutral missing ratios, estimated discount and one vote per trader", () => {
   const score = (positionRatio, isEstimated = false) => signal("long", voters("long", { positionRatio, isEstimated }));
   const tiny = score(.019), normal = score(.02), large = score(.101), missing = score(null);
-  assert.deepEqual([tiny.expectedWinRate, normal.expectedWinRate, large.expectedWinRate], [63, 68, 71]);
-  assert.equal(score(.10).expectedWinRate, normal.expectedWinRate);
-  assert.equal(missing.expectedWinRate, normal.expectedWinRate);
+  assert.deepEqual([tiny.confidenceScore, normal.confidenceScore, large.confidenceScore], [62, 67, 70]);
+  assert.equal(score(.10).confidenceScore, normal.confidenceScore);
+  assert.equal(missing.confidenceScore, normal.confidenceScore);
   assert.equal(missing.hasMissingPositionRatio, true);
   assert.equal(missing.avgPositionRatio, null);
   assert.equal(large.hasMissingPositionRatio, false);
   assert.equal(large.avgPositionRatio, .101);
-  assert.equal(score(.05, true).expectedWinRate, tiny.expectedWinRate);
+  assert.equal(score(.05, true).confidenceScore, tiny.confidenceScore);
   const rows = voters("long");
   assert.deepEqual(signal("long", [...rows, rows[0]]), signal("long", rows));
   assert.equal(signal("long", [rows[0], rows[0]]).action, "insufficient");
@@ -345,7 +345,7 @@ test("few losses trigger a bounded hard stop without inventing missing targets o
   for (const [gain, stop] of [[.01, .015], [.03, .02], [.12, .03]]) {
     for (const side of ["long", "short"]) {
       const result = signal(side, voters(side), { ...stats, profits: [gain] });
-      assert.equal(result.expectedWinRate, 82);
+      assert.equal(result.confidenceScore, 82);
       assert.equal(result.holdRiskWarning, true);
       assert.equal(result.sl.source, "hard_stop");
       assert.equal(result.sl.price, 100 + (side === "long" ? -stop : stop) * 100);
@@ -355,7 +355,7 @@ test("few losses trigger a bounded hard stop without inventing missing targets o
   const noEntry = signal("long", voters("long", { entryPrice: null }));
   const legacy = consensusRecommendation({ long: 2, short: 0, both: 0 });
   for (const row of [missing, noEntry, legacy]) assert.deepEqual([row.tp, row.sl, row.holdRiskWarning], [null, null, false]);
-  assert.deepEqual([legacy.action, legacy.suggestedLeverage, legacy.expectedWinRate], ["insufficient", null, null]);
+  assert.deepEqual([legacy.action, legacy.suggestedLeverage, legacy.confidenceScore], ["insufficient", null, null]);
 });
 
 test("archive to strategy card uses public settlements once, keeps yesterday independent and returns no raw history", async t => {
@@ -385,10 +385,10 @@ test("archive to strategy card uses public settlements once, keeps yesterday ind
       closed: time, avgCost: "100", avgClosePrice: "105", closingPnl: "5", leverage: "10" },
   ] } });
   feed.run(tradeBookKey("liuyuan"), marketJson({ state: "fresh", snapshot: { periods, completePeriods: true, checkedAt: time } }));
-  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES(?,?,?,'close',?,?)");
+  const insert = db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,recorded_at,event) VALUES(?,?,?,'close',?,?,?)");
   for (let i = 1; i <= 15; i++) {
     const close = { closedAt: end - i, pnl: 10, leverage: 6, roi: .18 };
-    insert.run("aoying-okx", okx.source, String(i), d1Timestamp(iso(close.closedAt)), marketJson({ close }));
+    insert.run("aoying-okx", okx.source, String(i), d1Timestamp(iso(close.closedAt)), d1Timestamp(iso(close.closedAt)), marketJson({ close }));
   }
   const { snapshot: result } = await withD1(client, () => readConsensus(time));
   const current = result.current.recommendations.BTC, previous = result.yesterday.recommendations.BTC;
@@ -396,4 +396,53 @@ test("archive to strategy card uses public settlements once, keeps yesterday ind
   assert.deepEqual([current.tp.price, current.tp.source, current.sl.price], [106.12345, "exchange_public", 97]);
   assert.deepEqual([previous.total, previous.traderLeverageRange, previous.tp.price], [15, [6, 6], 103]);
   assert.doesNotMatch(JSON.stringify(result), /"profits"|"losses"|"periods"/);
+});
+
+test("65 is the confidence cutoff, and late reports cannot change a past signal", () => {
+  const rows = voters("long");
+  for (const [wins, total, score, action] of [[8,11,64,"mild_long"],[10,14,65,"strong_long"]]) {
+    const r = signal("long", rows, {...sampleStats,wins,total});
+    assert.deepEqual([r.confidenceScore,r.action],[score,action]);
+    assert.ok(!("expectedWinRate" in r));
+  }
+  const late = {source:"币安仓位历史", closedAt:now-1000, seenAt:now+1, leverage:20, pnl:1, entry:100, price:101};
+  assert.deepEqual(consensusHistory([late],now),consensusHistory([],now));
+  assert.equal(consensusHistory([late],now+1).total,1);
+});
+
+test("closed minute bars give independent TP and SL timestamps and fixed horizon returns", async () => {
+  const {closedBars,advanceSignal,signalReturn,firstTouch,minute} = await import("../lib/consensus-tracking.ts");
+  const start = Math.floor(now/minute)*minute;
+  const minuteBar = (t, high="101",low="99",close="100")=>[t,"100",high,low,close,"0",t+minute-1];
+  const finish = start+minute;
+  for(const rows of [[],[minuteBar(start+minute)],[minuteBar(start,"0")],[minuteBar(start,"101","102")],
+    [minuteBar(start,"NaN")],[[...minuteBar(start).slice(0,6),finish]]])
+    assert.throws(()=>closedBars(rows,start,finish,finish));
+  assert.throws(()=>closedBars([minuteBar(start)],start,finish,finish-1));
+  assert.throws(()=>closedBars([minuteBar(start),minuteBar(start)],start,finish+minute,finish+minute));
+  for(const sign of [1,-1]){
+    const r={action:sign>0?"strong_long":"mild_short",entry_at:start,next_at:start,tp:100+sign*3,sl:100-sign*3,progress:{}};
+    const single=closedBars([minuteBar(start,"103","97")],start,finish,finish);
+    assert.equal(firstTouch({progress:advanceSignal(r,100,single)}),"both");
+    assert.equal(advanceSignal(r,r.tp,single).tp,"passed");
+    assert.equal(advanceSignal({...r,tp:100},null,single).tp,"passed");
+    assert.equal(advanceSignal({...r,sl:null},100,single).sl,undefined);
+    for(let n=0;n<1440;n+=240){
+      const raw=Array.from({length:240},(_,i)=>{
+        const t=start+(n+i)*minute;
+        return n+i===10?minuteBar(t,"103"):n+i===23?minuteBar(t,"101","97"):
+          minuteBar(t,"101","99",i===239?(n===480?"99":"101"):"100");
+      });
+      const end=r.next_at+240*minute;
+      r.progress=advanceSignal(r,100,closedBars(raw,r.next_at,end,end));
+      r.next_at=end;
+      assert.equal(firstTouch(r),sign>0?"TP":"SL");
+      assert.equal(r.progress.tp.at,start+(sign>0?10:23)*minute);
+      assert.equal(r.progress.sl.at,start+(sign>0?23:10)*minute);
+      for(const h of [4,12,24]){
+        if(n+240<h*60)assert.equal(signalReturn(r,h),null);
+        else assert.ok(Math.abs(signalReturn(r,h)-sign*(h===12?-.01:.01))<1e-10);
+      }
+    }
+  }
 });

@@ -3,7 +3,7 @@ import type { ConsensusTrader } from "./consensus.ts";
 import { calcEntryPriceDeviation, type Position, type Snapshot } from "./model.ts";
 import { binanceSignalSource, traderStatsDays } from "./trader-stats.ts";
 
-export type Settlement = Pick<Position, "closedAt" | "source"> & Partial<Pick<Position, "leverage" | "entry" | "price" | "pnl" | "roi">>;
+export type Settlement = Pick<Position, "closedAt" | "source"> & Partial<Pick<Position, "leverage" | "entry" | "price" | "pnl" | "roi">> & { seenAt?: number };
 const positive = (x: number | null | undefined): x is number => x != null && Number.isFinite(x) && x > 0;
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 const sum = (values: number[]) => values.reduce((total, x) => total + x, 0);
@@ -22,7 +22,8 @@ function median(values: number[]) {
 export function consensusHistory(rows: Settlement[], asOf: number, counts?: Snapshot["closed30d"]) {
   const leverages: number[] = [], profits: number[] = [], losses: number[] = [];
   let wins = 0, total = 0;
-  for (const { closedAt, source, entry, price, leverage, pnl, roi } of rows) {
+  for (const { seenAt, closedAt, source, entry, price, leverage, pnl, roi } of rows) {
+    if (seenAt != null && !(seenAt <= asOf)) continue;
     if (!positive(closedAt) || closedAt < asOf - traderStatsDays * dayMs || closedAt > asOf) continue;
     if (positive(leverage)) leverages.push(leverage);
     // A monitored close has a last mark and floating P&L, never a settlement.
@@ -99,7 +100,7 @@ export function consensusRecommendation(item: Instrument, history: Record<string
   const aligned = scores.filter(s => s.side === side);
   const smoothedRate = mean(aligned.map(s => s.p));
   const logOdds = sum(scores.map(s => s.side === side ? s.odds : -s.odds)) / Math.sqrt(scores.length || 1);
-  const probability = clamp(1 / (1 + Math.exp(-logOdds)), .5, .82);
+  const score = Math.floor(clamp(100 / (1 + Math.exp(-logOdds)), 50, 82));
   const avgEntry = mean(leading.map(v => mean(v.rows.map(r => r.entryPrice))));
   const markPrice = rows.filter(r => positive(r.markPrice)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]?.markPrice ?? null;
   const deviation = calcEntryPriceDeviation(side, avgEntry, markPrice);
@@ -112,10 +113,10 @@ export function consensusRecommendation(item: Instrument, history: Record<string
     !rows.some(r => positive(r.entryPrice) || positive(r.markPrice) || positive(r.leverage) || positive(r.positionRatio));
   const watch = conflict ? "conflict_watch" : incomplete || leading.length < 2 || !aligned.length || logOdds <= 0
     ? "insufficient" : null;
-  const strong = !watch && aligned.length >= 2 && probability >= .65 && !chasing && !highLeverageWarning;
+  const strong = !watch && aligned.length >= 2 && score >= 65 && !chasing && !highLeverageWarning;
   const action = watch ?? (strong ? `strong_${side}` as const : `mild_${side}` as const);
   return {
-    action, expectedWinRate: watch ? null : Math.round(probability * 100), total, wins, smoothedRate,
+    action, confidenceScore: watch ? null : score, total, wins, smoothedRate,
     covered: aligned.length, participants: leading.length,
     avgEntry, markPrice, deviationPct: deviation ? (side === "long" ? -1 : 1) * deviation.advantagePct : null, chasing,
     suggestedPosition: watch ? "空仓观望" : strong ? "常规 3–8%" : "轻仓试探 1–3%",
