@@ -6,6 +6,7 @@ import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
 import { GET as timeline } from "../../app/api/trader-timeline/route.ts";
 import { GET as activity } from "../../app/api/activity/route.ts";
+import { POST as telemetry } from "../../app/api/telemetry/route.ts";
 import { withD1 } from "../../lib/d1.ts";
 import { getBotType } from "next/dist/shared/lib/router/utils/is-bot.js";
 
@@ -61,6 +62,15 @@ export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === "/api/telemetry") {
+      if (request.method !== "POST") return reject(405);
+      if (env.PRODUCT_ANALYTICS === "off" || request.headers.get("Origin") !== url.origin) return reject(204);
+      try {
+        const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+        if (env.TELEMETRY_LIMIT && !(await env.TELEMETRY_LIMIT.limit({ key })).success) return reject(204);
+        return await telemetry(request);
+      } catch { return reject(204); }
+    }
     if (path === "/admin" || path.startsWith("/api/admin/")) {
       if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
         if (request.method !== "GET" && request.method !== "HEAD") return reject(403);

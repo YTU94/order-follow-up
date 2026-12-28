@@ -1,4 +1,6 @@
 -- Private, read-only D1 report. Calendar days in Asia/Shanghai (UTC+8).
+-- trader_switch, cta_click and Telegram link attribution are historical.
+-- For new clicks, filter Workers Logs by logType = ux_event and group by event.
 -- A day counts once per visitor. Acquisition device stays fixed for cohorts.
 WITH active AS (
   SELECT DISTINCT visitor_key,date(substr(occurred_at,1,19),'+8 hours') AS day FROM product_events

@@ -13,7 +13,21 @@
 - 币安公开查询由[独立 Node.js 服务](../../services/binance-reader/)执行，固定签名 POST /api/binance。Collector 负责分页校验、增量合并、仓位推算及归档。Private 使用单独的查询密钥核验交易员，验证码、唯一性、计数和 OKX 仍由 Private 处理。读取失败保留上次快照并标记延迟。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
 - Telegram 回调固定为 `${SITE_URL}/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
-- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。自定义事件和转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
+- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。原有页面浏览、功能曝光和业务转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
+
+## 重点操作日志
+
+访客允许匿名统计后，每次点击通过 `sendBeacon` 发送一次同源 JSON 到 `POST /api/telemetry`。网页 Worker 直接校验并输出结构化日志，不访问私有服务或 D1。请求体上限 1024 字节，每个 Cloudflare 节点按来源 IP 每分钟限 60 次。非法、超限和正常 POST 均返回 204。拒绝、撤回或排除设备后停止发送。
+
+在网页 Worker 的 Observability → Query Builder 中筛选 `logType = ux_event`，选择 Count 并按 `event` 分组。可进一步按 `trader`、`symbol`、`exchange`、`location`、`path` 或 `lang` 拆分。只统计点击次数，无法据此计算独立访客、实际成交或订阅成功率。网页 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) 采样率为 100%，Traces 保留 10%，查询参数继续脱敏。
+
+| 事件 | 入口和维度 |
+| --- | --- |
+| `switch_trader` | 关注账户、公开动态。采用公开交易员 slug，切换具体账户时附交易所 |
+| `consensus_drilldown`、`copy_consensus_summary` | 打开标的明细、复制共识摘要，按标的区分 |
+| `generate_report` | 共识卡片、共识弹窗、账户持仓或收益、单仓和仓位变动。只附入口对应的交易员和标的 |
+| `cta_exchange_click`、`copy_ref_code` | 仓位行、页脚交易所链接及复制邀请码。无标的时省略币种，不记录邀请码或外链 |
+| `tg_subscribe_click` | 顶部 TG、订阅异动、通知页频道和机器人、数据来源页官方频道。排除讨论组和账号登录 |
 
 ## 功能巡检
 

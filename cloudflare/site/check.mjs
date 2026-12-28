@@ -1,4 +1,5 @@
 import { siteUrl } from "../../lib/site-config.ts";
+import { withD1 } from "../../lib/d1.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
@@ -18,6 +19,55 @@ test("public HTTP pages redirect to their HTTPS equivalent without losing accoun
   }
 });
 const send = (path, init, env = {}) => worker.fetch(new Request(host + path, init), env);
+
+test("telemetry logs only bounded public actions, without D1 or upstream services", async t => {
+  const log = t.mock.method(console, "log", () => {});
+  const unexpected = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected I/O"); });
+  const db = { query: unexpected, batch: unexpected, prepare: unexpected };
+  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: db, D1_DB: db, PRIVATE_API: { fetch: unexpected } };
+  const path = "/api/telemetry";
+  assert.equal((await send(path, {}, env)).status, 405);
+  async function post(body, headers = {}, overrides = {}) {
+    const response = await withD1(db, () => send(path, { method: "POST", body,
+      headers: { origin: host, "Content-Type": "application/json", ...headers } }, { ...env, ...overrides }));
+    assert.equal(response.status, 204);
+    assert.equal(response.body, null);
+  }
+  const page = { path: "/trader/shuangfantian", lang: "zh" };
+  const actions = [
+    { event: "switch_trader", trader: "aoying", exchange: "okx" },
+    { event: "consensus_drilldown", symbol: "BTC" },
+    { event: "copy_consensus_summary", symbol: "ZEC" },
+    { event: "generate_report", location: "consensus_card" },
+    { event: "generate_report", location: "consensus_modal", symbol: "ETH" },
+    { event: "generate_report", location: "account_positions", trader: "sky" },
+    { event: "generate_report", location: "position_row", trader: "shuangfantian", symbol: "1000PEPE" },
+    { event: "cta_exchange_click", location: "position_row", symbol: "BTC", exchange: "binance" },
+    { event: "cta_exchange_click", location: "footer", exchange: "okx" },
+    { event: "copy_ref_code", exchange: "binance" },
+    { event: "tg_subscribe_click", location: "hero", lang: "en", path: "/" },
+  ];
+  for (const action of actions) await post(JSON.stringify({ ...page, ...action }));
+  const good = JSON.stringify({ ...page, ...actions[1] });
+  await post(good.padEnd(1024));
+  await post(good.padEnd(1025));
+  await post(good, { "content-length": "1025" });
+  await post(good, { "content-type": "text/plain" });
+  await post(good, { origin: "https://other.test" });
+  await post(good, {}, { PRODUCT_ANALYTICS: "off" });
+  await post(good, {}, { TELEMETRY_LIMIT: { limit: async () => ({ success: false }) } });
+  for (const body of ["{", "null", "[]", "true", "{}"]) await post(body);
+  for (const invalid of [{ event: "view" }, { event: "switch_trader", trader: "unknown" },
+    { event: "generate_report", location: "position_row" }, { event: "tg_subscribe_click", location: "private" },
+    { event: "copy_ref_code", exchange: "other" }]) await post(JSON.stringify({ ...page, ...invalid }));
+  for (const invalid of [{ path: "/?secret=1" }, { path: "/admin" },
+    { lang: "fr" }, { symbol: ["ETH"] }, { symbol: "BTC\n" }, { symbol: "A".repeat(49) },
+    { symbol: null }, { symbol: undefined }, { exchange: "okx" }, { logType: "override" }, { userId: "secret" }])
+    await post(JSON.stringify({ ...page, ...actions[1], ...invalid }));
+  assert.deepEqual(log.mock.calls.map(call => call.arguments),
+    [...actions, actions[1]].map(action => [{ logType: "ux_event", ...page, ...action }]));
+  assert.equal(unexpected.mock.callCount(), 0);
+});
 
 test("the second hostname never dispatches jobs, webhooks, cross-site writes or arbitrary routes", async t => {
   const upstream = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected request"); });

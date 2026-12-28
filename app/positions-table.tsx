@@ -4,7 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useId, useRef, useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
-import type { Profile } from "../lib/catalog";
+import { traderSlug, type Profile } from "../lib/catalog";
 import { assetOf, binanceReplaySource, calcEntryPriceDeviation, marginShare, type Position, type Snapshot, type Source } from "../lib/model";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { followTarget } from "../lib/position-follow";
@@ -120,7 +120,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
                   account: profile.key, feed: history ? "history" : "current", instrument: row.instrument,
                   side: row.side ?? "unknown", id: row.id, source: origin,
                 }) })}><ChartNoAxesCombined size={14} aria-hidden="true" />{t("持仓过程")}</button>
-              <ReportButton report={{
+              <ReportButton context={{ location: "position_row", trader: traderSlug(profile), symbol: coin }} report={{
                 account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
                 label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
                 detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), stale && t("上次快照")].filter(Boolean).join(" · "),

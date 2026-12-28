@@ -12,6 +12,7 @@ export const viewport = { viewportFit: "cover" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  referrer: "strict-origin",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

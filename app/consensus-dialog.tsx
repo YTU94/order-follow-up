@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Copy, X } from "lucide-react";
+import { trackEvent } from "../lib/analytics/client";
 import type { Consensus, ConsensusTrader } from "../lib/consensus";
 import { consensusDetailView, costPrice } from "../lib/consensus-view";
 import { calcEntryPriceDeviation } from "../lib/model";
@@ -80,6 +81,7 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
     onClose();
   }
   async function copySummary() {
+    trackEvent({ event: "copy_consensus_summary", symbol: instrument });
     try {
       await navigator.clipboard.writeText(caption);
       setCopy("done");
@@ -121,7 +123,8 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
           <span role="status">{t(copy === "done" ? "已复制" : "复制共识摘要")}</span>
         </button>
         {topic && <Link className="report-trigger" prefetch={false} href={topicPath(topic)}>{t("查看专题页")}<ArrowRight size={15} /></Link>}
-        {!refreshFailed && <ReportButton report={report} label={t(yesterday ? "生成昨日战报" : "生成今日战报")} />}
+        {!refreshFailed && <ReportButton context={{ location: "consensus_modal", symbol: instrument }}
+          report={report} label={t(yesterday ? "生成昨日战报" : "生成今日战报")} />}
       </footer>
       {copy === "manual" && <div className="report-caption">
         <span role="status">{t("可选中下方文案手动复制。")}</span>
