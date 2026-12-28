@@ -1,15 +1,16 @@
 import { usesBinanceHistory } from "../../lib/catalog.ts";
 import { binanceHistory, binanceHistoryPage, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "../../lib/binance.ts";
-import { binancePeriods, binanceTrades, tradeBookKey } from "../../lib/copy-trades.ts";
+import { binancePageLimit, binancePeriods, binanceTrades, tradeBookKey } from "../../lib/copy-trades.ts";
 import { fromTicks, restoreMarketData } from "../../lib/market-storage.ts";
 import { publicStatement } from "../../lib/d1-public.ts";
 import { readBinance } from "../../lib/binance-reader.mjs";
 
 const envelope = data => ({ code:"000000", success:true, data });
 
-function pages(data, replay, orders) {
+function pages(data, profile, orders) {
+  const replay = usesBinanceHistory(profile);
   const total = data?.[0]?.total;
-  const count = replay && (orders || total <= 600) ? Math.max(1, Math.min(3, Math.ceil(total / 200))) : 1;
+  const count = replay ? Math.max(1, Math.min(binancePageLimit(profile), Math.ceil(total / 200))) : 1;
   if (!Array.isArray(data) || data.length !== count) throw Error("incomplete pages");
   const rows = [];
   for (const [index, part] of data.entries()) {
@@ -27,7 +28,7 @@ function pages(data, replay, orders) {
   return rows;
 }
 
-// Decode only compared fields. A book can contain 600 orders plus 600 periods.
+// Decode only compared fields.
 function value(row, key) {
   const units = row._units?.[key];
   return units ? fromTicks(units) : row[key];
@@ -76,9 +77,9 @@ export function compare(profile, sample, baseline, progress, now = Date.now()) {
   const current = progress?.current;
   if (!saved || !Number.isSafeInteger(saved.checkedAt) || !current?.snapshot) throw Error("missing baseline");
   const replay = !!profile.reconstructPositions;
-  const trades = pages(sample.orders, usesBinanceHistory(profile), true);
-  const periods = pages(sample.periods, usesBinanceHistory(profile), false);
-  const book = { trades, periods, checkedAt:sample.sampledAt, completePeriods:periods.length === sample.periods[0].total };
+  const trades = pages(sample.orders, profile, true);
+  const periods = pages(sample.periods, profile, false);
+  const book = { trades, periods, checkedAt:sample.sampledAt, orderTotal:sample.orders[0].total, periodTotal:sample.periods[0].total, completePeriods:periods.length === sample.periods[0].total };
   const orders = difference(trades, saved.trades, tradeKeys);
   const history = difference(periods, saved.periods, periodKeys);
   const source = current.snapshot;

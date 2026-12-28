@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { verify } from "./worker.mjs";
 
 const [, , check, sha, version] = process.argv;
-if (!["archive", "collectors", "polls"].includes(check)) throw Error("Expected archive, collectors or polls");
+if (!["archive", "collectors", "traders", "polls"].includes(check)) throw Error("Expected archive, collectors, traders or polls");
 if (sha || version) {
   if (check !== "polls" || !/^[0-9a-f]{40}$/.test(sha) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(version)) {
     throw Error("Expected a full commit and Worker version");

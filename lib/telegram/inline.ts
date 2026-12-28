@@ -1,5 +1,5 @@
 import { profiles, type Profile } from "../catalog.ts";
-import { assetOf, type Position } from "../model.ts";
+import { assetOf, binanceReplaySource, type Position } from "../model.ts";
 import { fullNumber } from "../numbers.ts";
 import { savedPositionCacheSeconds, savedPositions, type SavedPositions, type SnapshotCache } from "../saved-positions.ts";
 import { pageHref } from "../site.ts";
@@ -43,7 +43,9 @@ function article(profile: Profile, position: SavedPositions[string], symbol: str
   const lines = [title];
   if (rows && Number.isFinite(observedAt)) {
     const selected = symbol ? rows.filter(row => assetOf(row.instrument.toUpperCase()) === symbol || contractKey(row.instrument) === contractKey(symbol)) : rows;
-    const result = selected.length ? `${symbol ? symbol + " " : ""}公开仓位 ${selected.length} 笔` :
+    const replay = position?.source === binanceReplaySource;
+    const result = replay ? (selected.length ? `推算仓位 ${selected.length} 笔` : "暂无可推算仓位，无法确认空仓") :
+      selected.length ? `${symbol ? symbol + " " : ""}公开仓位 ${selected.length} 笔` :
       symbol ? `快照中无 ${symbol} 公开仓位` : "快照中无公开仓位";
     const status = stale ? "数据延迟 · 上次快照" : "最近公开快照";
     description = `${status} · ${result}`;

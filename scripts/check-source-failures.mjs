@@ -224,3 +224,21 @@ test("Trader health separates queue liveness from sample age, history failures a
   p.checkedAt = stamp();
   await check(true);
 });
+
+test("onboarding distinguishes a new heartbeat from a new sample and rejects partial coverage", async () => {
+  const { checkSample, advanced } = await import("./verify-trader.mjs");
+  const { traderSummary } = await import("../lib/trader-archive.ts");
+  const p = profiles.find(p=>p.key==="smartstar1");
+  const tasks = [{job:p.key,bookAt:stamp(),historyAt:stamp(),problems:[]}];
+  const coverage = {orders:81,orderTotal:81,periods:25,periodTotal:25,completePeriods:true,completeOrders:true};
+  const account = {ready:true,snapshots:1,currentState:"fresh",checkedAt:stamp(),sampledAt:stamp(),
+    history:"fresh",historyCheckedAt:stamp(),source:"币安成交推算",coverage};
+  const first = checkSample(p,account,tasks,now);
+  assert.ok(!advanced(first,{...first,checkedAt:stamp(-60000)}));
+  assert.ok(advanced(first,Object.fromEntries(Object.keys(first).map(k=>[k,stamp(-120000)]))));
+  for (const fields of [{orderTotal:801},{completePeriods:false},{missingPrices:1},{pending:1}]) {
+    assert.throws(()=>checkSample(p,{...account,coverage:{...coverage,...fields}},tasks,now));
+  }
+  const current = {state:"fresh",snapshot:{source:account.source,updatedAt:new Date(Date.now()-traderCheckMaxAge).toISOString()}};
+  assert.equal(traderSummary({checkedAt:new Date().toISOString(),current}).current.state,"stale");
+});

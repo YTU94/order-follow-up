@@ -5,6 +5,10 @@
 - 常规标题区复用 `DashboardHero`，首个内容区用 `dashboard-section` 控制间距。沿用全局内容宽度、留白、颜色变量和 `panel` 卡片样式，业务页面只定义内部布局。公开动态沿用现有紧凑标题区。
 - 移动端沿用 `app/mobile.css` 的断点和「更多」菜单、`MobileNav` 底栏。改动菜单后核对桌面和手机中英文界面，检查当前项、直达链接、页面操作以及窄屏溢出。
 
+## 新增关注交易员
+
+每次新增交易员、增加平台账户或切换仓位来源时，先读并执行[新增交易员流程](TRADER_ONBOARDING.md)。逐户核对身份、基线、仓位证据、历史和通知。正式站运行 `node scripts/verify-trader.mjs <key>` 完整验收，记录两次不同采样、字段覆盖和次日日归档状态。未完成的验收单独标明。
+
 ## 迭代开发与合并
 
 采用 [GitHub Flow](https://docs.github.com/zh/get-started/using-github/github-flow)。`main` 是唯一主干，始终保持可发布。首次克隆执行 `git config --local core.hooksPath .githooks`。

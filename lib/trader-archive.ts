@@ -218,11 +218,22 @@ export async function readTraderArchiveHealth() {
       ? "stale" : current?.state ?? "unavailable";
     // Position collection advances checkedAt even when a history refresh fails or isn't due.
     const historyState = history ? savedHistoryState(history, history.updatedAt) : "unavailable";
-    const currentReady = currentState === "fresh" && totals?.snapshots || profile.source === "binance" && currentState === "unsupported";
+    const replay = current?.snapshot?.replay;
+    const coverage = replay && {
+      orders: replay.orders, orderTotal: replay.orderTotal, completeOrders: replay.completeOrders,
+      periods: replay.periods, periodTotal: replay.periodTotal, completePeriods: replay.completePeriods,
+      missingPrices: replay.missingPrices, pending: replay.pending,
+      directions: current.snapshot!.positions.length,
+      withQuantity: current.snapshot!.positions.filter(p => p.quantity !== null).length,
+    };
+    const covered = current?.snapshot?.source !== binanceReplaySource ||
+      (coverage?.completePeriods && coverage.completeOrders && !coverage.missingPrices);
+    const currentReady = currentState === "fresh" && totals?.snapshots && covered ||
+      profile.source === "binance" && currentState === "unsupported";
     const ready = Boolean(alive && currentReady &&
       (!hasHistory(profile) || (history?.ready && historyState === "fresh")));
     return [profile.key, {
-      ready, alive, checkedAt, sampledAt, currentState, source: current?.snapshot?.source ?? null,
+      ready, alive, checkedAt, sampledAt, currentState, coverage, source: current?.snapshot?.source ?? null,
       snapshots: totals?.snapshots ?? 0, events: totals?.events ?? 0, closes: totals?.closes ?? 0,
       history: hasHistory(profile) ? historyState : "unsupported",
       historyCheckedAt: history?.checkedAt ?? null,
@@ -287,7 +298,9 @@ function currentReading(progress?: TraderArchiveProgress | null): Reading {
   if (!progress) return unavailable;
   const current = progress.current;
   if (!current.snapshot) return current;
-  return { state: expired(progress.checkedAt) ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
+  const stale = expired(progress.checkedAt) ||
+    (current.snapshot.source === binanceReplaySource && expired(current.snapshot.updatedAt));
+  return { state: stale ? "stale" : current.state, snapshot: { ...current.snapshot, storage: databaseStorage() } };
 }
 
 function historyState(progress?: TraderArchiveProgress | null): State {

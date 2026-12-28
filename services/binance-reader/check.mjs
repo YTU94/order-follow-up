@@ -118,3 +118,19 @@ test("history-only portfolios paginate orders without requesting hidden holdings
   assert.equal(r.status,200);
   assert.deepEqual(calls,["detail","order-history","order-history","position-history","position-history","performance"]);
 });
+
+test("only incremental replay can request bounded extra public marks", async () => {
+  const replayId = [...portfolios].find(([,v])=>v==="replay")[0];
+  const query = { op:"snapshot", id:replayId, size:20, symbols:["CLUSDT"] };
+  const send = async url => {
+    if (url.includes("detail?")) return ok({...detail,leadPortfolioId:replayId,positionShow:false});
+    if (url.endsWith("premiumIndex")) return Response.json(["BTCUSDT","CLUSDT","ETHUSDT"].map(symbol=>({symbol,markPrice:"1",extra:42})));
+    if (url.includes("performance")) return ok({roi:1,timeRange:"30D"});
+    return ok({total:1,list:[{symbol:"BTCUSDT"}]});
+  };
+  for (const change of [{id},{size:200},{symbols:["../"]},{symbols:null},{symbols:[1]},{symbols:Array(21).fill("BTCUSDT")}]) {
+    assert.equal((await handle(request({...query,...change}),env,()=>assert.fail("invalid input reached upstream"))).status,400);
+  }
+  assert.deepEqual((await (await handle(request(query),env,send)).json()).marks,
+    [{symbol:"BTCUSDT",markPrice:"1"},{symbol:"CLUSDT",markPrice:"1"}]);
+});

@@ -1,13 +1,15 @@
 import { assetOf, decimal, timeMs, type CopyTrade, type Position, type PositionChange, type Snapshot } from "./model.ts";
 import { matchWindowMs } from "./position-lifecycle.ts";
 
+export const binancePageLimit = (profile: { reconstructPositions?: boolean }) => profile.reconstructPositions ? 4 : 3;
 export const tradeBookKey = (key: string) => "copy-trades/" + key;
 
 type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & {
   openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
   id?: string; price?: number | null; pnl?: number | null; roi?: number | null;
 };
-export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
+export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number;
+  orderTotal?: number; periodTotal?: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
 export type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
 function rows(payload: unknown) {

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { withD1 } from "../lib/d1.ts";
+import { binanceReconstructedPositions } from "../lib/binance.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { marketJson } from "../lib/market-storage.ts";
 import { channelSettings, channelTick, reportDue } from "../lib/telegram/channel.ts";
@@ -40,12 +41,12 @@ function fixture(t, options = {}) {
   });
   let time = start;
   t.mock.method(Date, "now", () => time);
-  function tick(minute, quantity, { account = "aoying-binance", side = "long", source = "币安公开组合", state = "fresh", saveOnly = false } = {}) {
+  function tick(minute, quantity, { account = "aoying-binance", side = "long", source = "币安公开组合", state = "fresh", snapshot, saveOnly = false } = {}) {
     time = start + minute * 60000;
     const updatedAt = new Date(time).toISOString();
     const positions = quantity === 0 ? [] : [{ instrument: "BTCUSDT", unit: "BTC", side, quantity, id: "1", currency: "USDT",
       price: 90000, entry: 80000, pnl: 500, margin: 1000, leverage: 20, closedAt: null, openedAt: null, roi: .5 }];
-    const current = { state, snapshot: { updatedAt, source, positions } };
+    const current = { state, snapshot: snapshot ?? { updatedAt, source, positions } };
     db.prepare("INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES(?,?)")
       .run("job/trader-position-archive/" + account, marketJson({ checkedAt: updatedAt, current }));
     if (!saveOnly) return withD1(sql, () => channelTick(settings, time));
@@ -164,6 +165,10 @@ test("unknown, stale and source changes do not become trades, replay is explicit
   await tick(5, 0, replay);
   assert.equal(calls.length, 0);
   await tick(6, 1, replay);
+  assert.equal(calls.length, 0);
+  await tick(7, 0);
+  await tick(8, 0, replay);
+  await tick(9, 1, replay);
   assert.match(calls[0].text, /新开多仓 BTC（推算）/);
 });
 
@@ -222,4 +227,56 @@ test("admin channel status distinguishes confirmed sends from reservations and f
   await tick(3, 4);
   assert.equal(saved().lastError, "telegram_429");
   assert.equal(saved().lastPushAt, confirmed);
+});
+
+test("replay waits for the same cycle to settle and never opens again on recovery", async t => {
+  const { tick, calls } = fixture(t, { TG_CHANNEL_COOLDOWN_SECONDS: "0" });
+  const row = { instrument: "ANTUSDT", side: "short", unit: "ANT" };
+  const openedAt = start - 10000;
+  const opening = { ...row, at: openedAt, increase: true, quantity: 12, price: 160 };
+  const prior = { ...row, openedAt: start - 50000, closedAt: start - 30000 };
+  const older = { ...opening, at: start - 40000 };
+  const reduction = { ...opening, at: start + 50000, increase: false, quantity: 1 };
+  const partial = { ...row, openedAt, updatedAt: reduction.at, closedVolume: 1, closedAt: null };
+  const closed = { ...partial, closedAt: start + 200000, closedVolume: 12 };
+  async function observe(minute, trades, periods = []) {
+    const checkedAt = start + minute * 60000;
+    const { snapshot } = binanceReconstructedPositions({
+      checkedAt, trades: [...trades, opening, older], periods: [...periods, prior], completePeriods: true,
+    }, undefined, [{ symbol: row.instrument, markPrice: 153, time: checkedAt }]);
+    await tick(minute, 0, { snapshot });
+    return snapshot.positions[0];
+  }
+  assert.equal((await observe(0, [])).quantity, 12);
+  assert.equal((await observe(1, [reduction])).quantity, null);
+  assert.equal((await observe(2, [reduction], [partial])).quantity, 11);
+  const final = [{ ...reduction, quantity: 11, at: closed.closedAt }, reduction];
+  assert.equal((await observe(4, final)).quantity, null);
+  assert.equal(calls.length, 0);
+  await observe(5, final, [closed]);
+  await observe(6, final, [closed]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].text, /平仓 ANT（推算）/);
+});
+
+test("a disappearing replay symbol without matching settlement is neither a close nor a new open", async t => {
+  const { tick, calls } = fixture(t);
+  const replay = { source: binanceReplaySource };
+  await tick(0, 12, replay);
+  await tick(1, 0, replay);
+  await tick(2, 0, replay);
+  await tick(3, 12, replay);
+  assert.deepEqual(calls, []);
+});
+
+test("replay ignores settlement of a different cycle on the same side", async t => {
+  const { tick, calls } = fixture(t);
+  const source = binanceReplaySource;
+  const row = { instrument:"BTCUSDT",id:"1",side:"long",unit:"BTC",quantity:2,openedAt:start-20000,closedAt:null };
+  const snapshot = (minute,positions) => ({ source,positions,updatedAt:new Date(start+minute*60000).toISOString(),
+    replay:{ settled:{ "BTCUSDT:long":start-40000 } } });
+  await tick(0,2,{snapshot:snapshot(0,[row])});
+  await tick(1,0,{snapshot:snapshot(1,[])});
+  await tick(2,2,{snapshot:snapshot(2,[row])});
+  assert.deepEqual(calls,[]);
 });

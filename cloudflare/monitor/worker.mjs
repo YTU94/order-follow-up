@@ -21,6 +21,13 @@ export function validate(check, data, release, now = Date.now()) {
         throw Error("collectors delayed: " + job);
       }
     }
+  } else if (check === "traders") {
+    for (const profile of profiles) {
+      const account = data.accounts?.[profile.key];
+      if (!account?.ready || (profile.reconstructPositions && account.currentState !== "fresh")) {
+        throw Error("trader not ready: " + profile.key);
+      }
+    }
   } else if (check === "polls") {
     if (data.x !== "fresh" || data.btc7875 !== "fresh" || !["active", "idle"].includes(data.telegram)) {
       throw Error("polls incomplete");
@@ -55,7 +62,7 @@ export async function alert(env, checks) {
 
 export default {
   async scheduled({ cron }, env) {
-    const checks = cron === "17 2 * * *" ? ["archive"] : ["collectors", "polls"];
+    const checks = cron === "17 2 * * *" ? ["archive"] : ["collectors", "traders", "polls"];
     const results = await Promise.allSettled(checks.map(async check => {
       for (let attempt = 0; ; attempt++) {
         try {

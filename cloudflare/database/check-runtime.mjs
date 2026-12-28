@@ -449,3 +449,78 @@ test("manual account retry honors the collector gate, owner and lease even in th
     assert.equal(calls,1);
   });
 });
+
+for (const total of [0, 600, 601, 801]) test(`replay collector reconciles cached marks and ${total} periods independently of the close archive`, async t => {
+  const { handle } = await import("../../services/binance-reader/api/binance.js");
+  const { collectTrader } = await import("../../lib/trader-collector.ts");
+  const { readTraderArchiveHealth } = await import("../../lib/trader-archive.ts");
+  const profile = profiles.find(p => p.key === "shuangfantian");
+  const id = profile.url.split("/").at(-1), now = Date.now();
+  const orders = Array.from({length:21}, (_, i) => ({symbol:i === 20 ? "CLUSDT" : "BTCUSDT",
+    orderUpdateTime:now-1000-i,side:"BUY",positionSide:"LONG",executedQty:1,avgPrice:10}));
+  const makePeriod = (_, i) => ({symbol:"ETHUSDT",side:"Long",
+    opened:now-10000-i*1000,closed:now-9500-i*1000,status:"All Closed",positionId:String(i+1),closedVolume:1,closingPnl:1});
+  const periods = Array.from({length:total},makePeriod);
+  let prices = ["CLUSDT","BTCUSDT"];
+  const ok = data => Response.json({code:"000000",success:true,data});
+  const upstream = async (url, opts) => {
+    if (url.includes("detail?")) return ok({leadPortfolioId:id,portfolioType:"PUBLIC",positionShow:false});
+    if (url.includes("performance?")) return ok({roi:1,timeRange:"30D"});
+    if (url.includes("premiumIndex")) return Response.json(prices.map(symbol => ({symbol,markPrice:11,time:now})));
+    const {pageNumber:n,pageSize:s} = JSON.parse(opts.body);
+    const list = url.includes("order-history") ? orders : periods;
+    return ok({total:list.length,list:list.slice((n-1)*s,n*s)});
+  };
+  t.mock.property(process,"env",{...process.env,CF_COLLECTOR:"1",BN_READER_KEY:"fa".repeat(32)});
+  const sizes = [];
+  t.mock.method(globalThis,"fetch",async (url,opts) => {
+    const q = JSON.parse(opts.body);
+    if (q.op === "snapshot") sizes.push(q.size);
+    return handle(new Request(url,opts),process.env,upstream);
+  });
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=1`);
+  await client.query(st`DELETE FROM watch_feed WHERE feed_key IN ('job/trader-position-archive/shuangfantian','copy-trades/shuangfantian')`);
+  await client.query(st`DELETE FROM position_events WHERE account_key='shuangfantian'`);
+  await client.query(st`DELETE FROM position_snapshots WHERE account_key='shuangfantian'`);
+  await withD1(collectorDatabase(binding),async () => {
+    await saveTraderArchive(profile,undefined,{checkedAt:new Date().toISOString(),current:{state:"unavailable",snapshot:null}},[],[]);
+    const tick = async (refresh=false) => {
+      if (refresh) await client.query(st`UPDATE watch_feed SET refresh_after='-infinity' WHERE feed_key='copy-trades/shuangfantian'`);
+      assert.equal((await collectTrader(profile,await traderProgress(profile))).saved,true);
+      return (await traderProgress(profile)).current;
+    };
+    await tick();
+    const warm = await tick();
+    const current = await tick(true);
+    assert.equal(warm.state,total <= 800 ? "fresh" : "stale");
+    assert.equal(current.state,total <= 800 ? "fresh" : "stale");
+    assert.deepEqual(sizes,[200,20,total > 200 ? 200 : 20]);
+    const { replay,positions } = current.snapshot;
+    assert.equal(replay.periodTotal,total);
+    assert.equal(replay.periods,Math.min(800,total));
+    assert.equal(replay.completePeriods,total <= 800);
+    if (total <= 800) assert.deepEqual(positions.map(p=>p.price),[11,11]);
+    const health = (await withD1(client,readTraderArchiveHealth)).accounts[profile.key];
+    assert.equal(health.closes,total);
+    assert.equal(health.backfillPending,false);
+    assert.equal(health.ready,total <= 800);
+    if (total > 800) assert.equal(health.snapshots,0);
+    if (!total) {
+      prices = ["BTCUSDT"];
+      const partial = await tick();
+      assert.equal(partial.snapshot.positions.find(p=>p.instrument==="CLUSDT").price,null);
+      assert.equal(partial.snapshot.positions.find(p=>p.instrument==="BTCUSDT").price,11);
+      assert.equal((await withD1(client,readTraderArchiveHealth)).accounts[profile.key].ready,false);
+      prices = [];
+      assert.equal((await tick()).state,"stale");
+      prices = ["CLUSDT","BTCUSDT"];
+      assert.equal((await tick()).state,"fresh");
+      periods.push(...Array.from({length:801},makePeriod));
+      await tick(true); // A larger period set invalidates the incremental book.
+      const truncated = await tick(true);
+      assert.equal(truncated.state,"stale");
+      assert.equal(truncated.snapshot.replay.completePeriods,false);
+      assert.equal(truncated.snapshot.positions.length,2);
+    }
+  });
+});

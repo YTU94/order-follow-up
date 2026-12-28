@@ -2,7 +2,7 @@
 
 在一个看板里查看币安和 OKX 交易员的公开合约仓位、加减仓过程与平仓历史。可以按交易员或标的订阅异动，也可以用虚拟本金记录跟单表现。网站不代用户下单。
 
-[站点配置](lib/site-config.ts) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
+[站点配置](lib/site-config.ts) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [新增交易员](TRADER_ONBOARDING.md) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
 
 > 请从[正式站](https://linyi798.xyz)管理订阅和跟单。浏览器不会跨域复制 Cookie。旧域名创建的匿名订阅可能仍在推送，先核对原设备上的记录，避免重复订阅。
 

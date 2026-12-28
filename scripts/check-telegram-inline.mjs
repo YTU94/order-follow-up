@@ -83,6 +83,13 @@ try {
   assert.match(content(btc.results[2]), /快照中无 BTC 公开仓位/);
   assert.equal(queries.length, 1);
   assert.equal(cache.size, 1);
+  for (const symbols of [["ANTUSDT"], []]) {
+    const sample = { ...reading("币安成交推算", symbols).snapshot, checkedAt, state: "fresh" };
+    const replay = await answerInlineQuery({ id: "test", query: "智能操作星1号" }, {
+      now, cache: { get: async () => ({ smartstar1:sample }) },
+    });
+    assert.match(content(replay.results[0]), symbols.length ? /推算仓位 1 笔/ : /无法确认空仓/);
+  }
 
   const expired = await answerInlineQuery({ id: "old", query: "OKX" }, { ...deps, now: () => now() + 6 * 60_000 });
   assert.match(content(expired.results[0]), /数据延迟.*上次快照/);

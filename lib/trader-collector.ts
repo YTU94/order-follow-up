@@ -81,6 +81,10 @@ async function seedFromArchive(profile: Profile, batch: Batch) {
 
 function retainedCurrent(incoming: Reading, previous: Reading): Reading {
   if (!previous.snapshot || incoming.state === "unsupported") return incoming;
+  if (incoming.state === "stale" && incoming.snapshot.replay && !incoming.snapshot.positions.length &&
+      previous.snapshot.source === incoming.snapshot.source) {
+    return { state:"stale", snapshot:{ ...previous.snapshot, replay:incoming.snapshot.replay } };
+  }
   const older = incoming.snapshot?.source === previous.snapshot.source && incoming.snapshot.updatedAt < previous.snapshot.updatedAt;
   return incoming.state === "unavailable" || older ? { state: "stale", snapshot: previous.snapshot } : incoming;
 }
@@ -92,6 +96,7 @@ function signature(positions: Position[]) {
 function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous: Reading) {
   const next = current.snapshot;
   if (!next) return;
+  if (current.state === "stale" && next.replay) return;
   const last = previous.snapshot;
   if (!last || last.source !== next.source || next.updatedAt.slice(0, 10) !== last.updatedAt.slice(0, 10) ||
     signature(next.positions) !== signature(last.positions)) batch.snapshots.push(next);

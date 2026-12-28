@@ -6,7 +6,7 @@ import { profiles, starChannel, usesBinanceHistory, xChannel } from "../lib/cata
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { buildLifecycle } from "../lib/position-lifecycle.ts";
 import { priceChanges } from "../lib/order-evidence.ts";
-import { binanceClosed30d, binancePositions } from "../lib/binance.ts";
+import { binanceClosed30d, binancePositions, binanceReconstructedPositions } from "../lib/binance.ts";
 import { collectPositions, copyTradeFeed } from "../lib/upstream.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { quantities } from "../lib/telegram/events.ts";
@@ -510,4 +510,20 @@ test("a Binance order may precede its position by exactly 1 ms only when the ope
   }
   assert.equal(trace([early],[{...closed,closedVolume:31}]).changes.length,0);
   assert.equal(trace([early],[closed,{...closed,opened:opened-60000,closed:opened-1}]).changes[0].kind,"add");
+});
+
+test("order coverage is independent of periods and a fourth page never implies unbounded history", async t => {
+  t.mock.property(process,"env",{...process.env,DATABASE_URL:""});
+  const profile = profiles.find(p=>p.key==="smartstar1");
+  for (const total of [600,601,800,801]) {
+    const orders = Array.from({length:total},(_,i)=>trade(1,now-i));
+    const sample = {size:200,orders:[0,200,400,600].map(offset=>({total,list:orders.slice(offset,offset+200)})),
+      periods:[{list:[],total:0}]};
+    const {snapshot} = await copyTradeFeed(profile,async()=>sample);
+    const {replay} = binanceReconstructedPositions(snapshot,undefined,[]).snapshot;
+    assert.equal(replay.orders,Math.min(800,total));
+    assert.equal(replay.orderTotal,total);
+    assert.equal(replay.completeOrders,total<=800);
+    assert.equal(replay.completePeriods,true);
+  }
 });
