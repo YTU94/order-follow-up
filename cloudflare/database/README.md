@@ -1,8 +1,8 @@
 # Neon 到 Cloudflare D1 迁移
 
-正式站的仓位、历史、共识和动态按原口径从 D1 读取，通知、Telegram、交易员申请、模拟跟单及旧端账户管理继续使用已有记录。六个币安任务按 `cf_jobs.owner` 归属执行。Cloudflare 通过独立的 Vercel 读取端获取公开数据，读取端没有数据库权限。
+正式站的仓位、历史、共识和动态按原口径从 D1 读取，通知、Telegram、交易员申请、模拟跟单及账户管理继续使用已有记录。六个币安任务按 `cf_jobs.owner` 归属执行。Cloudflare 通过独立的 Vercel 读取端获取公开数据，读取端没有数据库权限。
 
-四个补采任务复用同账户主任务的分钟租约，爽翻天和 Sky株式会社使用自己的主任务租约。Private 对 Collector 的授权同时支持交接后的上一版和当前版分钟查询。回退期内旧站的中继只接受[冻结的语句清单](legacy-hashes.json)和既有的受限公开读取。运行 `node cloudflare/database/statements.mjs --write` 只更新当前归档及采集端的清单。详见[生产健康检查](../../MAINTENANCE.md#生产健康检查)与[交接和回退](../site/README.md#交接与回退)。
+四个补采任务复用同账户主任务的分钟租约，爽翻天和 Sky株式会社使用自己的主任务租约。Private 对 Collector 的授权同时支持交接后的上一版和当前版分钟查询。运行 `node cloudflare/database/statements.mjs --write` 只更新当前归档及采集端的清单。详见[生产健康检查](../../MAINTENANCE.md#生产健康检查)与[交接和回退](../site/README.md#交接与回退)。
 
 > 以下为 2026-12-22 数据库切换记录与当时的演练步骤。五户成交簿、24 项归档和 Neon 回退流程仅适用于那个切换窗口。生产归属以 D1 的 `cf_jobs` 为准。
 
@@ -30,7 +30,7 @@ Neon 保留为写入冻结时的恢复点。D1 开放前的时间旅行书签取
 
 ## 方案
 
-现有数据量符合 D1 容量限制。网页与采集端通过内部服务的固定操作访问限定的数据范围，私有 Worker 处理账户、通知和投递。快照、事件与发件箱使用同一数据库的批事务。旧端币安任务经鉴权的中继提交采样，同样检查任务归属、采样时间和幂等键。
+现有数据量符合 D1 容量限制。网页与采集端通过内部服务的固定操作访问限定的数据范围，私有 Worker 处理账户、通知和投递。快照、事件与发件箱使用同一数据库的批事务。采集器检查任务归属、采样时间和幂等键。
 
 Hyperdrive 可为现有 PostgreSQL 提供连接池，数据仍存于 Neon。Cloudflare Containers 的本地磁盘随容器生命周期变化；容器快照与挂载的对象存储无法提供现有数据库的提交语义。参见 [Cloudflare 数据库选型](https://developers.cloudflare.com/workers/databases/connecting-to-databases/)、[D1 事务](https://developers.cloudflare.com/d1/sql-api/sql-statements/#transactions)和 [Containers 存储](https://developers.cloudflare.com/containers/faq/#is-disk-persistent-what-happens-to-my-disk-when-my-container-sleeps)。
 
@@ -82,11 +82,11 @@ PGDATABASE=isolated_restore psql -X --set=ON_ERROR_STOP=1 --file=/path/to/recove
 
 现有 D1 使用 `event-page-indexes.sql` 补齐事件类型、平仓及变动分页索引。执行 `npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/event-page-indexes.sql` 后，先发布兼容旧查询的私有 Worker，再发布依赖新查询的网页 Worker。新库的 `schema.sql` 已包含这些索引。
 
-网页读权限由 `ArchiveReader` 和限定范围的 D1 视图共同控制。采集器通过 `CollectorStore` 执行有限的 SQL。Vercel 保留现有币安采样和旧域名账户入口，通过加密的 `D1_RELAY_KEY` 调用正式站的数据库服务。服务按各调用方的语句清单授权。使用 `node cloudflare/database/statements.mjs` 检查清单与源码一致，用 `node --test cloudflare/database/check-runtime.mjs` 检查 D1 批事务及访问范围。
+网页读权限由 `ArchiveReader` 和限定范围的 D1 视图共同控制。采集器通过 `CollectorStore` 执行有限的 SQL。私有服务只通过内部绑定提供 D1 读写能力。使用 `node cloudflare/database/statements.mjs` 检查清单与源码一致，用 `node --test cloudflare/database/check-runtime.mjs` 检查 D1 批事务及访问范围。
 
 1. 在隔离 D1 导入 `snapshot.mjs seed <清单> <快照 SQL> <输出 SQL>` 的输出，回导后用 `verify-runtime` 对照所有业务列和主键，另查 `sqlite_sequence`、通知设备序列及 `PRAGMA foreign_key_check`。三类 Worker 均通过项目构建和打包预检。
-2. 提前上传私有和采集 Worker 的 D1 版本并记录当前生产版本。旧端用同一提交部署到 Vercel 的待提升版本，保留生产队列、定时器及旧域名配置。在 Cloudflare 私有 Worker 和 Vercel 分别配置同一随机中继密钥。
+2. 提前上传私有和采集 Worker 的 D1 版本并记录当前生产版本。
 3. 使用 `source-control.mjs hold <所有者文件>` 保存原归属并让旧任务停止续排。等待租约和旧端执行窗口结束，通过 `inspect` 核对。使用 `freeze` 锁住源表写入和浏览器设备序列。以此时点重新抓取一致快照并导入正式 D1 `aoying-position-watch-d1`，复核所有表及序列。D1 的写入开关初始关闭。
-4. 切换私有服务与采集版本，提升 Vercel 目标版本。网页按主线发布流程启用 D1，核对归档接口的 `X-Aoying-Source` 为 `d1`。核对线上读路径后执行 `activate-sql` 生成的 SQL，恢复原任务归属并开放写入。等待轮询和五户币安成交簿推进，再用 `node scripts/verify-live.mjs site d1` 验收。
+4. 切换私有服务与采集版本。网页按主线发布流程启用 D1，核对归档接口的 `X-Aoying-Source` 为 `d1`。核对线上读路径后执行 `activate-sql` 生成的 SQL，恢复原任务归属并开放写入。等待轮询和六户币安成交簿推进，再用 `node scripts/verify-live.mjs site d1` 验收。
 
 开放 D1 写入前需要回退时，先恢复已记录的各端版本，并通过 `source-control.mjs resume-source <所有者文件>` 恢复 Neon 的写入权限、设备序列和任务归属。临时文件按受限权限保存至验收结束。

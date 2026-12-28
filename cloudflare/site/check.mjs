@@ -32,6 +32,18 @@ test("the second hostname never dispatches jobs, webhooks, cross-site writes or 
   assert.equal(upstream.mock.callCount(), 0);
 });
 
+test("the retired database endpoint never forwards requests to the private service", async t => {
+  const fetch = t.mock.fn(() => new Response("unexpected"));
+  for (const method of ["GET", "POST"]) {
+    const response = await send("/api/database/legacy", {
+      method, headers: { origin: host, authorization: "Bearer " + "00".repeat(32) },
+    }, { PRIVATE_API: { fetch } });
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("pages use the local Next renderer, even for RSC, and APIs use the configured service", async t => {
   const origin = t.mock.method(globalThis, "fetch", () => { throw Error("external origin"); });
   const url = "postgresql://aoying_cf_public_reader:fixture@test.neon.tech/db?sslmode=require";
@@ -329,10 +341,9 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   for (const headers of [{ Cookie: "user=a" }, { Authorization: "Bearer fixture" }, { RSC: "1" }, { "Next-Router-Prefetch": "1" }]) {
     assert.equal((await get(path, { headers })).headers.get("Cache-Control"), "private, no-store");
   }
-  for (const route of ["/?_rsc=1", "/?symbol=COOKIE", "/my-follows", "/notifications", "/api/activity?channel=invalid", "/api/database/legacy", "/api/telegram/webhook"]) {
+  for (const route of ["/?_rsc=1", "/?symbol=COOKIE", "/my-follows", "/notifications", "/api/activity?channel=invalid", "/api/telegram/webhook"]) {
     assert.equal((await get(route)).headers.get("Cache-Control"), "private, no-store", route);
   }
-  assert.equal((await get("/api/database/legacy", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
   assert.equal((await get("/api/telegram/webhook", { method: "POST" })).headers.get("Cache-Control"), "private, no-store");
   const api = "/api/activity?channel=x";
   for (const state of ["MISS", "HIT"]) {

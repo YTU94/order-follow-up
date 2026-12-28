@@ -8,7 +8,7 @@
 
 - 本地 Next.js 自动读取根目录的 `.env.local`。从 [空值模板](.env.example) 按需配置，使用独立的测试库和测试机器人。执行 `git config --local core.hooksPath .githooks` 启用提交检查。
 - 生产密钥分别保存在对应 Worker 的 Secrets 和独立读取项目的加密环境变量里。发布网页只需公开的构建参数。不要上传本地环境文件，也不要把服务端密钥放进 `NEXT_PUBLIC_*`、Wrangler 的 `vars` 或构建日志。
-- 私有服务管理机器人、通知、挑战签名与币安查名密钥。采集器只使用独立的币安采集密钥。旧实例及其凭据在[回退期](#当前部署与退役条件)内原样保留，勿复制到新项目。
+- 私有服务管理机器人、通知、挑战签名与币安查名密钥。采集器只使用独立的币安采集密钥。[旧站](#当前部署与回退)已停用，勿复制其凭据。
 
 本地开发可以从无配置的 `npm run dev` 开始。接入数据库后，仓位接口改为读取采集存档，空库需要先有采集数据才能显示仓位与共识。
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | 正式数据库 | Cloudflare D1 `aoying-position-watch-d1`。网页使用只读绑定，采集器使用受限的 `CollectorStore`，私有服务持有 D1 绑定。 |
 | 本地 PostgreSQL 回归 | `DATABASE_URL` 指向独立测试库。 |
-| 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。旧站定时任务也用它鉴权。 |
+| 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。 |
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
 | Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
 | 公开链接 | `SITE_URL` 只含协议和主机，生产环境使用 HTTPS。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
@@ -54,7 +54,7 @@ PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表
 ### 账户与凭据
 
 - 免登录通知和模拟跟单分别使用有效期 400 天的签名 Cookie，访问相应服务时续期。Telegram 绑定时核对网页与私聊中的确认码。找回已绑定账号时可合并当前匿名记录，重复的进行中仓位只保留一条，其余转为历史。
-- 轮换通知密钥前，先按[轮换步骤](cloudflare/site/README.md#数据库授权与部署顺序)核对旧密文与找回摘要。过渡期旧站保留 `NOTIFICATION_CREDENTIALS_KEY` 和 `NOTIFICATION_CREDENTIALS_KEY_NEXT`，新站只把新值配置为 `NOTIFICATION_CREDENTIALS_KEY`。回退时保留双读能力，避免覆盖轮换后用户修改的配置。
+- 轮换通知密钥前，先按[轮换步骤](cloudflare/site/README.md#数据库授权与部署顺序)核对旧密文与找回摘要。保留已验证的通知凭据和找回摘要，避免覆盖用户后续修改的配置。
 - 申请交易员时，服务端先将通过的挑战标记为已使用，再核对公开组合。币安完整名称需要唯一匹配，OKX 使用带单员代码。
 - 高级持仓核验使用 UID 和只读 HMAC API Key。浏览器用 Secret 生成短时签名，服务端核对未平仓量和开仓均价，将脱敏结果写入[核验表](db/008-position-follows.sql)。
 
@@ -80,14 +80,12 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 归档测试覆盖延迟快照替换、并发读取及 X 首屏回退。Telegram 测试使用模拟发送器覆盖订阅、阈值、冷却、并发、停推和补投。
 
-## 当前部署与退役条件
+## 当前部署与回退
 
 - [网页](cloudflare/site/README.md#发布与采集交接)随 PR 合并自动发布。私有服务、采集器与 Pages 独立发布。Telegram 回调、订阅投递、两路 X 和每日归档已在 Cloudflare 运行。
 - 2026 年 12 月 25 日 16:42:50（北京时间），最后一个币安任务完成交接。Cloudflare 调度四户补采（熬鹰、btc星辰、鎏渊、Eth孙满仓）和两个回放主任务（爽翻天、Sky株式会社）。申请查名已使用独立读取端。实时归属见 [D1 查询](cloudflare/site/README.md#交接与回退)。
-- 旧 Vercel 项目 `aoying-position-watch` 保留一个自然月。最早于 **2027 年 1 月 25 日 16:42:50** 复核。保留现有生产别名、加密变量、回调地址和队列配置，勿从当前主干重新部署旧站。根目录 `vercel.json` 仅禁止 Git 自动部署。
-- 回退期内，旧站通过正式站路径、Bearer 凭据和 SQL 清单的 `/api/database/legacy` 访问 D1。授权范围冻结在 [legacy-hashes.json](cloudflare/database/legacy-hashes.json)，新业务查询不会自动加入。旧端的 `D1_RELAY_KEY` 必须与私有 Worker 匹配。新读取端没有该密钥。
-- **到期后先复核，再停用**。确认六户连续两轮有有效写入，旧端没有任务、活动租约、在途请求、队列重试和中继业务流量，币安核验及通知正常，旧域用户已可管理匿名订阅、找回跟单和撤回统计同意。任一项未满足时保留原入口，避免失去管理权限或重复推送。
-- 满足条件后，停用旧站 Cron、队列和旧部署。另开 PR 移除网页和私有服务中的旧中继、冻结授权及失效的恢复任务记录，复查 D1 约束和各服务绑定。撤销旧站专用凭据并轮换仍共享的密钥。保留独立读取端、现用通知密钥、ALTCHA、跟单和 Telegram 凭据。退役后分别回滚 Cloudflare 服务和独立读取端的版本。
+- 2026 年 12 月 28 日，旧 Vercel 项目 `aoying-position-watch` 已暂停，旧站访问 D1 的 HTTP 中继、SQL 授权清单及两端专用密钥已移除。根目录 `vercel.json` 继续禁止 Git 自动部署。恢复旧站部署无法恢复数据访问。
+- 回退时分别选择[已验证的 Cloudflare 版本](cloudflare/site/README.md#交接与回退)和独立币安读取端版本。不要恢复旧中继、旧队列或将任务转回旧站。保留现用通知、ALTCHA、跟单、Telegram 和币安读取凭据。
 
 ## 生产健康检查
 
@@ -112,7 +110,7 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 补采与主监测在同一租约内并行，补采只读写成交簿与官方组合。核验补采时查 `copy-trades/<账户键>` 的 checkedAt 与 `positions/<账户键>/binance-public` 的 checkedAt，并同时检查主账户任务。补采行只表示归属，不单独推进 slot。回放户还需核对历史刷新和事件去重。
 
-新采集器不再自动唤醒旧队列。仅在回退期内，按[逐户回退步骤](cloudflare/site/README.md#交接与回退)先交还任务。旧 Vercel 队列会回调自己的 `/api/cron/collect`，所以该部署的 `NEXT_PUBLIC_APP_URL` 必须保留原站地址。每日归档已交接，旧站的定时 GET 只尝试恢复逾期的自有采集队列。需要手动恢复时，在确认归属后用旧站的 `CRON_SECRET` 做 Bearer 鉴权，向旧站同一路径 POST `{"seed":true}`。HTTP 202 仅表示请求被接受，仍需核对采样时间是否推进。
+采集异常按[交接与回退](cloudflare/site/README.md#交接与回退)核查任务归属、租约与连续两轮采样时间。
 
 ## 采集与数据精度
 
@@ -127,7 +125,7 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 - 正式网页的[公共缓存](cloudflare/site/worker.mjs)按版本隔离，保鲜 20 秒，公开 API 另允许过期 60 秒内返回旧数据并刷新。交易员页按平台和页签区分缓存。带 Cookie、鉴权和 RSC 的请求跳过此缓存。排障使用健康接口核对 D1 时间。
 - [交易员画像](lib/topic-data.ts)的公开历史样本按账户组合和统计窗口缓存 120 秒，命中时重新检查 30 天平仓及 90 天信号边界。最新持仓和历史同步状态仍从账户进度读取。平仓页签或画像查询失败时再读历史首屏，OKX 成交推导沿用概览自带的平仓记录。变更 SQL 须先发布兼容旧版的私有服务，再发布网页。
-- 共识和内联查询使用 [Cloudflare 公开快照缓存](cloudflare/site/cache.mjs)。接口通过 `CDN-Cache-Control` 标记可缓存的成功响应，网页 Worker 对外统一应用公共缓存策略。私有 API、旧中继及失败响应不进入公共缓存。
+- 共识和内联查询使用 [Cloudflare 公开快照缓存](cloudflare/site/cache.mjs)。接口通过 `CDN-Cache-Control` 标记可缓存的成功响应，网页 Worker 对外统一应用公共缓存策略。私有 API 及失败响应不进入公共缓存。
 - 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
 - 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。

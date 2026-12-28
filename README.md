@@ -149,4 +149,4 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 | Cloudflare 采集器、私有服务、D1 和巡检服务 | 每分钟调度、计算仓位、保存历史、核验申请、管理订阅和发送通知。 |
 | Vercel `aoying-binance-reader` | 仅通过签名接口 `POST /api/binance` 读取公开数据，包括查询带单员名称和详情。无业务数据库、定时任务和通知凭据。 |
 
-六户币安采集均已交由 Cloudflare 调度。读取端只发布 [services/binance-reader/](services/binance-reader/) 目录，根目录[配置](vercel.json)关闭 Vercel Git 自动部署。旧整站实例保留至回退期结束，最早于北京时间 2027 年 1 月 25 日 16:42:50 [复核退役条件](MAINTENANCE.md#当前部署与退役条件)。
+六户币安采集均已交由 Cloudflare 调度。读取端只发布 [services/binance-reader/](services/binance-reader/) 目录，根目录[配置](vercel.json)关闭 Vercel Git 自动部署。旧整站已暂停，D1 中继已退役。详见[当前部署与回退](MAINTENANCE.md#当前部署与回退)。

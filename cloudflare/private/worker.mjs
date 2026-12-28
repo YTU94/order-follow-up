@@ -14,7 +14,7 @@ import * as positions from "../../app/api/position-follows/route.ts";
 import * as requests from "../../app/api/trader-requests/route.ts";
 import * as webhook from "../../app/api/telegram/webhook/route.ts";
 import { db } from "../../lib/db.ts";
-import { d1, d1Client, legacyDatabasePath, statement as st } from "../../lib/d1.ts";
+import { d1, d1Client, statement as st } from "../../lib/d1.ts";
 import { archiveReader } from "../../lib/d1-public.ts";
 import { readTraderArchiveProgress } from "../../lib/trader-archive.ts";
 import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
@@ -26,7 +26,7 @@ import { pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
 import { useDatabase, writesEnabled } from "../database/runtime.mjs";
-import { legacyDatabaseRequest, scopedDatabase } from "../database/gateway.mjs";
+import { collectorDatabase } from "../database/gateway.mjs";
 
 const routes = new Map([
   ["/api/health", { GET: request => health(new URL(request.url)) }],
@@ -86,8 +86,8 @@ export class ArchiveReader extends WorkerEntrypoint {
 }
 
 export class CollectorStore extends WorkerEntrypoint {
-  query(query) { return scopedDatabase(this.env.D1_DB,"collector").query(query); }
-  batch(queries) { return scopedDatabase(this.env.D1_DB,"collector").batch(queries); }
+  query(query) { return collectorDatabase(this.env.D1_DB).query(query); }
+  batch(queries) { return collectorDatabase(this.env.D1_DB).batch(queries); }
 }
 
 // Each transport gets its own subrequest budget. Pending work remains in the transactional outbox.
@@ -119,9 +119,6 @@ export default class PrivateApi extends WorkerEntrypoint {
     // The original Workers hostname is also used by the Pages service binding.
     if (url.origin !== siteUrl && url.origin !== "https://aoying-position-watch.yuanjiankang94.workers.dev")
       return reject(403);
-    if (url.pathname === legacyDatabasePath && url.origin === siteUrl) {
-      return legacyDatabaseRequest(this.env,request);
-    }
     if (!ready(this.env)) return reject(503);
     const route = routes.get(url.pathname);
     const method = request.method === "HEAD" ? "GET" : request.method;

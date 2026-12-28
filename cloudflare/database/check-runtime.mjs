@@ -22,7 +22,7 @@ import { consumeTraderChallenge, saveTraderRequest } from "../../lib/trader-requ
 import { xPost } from "../../lib/x-posts.ts";
 import { savePosts, withWritableArchive } from "../../scripts/repair-btc7875.mjs";
 import { registerHooks } from "node:module";
-import { legacyDatabaseRequest, scopedDatabase } from "./gateway.mjs";
+import { collectorDatabase } from "./gateway.mjs";
 
 const mf = new Miniflare(convertV4MiniflareOptions({
   modules:true, script:"export default {fetch:()=>new Response('fixture')}", d1Databases:["DB"],
@@ -69,28 +69,13 @@ test("D1 rejects a failed batch and protects the archive reader", async () => {
   await client.query(st`INSERT INTO watch_feed(feed_key,packet) VALUES ('job/private-fixture','{"state":"fresh"}')`);
   assert.deepEqual(await archiveReader(client).query(publicStatement("feedPacket","job/private-fixture")),[]);
   assert.throws(()=>archiveReader(client).query(st`SELECT chat_id FROM notification_channels`),/Invalid archive read/);
-  assert.throws(()=>scopedDatabase(binding,"collector").query(st`SELECT chat_id FROM notification_channels`),/scope/);
+  assert.throws(()=>collectorDatabase(binding).query(st`SELECT chat_id FROM notification_channels`),/scope/);
 });
 
-test("the authenticated legacy relay opens only after cutover and executes authorized statements", async () => {
-  const key="12".repeat(32);
-  const env={D1_DB:binding,D1_RELAY_KEY:key,DATABASE_BACKEND:"d1"};
-  const call=(authorization,queries)=>legacyDatabaseRequest(env,new Request(siteUrl + "/api/database/legacy",{
-    method:"POST",headers:{authorization},body:JSON.stringify(queries),
-  }));
-  const read=publicStatement("feedPacket","job/private-fixture");
-  assert.equal((await call("Bearer "+"00".repeat(32),[read])).status,401);
-  assert.equal((await call("Bearer "+key,[read])).status,503);
-  await client.query(st`UPDATE d1_cutover SET accepting_writes=1 WHERE id=1`);
-  const accepted = await call("Bearer "+key,[read]);
-  assert.equal(accepted.status,200);
-  assert.deepEqual((await accepted.json())[0].results,[]);
-  // The frozen legacy deployment still needs its ownership check to skip migrated jobs.
-  const ownership = await call("Bearer "+key,[st`SELECT job FROM cf_jobs WHERE owner<>'vercel'`]);
-  assert.equal(ownership.status, 200);
-  assert.deepEqual((await ownership.json())[0].results,[]);
-  assert.equal((await call("Bearer "+key,[st`SELECT * FROM notification_rotation`])).status,503);
-  assert.equal((await call("Bearer "+key,[st`UPDATE cf_jobs SET owner='vercel'`])).status,503);
+test("the collector cannot run old Vercel ownership queries or reassign jobs", () => {
+  const collector = collectorDatabase(binding);
+  assert.throws(() => collector.query(st`SELECT job FROM cf_jobs WHERE owner<>'vercel'`), /scope/);
+  assert.throws(() => collector.batch([st`UPDATE cf_jobs SET owner='vercel'`]), /scope/);
 });
 
 test("D1 archives a lease once and consumes challenges only once", async () => withD1(client,async()=>{
@@ -158,7 +143,7 @@ test("Sky archive exposes the committed positions and unique closes through the 
   const progress = { checkedAt:at, current:{ state:"fresh", snapshot:{ positions:[position], source:position.source, updatedAt:at } },
     history:{ source:"币安仓位历史", ready:true, state:"fresh", checkedAt:at, updatedAt:at } };
   const close = { source:"币安仓位历史", id:"fixture-sky", kind:"close", at:now, close:{ ...position, closedAt:now } };
-  await withD1(scopedDatabase(binding,"legacy"),async()=>{
+  await withD1(collectorDatabase(binding),async()=>{
     assert.equal((await saveTraderArchive(profile,undefined,progress,[progress.current.snapshot],[close])).saved,true);
     const prior=await traderProgress(profile);
     assert.equal((await saveTraderArchive(profile,prior,progress,[],[close])).events,0);
@@ -243,7 +228,7 @@ test("Binance supplements require both ownership and a live monitor lease, and r
     const periods = [{total:count,list:count?[close]:[]}];
     return Response.json({...q,version:1,sampledAt:q.at,detail,orders,periods,performance:{timeRange:"30D",roi:1}});
   });
-  await withD1(scopedDatabase(binding,"collector"),async()=>{
+  await withD1(collectorDatabase(binding),async()=>{
     const owns = () => supplementOwned(profile,80);
     assert.equal(await owns(),false);
     await client.query(st`UPDATE cf_jobs SET owner='cloudflare' WHERE job=${key}`);
@@ -299,7 +284,7 @@ test("Eth Sun keeps monitored changes separate from paginated Binance settlement
   const observed={id:"fixture-observed",source,at:row.closed+60000,kind:"close"};
   observed.change={...observed,observed:true,instrument:"ETHUSDT",unit:"ETH",side:"short",before:3,after:0};
   const observation = ({current:{snapshot:s}})=>({at:s.updatedAt,source:s.source,holdings:quantities(s)});
-  await withD1(scopedDatabase(binding,"collector"),async()=>{
+  await withD1(collectorDatabase(binding),async()=>{
     await saveTraderArchive(profile,undefined,previous,[],[observed]);
     assert.equal((await refreshBinancePublic(profile,async()=>true)).book,"fresh");
     const tick=async()=>{
@@ -344,7 +329,7 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
   const {default: worker} = await import("../collector/worker.mjs");
   await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
     ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('btc7875','cloudflare'),('x','hold')`);
-  const env = {COLLECTOR_MODE:"production", DATABASE_BACKEND:"d1", D1_COLLECTOR:scopedDatabase(binding,"collector")};
+  const env = {COLLECTOR_MODE:"production", DATABASE_BACKEND:"d1", D1_COLLECTOR:collectorDatabase(binding)};
   for (const slot of [0, 1]) {
     const calls = [];
     const ctx = {exports:{Collector:{execute:async (job, minute) => calls.push([job,minute])}}};
@@ -448,7 +433,7 @@ test("manual account retry honors the collector gate, owner and lease even in th
   const slot = Math.floor(Date.now()/60000);
   await client.query(st`UPDATE d1_cutover SET accepting_writes=1`);
   await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner,slot) VALUES ('sky','cloudflare',${slot})`);
-  await withD1(scopedDatabase(binding,"collector"),async()=>{
+  await withD1(collectorDatabase(binding),async()=>{
     let calls=0;
     const work=async()=>{calls++;return "fresh";};
     const retry=()=>runJob(null,"sky",slot,work,true);
