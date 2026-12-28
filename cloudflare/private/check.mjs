@@ -22,9 +22,9 @@ try {
   for (const [path, method, status] of [
     ["notifications/login", "GET", 405], ["position-follows", "GET", 200], ["trader-requests", "GET", 200],
     ["analytics", "POST", 403], ["notifications/login", "POST", 403], ["telegram/webhook", "POST", 401],
-    ["cron/collect", "POST", 405],
+    ["cron/collect", "POST", 405], ["database/legacy", "POST", 405],
   ]) {
-    const result = await fetch("http://127.0.0.1:18796/api/" + path, { method, headers: { origin: path === "cron/collect" ? "http://127.0.0.1:18796" : "https://other.invalid" } });
+    const result = await fetch("http://127.0.0.1:18796/api/" + path, { method, headers: { origin: ["cron/collect", "database/legacy"].includes(path) ? "http://127.0.0.1:18796" : "https://other.invalid" } });
     assert.equal(result.status, status, path);
     assert.equal(result.headers.get("Cache-Control"), "private, no-store");
     await result.body?.cancel();

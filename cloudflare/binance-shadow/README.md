@@ -8,7 +8,7 @@
 `sh scripts/check-cloudflare.sh`。用临时配置指定全新的 Worker 名称，只绑定
 `aoying-position-watch-private#ArchiveReader`。将新项目的 BN_READER_KEY 作为 Worker Secret 注入。
 配置 SHADOW_MODE 为 compare，SHADOW_START 与 SHADOW_END 是毫秒时间戳，窗口左闭右开，最长 72 小时。
-不复制生产 Collector 或 Private 的环境，不复用 D1 中继密钥。
+不复制生产 Collector 或 Private 的环境。
 
 一次只选一种触发方式。
 

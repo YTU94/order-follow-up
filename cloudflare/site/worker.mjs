@@ -6,7 +6,7 @@ import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
 import { GET as timeline } from "../../app/api/trader-timeline/route.ts";
 import { GET as activity } from "../../app/api/activity/route.ts";
-import { legacyDatabasePath, withD1 } from "../../lib/d1.ts";
+import { withD1 } from "../../lib/d1.ts";
 import { getBotType } from "next/dist/shared/lib/router/utils/is-bot.js";
 
 const archive = new Map([
@@ -91,10 +91,6 @@ export function site(renderer, commit) {
         (publicPages.test(path) || path === "/sitemap.xml" || path === "/robots.txt" || path === "/request-trader")) {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);
-    }
-    if (path === legacyDatabasePath) {
-      if (request.method !== "POST" || !env.PRIVATE_API) return reject(404);
-      try { return privateResponse(await env.PRIVATE_API.fetch(request), request.method); } catch { return reject(503); }
     }
     const read = archive.get(path);
     const post = request.method === "POST";

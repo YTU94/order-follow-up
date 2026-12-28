@@ -27,7 +27,6 @@ export function d1Json(value: unknown) {
 }
 
 export type D1 = { query(stmt: Statement): Promise<Row[]>; batch(list: Statement[]): Promise<Result[]> };
-export const legacyDatabasePath = "/api/database/legacy";
 
 export function d1Client(binding: D1Binding): D1 {
   const prepare = ({ text, params }: Statement) => params.length ? binding.prepare(text).bind(...params) : binding.prepare(text);

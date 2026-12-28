@@ -50,13 +50,11 @@ node scripts/verify-live.mjs site d1
 
 正式权限及顺序见 [D1 正式发布步骤](../database/#正式发布步骤)。`cf_jobs.owner` 仅由管理员修改。新增账户时同步检查目录、D1 视图、任务分配及读写测试。
 
-[私有服务](../private/)仅限服务绑定调用。通过加密绑定提供 `NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET`、`BN_LOOKUP_KEY` 和回退期内的 `D1_RELAY_KEY`。采集器单独持有 `BN_READER_KEY`。Neon 恢复演练沿用 [reader.sql](reader.sql)、[requests.sql](requests.sql)、[采集器授权脚本](../collector/install.sql)和[私有服务授权脚本](../private/install.sql)。
+[私有服务](../private/)仅限服务绑定调用。通过加密绑定提供 `NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` 和 `BN_LOOKUP_KEY`。采集器单独持有 `BN_READER_KEY`。Neon 恢复演练沿用 [reader.sql](reader.sql)、[requests.sql](requests.sql)、[采集器授权脚本](../collector/install.sql)和[私有服务授权脚本](../private/install.sql)。
 
-2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，旧站可在用户回访时续签设备及跟单 Cookie。不同域名的 Cookie 和浏览器本地存储相互隔离。
+2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，不同域名的 Cookie 和浏览器本地存储相互隔离。
 
-旧站保留 NOTIFICATION_CREDENTIALS_KEY 和 NOTIFICATION_CREDENTIALS_KEY_NEXT。新站仅用后者的值作为 NOTIFICATION_CREDENTIALS_KEY。回退时保留 2391cd5 或后续兼容版本，先停新入口，等投递租约结束，仅可交换版本仍一致且已核验的记录。不得覆盖后续修改的通知配置。保留恢复摘要、跟单、游标和投递去重记录。
-
-新站的 CRON_SECRET 和 TELEGRAM_WEBHOOK_SECRET 各自独立生成。旧站继续使用原值。切换前重新检查 position_follow_verifications、匿名统计偏好和未过期挑战，保留旧站的隐私管理入口。切换 Telegram 时须同步注册新 webhook 和 secret_token，保留待处理更新。不得将旧签名的匿名设备直接视为新设备，先确认已完成续签或保留原站管理入口。
+通知凭据和找回摘要按已验版本回退，保留后续修改、跟单、游标和投递去重记录。旧域名 Cookie 不会迁移。正式站的 `CRON_SECRET` 和 `TELEGRAM_WEBHOOK_SECRET` 独立配置，Telegram 入站使用正式站地址并保留待处理更新。
 
 网页与采集端都需要名为 PRIVATE_API 的服务绑定，指向 aoying-position-watch-private。缺少绑定时，依赖私有服务的表单 API 返回 503，Telegram 入站路由不可用。[网页入口](worker.mjs)不会向旧站重放请求。不要在后台绑定验证前移交 daily 或 telegram。订阅使用原有事务发件箱和按目标去重，满批次分传输方式处理，未确认结果保留待核查。入站启用还需在网页配置 BOT_INBOUND=on，并验证签名拒绝、更新去重、旧入口停用和 Telegram getWebhookInfo。不要丢弃在途更新。
 
@@ -76,19 +74,18 @@ node scripts/verify-live.mjs site d1
 2. Workers Builds 使用 `WORKERS_CI_COMMIT_SHA` 和部署日志的版本 ID 自动检查正式域名。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
 3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs site d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
-[vercel.json](../../vercel.json) 仅关闭旧整站的 Git 自动部署。生产六户已在 2026 年 12 月 25 日全部交接。最早于北京时间 2027 年 1 月 25 日 16:42:50 [复核旧实例及中继的退役条件](../../MAINTENANCE.md#当前部署与退役条件)。旧部署的 `NEXT_PUBLIC_APP_URL` 仍须指向自身。
+[vercel.json](../../vercel.json) 仅关闭旧整站的 Git 自动部署。生产六户已在 2026 年 12 月 25 日全部交接。[旧站与 D1 中继已退役](../../MAINTENANCE.md#当前部署与回退)。
 
 新采集器已删除旧站恢复调用和对账入口。上线前先记录两个服务的版本、定时器与绑定。先发布 Private，确认 [D1 授权](../database/statements.mjs) 同时接受当前线上与新版本的分钟任务查询，再发布 Collector。保留独立密钥、生产域名及现有绑定。回退两个服务时反向操作，先回退 Collector，核对写入后再回退 Private。网页发布不会交接后台任务。
 
 1. 四个监测账户的主任务继续独占事件生成。补采按 `binance/<账户键>` 单独交接，仅当补采归属 Cloudflare、主任务持有有效租约且 slot 一致时读取。补采不另行抢租，核验时同步检查主任务租约、成交簿及官方组合最近两轮写入。
 2. `sky`、`shuangfantian` 按账户键逐户交接，保留原有基线和历史游标。读取服务的隐藏仓位仅按已确认的成交和历史推算。最后一户移交后确认旧队列不再续排。
-3. 回退先交回任务，再回退 Worker。补采回退同时等待主任务和数据租约释放。不要回退到缺少归属检查或缺少签名读取能力的版本后再交接。
 
 ## 交接与回退
 
-1. 核实原端包含 5a2bcd7 的归属检查，且生产配置可读取 cf_jobs。先将选定任务由 vercel 改为 hold，只影响这些任务。记录旧端最后提交，核实队列、租约、游标和待投递项，等待旧请求结束。
-2. 在没有活动租约的条件下将 hold 改为 cloudflare。使用下面的只读查询检查连续两轮及业务存档，不以部署成功作为采集完成的证明。hold 和 cloudflare 下旧端都跳过任务。
-3. 异常时先将对应行改为 hold，确认在途结束，保留游标、交易事件、去重和未知回执。再恢复 vercel。新采集器不会自动唤醒旧端。确认归属后，使用旧实例的 `CRON_SECRET` 作为 Bearer 凭据向旧站 `POST /api/cron/collect` 提交 `{"seed":true}`。确认只有交还的任务重新开始采集。核实两轮后再处理其他任务。禁止恢复缺少归属检查的旧站版本。
+1. 任务保持归属 Cloudflare。检查下方只读查询中的归属、租约、游标和待投递项。若需暂停单项任务，先改为 `hold` 并等待在途请求结束。补采同时检查主任务与数据租约。
+2. 按上节顺序回退到已验证的兼容版本。保留交易事件、去重记录和未知回执。旧 Vercel 项目没有 D1 权限，不能接管任务。不要恢复含旧中继密钥的私有服务版本。
+3. 确认无活动租约后，将暂停项从 `hold` 恢复为 `cloudflare`，核对连续两轮采样和业务存档。
 4. 私有接口异常时先检查 `PRIVATE_API` 与 `BOT_INBOUND`。网页回退选择已验证且保留私有服务绑定的版本。网页回退不会移交采集，也不会切换 Telegram Webhook。
 
 ```sql

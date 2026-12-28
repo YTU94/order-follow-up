@@ -8,7 +8,7 @@ export const interval = 600_000;
 function enabled(env, now) {
   const start = Number(env.SHADOW_START), end = Number(env.SHADOW_END);
   return env.SHADOW_MODE === "compare" && env.D1_ARCHIVE && !env.D1_DB && !env.D1_COLLECTOR &&
-    !env.PRIVATE_API && !env.TELEGRAM_BOT_TOKEN && !env.DATABASE_URL && !env.D1_RELAY_KEY &&
+    !env.PRIVATE_API && !env.TELEGRAM_BOT_TOKEN && !env.DATABASE_URL &&
     Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= now && now < end &&
     end-start <= 72 * 3600_000 && /^[a-f0-9]{64}$/.test(env.BN_READER_KEY ?? "");
 }
