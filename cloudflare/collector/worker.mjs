@@ -30,7 +30,12 @@ async function supplement(profile, slot) {
 }
 
 export class Collector extends WorkerEntrypoint {
-  async execute(job, slot) {
+  async retryAccount(key) {
+    if (this.env.DATABASE_BACKEND !== "d1" || !profiles.some(p => p.key === key)) throw Error("Invalid account");
+    return this.execute(key, Math.floor(Date.now() / 60000), true);
+  }
+
+  async execute(job, slot, retry = false) {
     if (!enabled(this.env)) throw Error("Invalid collector configuration");
     return useDatabase(this.env, () => scope.run(new Map(), () => runJob(d1() ? null : db(), job, slot, async () => {
       if (job === "preflight") {
@@ -73,7 +78,7 @@ export class Collector extends WorkerEntrypoint {
       if (!result.saved) return "conflict";
       if (hasHistory(profile) && result.history !== "fresh") return "history_delayed";
       return result.current;
-    })));
+    }, retry)));
   }
 
   async archive(key) {

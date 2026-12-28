@@ -1,0 +1,51 @@
+.admin-login { display: grid; place-items: center; min-height: 100dvh; padding: 20px; }
+.admin-login form { display: grid; width: min(100%, 360px); gap: 12px; padding: 30px; }
+.admin-login h1, .admin-tools h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.admin-login h1 { margin-bottom: 12px; font-size: 1.35rem; }
+.admin-login label { font-size: .9rem; color: var(--muted); }
+.admin-login input { min-width: 0; padding: 12px; border: 1px solid #b4c1dc; border-radius: 10px; }
+.admin-login .button:enabled { background: var(--blue); color: white; min-height: 44px; }
+.admin-login .button:hover:enabled { background: #263e91; }
+.admin { font-variant-numeric: tabular-nums; font-size: .9rem; }
+.admin-head, .admin-actions, .admin .panel-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-head { justify-content: space-between; }
+.admin-head .hero { min-height: 0; padding: 0; background: none; border: none; border-radius: 0; }
+.admin-head .hero-art { display: none; }
+.admin .hero-copy h1 { font-size: 1.6rem; letter-spacing: -.03em; margin: 0; }
+.admin .hero-copy p { font-size: .83rem; }
+.admin .panel { overflow: hidden; }
+.admin .positions-table { min-width: 0; }
+.admin .positions-table :is(th, td) { padding-block: 8px; }
+.admin .positions-table small { display: block; overflow-wrap: anywhere; white-space: normal; }
+.admin small { font-weight: 460; font-size: .78rem; color: var(--muted); }
+.admin .admin-accounts .button { min-height: 34px; padding: 6px 12px; }
+.admin-light { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
+.admin .ok { color: #197053; }
+.admin .warn { color: #985907; }
+.admin .error, .admin .admin-issue, .admin [role="alert"], .admin-login [role="alert"] { color: #b1263c; }
+.status.admin-red { background: #ffe7eb; color: #a62239; }
+.admin-jobs, .admin-tools, .admin > p { margin-top: 14px; }
+.admin-jobs summary, .admin-jobs > p { padding: 0 20px 16px; }
+.admin-jobs summary { cursor: pointer; color: var(--blue); }
+.admin-scroll { overflow-x: auto; }
+.admin-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-tools section { padding: 18px 20px; display: grid; justify-items: start; align-content: start; gap: 12px; }
+.admin-tools h2 { font-size: 1.125rem; }
+.admin-tools p, .admin-probe { color: var(--muted); overflow-wrap: anywhere; }
+.admin-tools section > div { width: 100%; }
+.admin-probe { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding-block: 7px; border-top: 1px solid var(--line); font-size: .81rem; }
+@media (max-width: 980px) {
+  .admin-accounts tr > :nth-child(2), .admin-accounts tr > :nth-child(3) { display: none; }
+  .admin-tools { grid-template-columns: 1fr; }
+}
+@media (max-width: 635px) {
+  .admin .admin-head .hero-copy p { display: block; font-size: .75rem; }
+  .admin .admin-head .hero-copy h1 { flex: none; min-width: 0; font-size: 1.18rem; }
+  .admin-head .button { padding-inline: 6px; font-size: .76rem; gap: 2px; }
+  .admin .admin-accounts :is(th,td) { padding-inline: 5px; font-size: .79rem; }
+  .admin .admin-accounts th:first-child { white-space: normal; padding-left: 10px; }
+  .admin .admin-accounts .button { min-height: 40px; font-size: .79rem; padding-inline: 7px; }
+  .admin .admin-accounts small { font-size: .69rem; }
+  .admin-tools section { padding: 14px; }
+  .admin-jobs summary, .admin-jobs > p { padding-inline: 14px; }
+}

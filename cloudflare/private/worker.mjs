@@ -1,3 +1,6 @@
+import { adminHealth } from "../../lib/admin/health.ts";
+import { testText } from "../../lib/admin/api.ts";
+import { sendChannelMessage, validChannelId } from "../../lib/telegram/channel-message.ts";
 import { analyticsContext } from "../../lib/analytics/server.ts";
 import { siteUrl } from "../../lib/site-config.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -136,6 +139,25 @@ export default class PrivateApi extends WorkerEntrypoint {
       response.headers.delete("CDN-Cache-Control");
       return response;
     } catch { return reject(503); }
+  }
+
+  async adminHealth(force) {
+    if (this.env.DATABASE_BACKEND !== "d1" || !this.env.D1_DB) throw Error("D1 unavailable");
+    return adminHealth(d1Client(this.env.D1_DB), this.env, force);
+  }
+
+  async retryAccount(key) {
+    if (this.env.DATABASE_BACKEND !== "d1") throw Error("D1 unavailable");
+    return this.env.ADMIN_COLLECTOR.retryAccount(key);
+  }
+
+  async testChannel() {
+    const id = this.env.TG_TEST_CHANNEL_ID?.trim(), production = this.env.TG_CHANNEL_ID?.trim();
+    if (!id || !validChannelId(id) || !production || !validChannelId(production) ||
+        id.toLowerCase() === production.toLowerCase() || !this.env.TELEGRAM_BOT_TOKEN ||
+        this.env.DATABASE_BACKEND !== "d1" || !await writesEnabled(this.env)) return false;
+    const result = await sendChannelMessage(this.env.TELEGRAM_BOT_TOKEN, id, { text: testText }, production);
+    return result.ok === true;
   }
 
   async checkTelegram() {

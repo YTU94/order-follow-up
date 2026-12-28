@@ -388,3 +388,79 @@ test("Worker polls send one Telegram and one webhook alert for a committed posit
   await tick();
   assert.deepEqual(sent, ["telegram","webhook"]);
 }));
+
+test("admin health reads only keyed feeds, the job list and the write gate, and caches for 30 s", async t => {
+  const { adminHealth } = await import("../../lib/admin/health.ts");
+  const { channelKey } = await import("../../lib/telegram/channel.ts");
+  const env = { TG_CHANNEL_ENABLED:"true", TG_CHANNEL_ID:"@test_channel", TELEGRAM_BOT_TOKEN:"private" };
+  const now = Date.now(), checked = new Date(now).toISOString();
+  const lags = [180, 181, 600, 601, 0, 10];
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=1`);
+  await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner) VALUES ('telegram','cloudflare')`);
+  await client.query(st`DELETE FROM watch_feed`);
+  await client.query(st`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+    INSERT INTO watch_feed(feed_key) SELECT 'unrelated/'||i FROM n`);
+  for (const [i, lag] of lags.entries()) {
+    const snapshot = { updatedAt:new Date(now-lag*1000).toISOString(), positions:[{quantity:1},{quantity:0},{quantity:1,closedAt:1}] };
+    const packet = { checkedAt:checked, current:{state:i===3?"stale":"fresh",snapshot} };
+    await client.query(st`INSERT INTO watch_feed(feed_key,packet)
+      VALUES (${"job/trader-position-archive/"+profiles[i].key},${JSON.stringify(packet)})`);
+  }
+  const state = {access:"ready",lastPushAt:checked,lastError:"telegram_429",pending:{private:"not public"}};
+  await client.query(st`INSERT INTO watch_feed(feed_key,packet,collected_at)
+    VALUES (${channelKey(env.TG_CHANNEL_ID)},${JSON.stringify(state)},${checked})`);
+  await client.query(st`UPDATE cf_jobs SET leased_until=${dbTime(-5000)} WHERE job='telegram'`);
+  const reads = [];
+  const sql = { async batch(statements) {
+    for (const stmt of statements) {
+      assert.doesNotMatch(stmt.text, /position_events|position_snapshots|watch_daily|site_/);
+      const plan = await client.query({...stmt,text:"EXPLAIN QUERY PLAN "+stmt.text});
+      assert.ok(!plan.some(r=>/SCAN watch_feed/.test(r.detail)));
+    }
+    const rows = await client.batch(statements);
+    reads.push(rows.map(r=>r.meta.rows_read));
+    return rows;
+  }};
+  let clock = now;
+  t.mock.method(Date,"now",()=>clock);
+  const health = await adminHealth(sql,env,true);
+  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error"]);
+  assert.equal(health.accounts[0].openPositionCount,1);
+  assert.equal(health.accounts[6].openPositionCount,null);
+  assert.equal(health.accounts[3].lagSeconds,601);
+  assert.equal(health.jobs.find(j=>j.job==="telegram").stuck,true);
+  assert.equal(health.d1_cutover.accepting_writes,true);
+  assert.deepEqual(health.telegram,{channelEnabled:true,channelId:"@test_channel",lastPushAt:checked,lastError:"telegram_429"});
+  assert.doesNotMatch(JSON.stringify(health),/private|not public|positions"/);
+  clock+=29999;
+  assert.equal(await adminHealth(sql,env,false),health);
+  assert.equal(reads.length,1);
+  clock++;
+  await adminHealth(sql,env,false);
+  await adminHealth(sql,env,true);
+  assert.equal(reads.length,3);
+  console.log("D1 admin rows_read",reads[0]);
+  assert.ok(reads[0].reduce((sum,n)=>sum+n,0) <= health.jobs.length + profiles.length + 2);
+});
+
+test("manual account retry honors the collector gate, owner and lease even in the same minute", async () => {
+  const { runJob } = await import("../collector/jobs.mjs");
+  const slot = Math.floor(Date.now()/60000);
+  await client.query(st`UPDATE d1_cutover SET accepting_writes=1`);
+  await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner,slot) VALUES ('sky','cloudflare',${slot})`);
+  await withD1(scopedDatabase(binding,"collector"),async()=>{
+    let calls=0;
+    const work=async()=>{calls++;return "fresh";};
+    const retry=()=>runJob(null,"sky",slot,work,true);
+    assert.equal(await runJob(null,"sky",slot,work),"skipped");
+    assert.equal(await retry(),"fresh");
+    await client.query(st`UPDATE cf_jobs SET leased_until=${dbTime(30000)} WHERE job='sky'`);
+    assert.equal(await retry(),"skipped");
+    await client.query(st`UPDATE cf_jobs SET leased_until='-infinity',owner='hold' WHERE job='sky'`);
+    assert.equal(await retry(),"skipped");
+    await client.query(st`UPDATE cf_jobs SET owner='cloudflare' WHERE job='sky'`);
+    await client.query(st`UPDATE d1_cutover SET accepting_writes=0`);
+    assert.equal(await retry(),"skipped");
+    assert.equal(calls,1);
+  });
+});

@@ -17,7 +17,7 @@ export const traderCheckMaxAge = 6 * 60_000;
 export function isTraderArchiveCursor(cursor: string) {
   return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
 }
-const jobKey = (key: string) => "job/trader-position-archive/" + key;
+export const jobKey = (key: string) => "job/trader-position-archive/" + key;
 export const closeKey = (key: string) => "consensus/close/" + key;
 const savedPackets = new WeakMap<TraderArchiveProgress, string>();
 

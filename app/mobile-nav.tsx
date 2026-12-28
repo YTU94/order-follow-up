@@ -3,7 +3,7 @@ import { pageHref, type View } from "../lib/site";
 import { dashboardNav, MenuLink } from "./dashboard-nav";
 import { useLanguage } from "./language";
 
-export function MobileNav({ view, account }: { view: View | "follows" | "notifications"; account?: string }) {
+export function MobileNav({ view, account }: { view: View | "follows" | "notifications" | "admin"; account?: string }) {
   const { language, t } = useLanguage();
   return <nav className="mobile-nav" aria-label={t("主导航")}>
     {dashboardNav.map(item => "mobile" in item && <MenuLink key={item.key} current={view === item.key}

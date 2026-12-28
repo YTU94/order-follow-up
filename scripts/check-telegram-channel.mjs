@@ -86,6 +86,14 @@ test("HTML escaping and channel-only delivery", async t => {
   fetch.mock.mockImplementation(async () => Response.json(channel));
   await assert.rejects(sendChannelMessage("fixture", "@test_channel", body, String(id)), /matches production/);
   assert.equal(fetch.mock.callCount(), 2);
+  const sent = [];
+  fetch.mock.mockImplementation(async (url, options) => {
+    if (url.endsWith("/getChat")) return Response.json(channel);
+    sent.push({ method: url.split("/").pop(), ...JSON.parse(options.body) });
+    return Response.json({ ok: true });
+  });
+  await sendChannelMessage("fixture", "@test_channel", { text: "自检" }, "@production");
+  assert.deepEqual(sent, [{ method: "sendMessage", chat_id: id, text: "自检" }]);
 });
 
 test("a channel without posting permission waits and establishes a silent baseline after access is granted", async t => {
@@ -196,4 +204,22 @@ test("429 respects retry_after across ticks, stops after two retries, never repe
   await tick(9, 0);
   await tick(10, 0);
   assert.equal(calls.length, 4);
+});
+
+test("admin channel status distinguishes confirmed sends from reservations and failed delivery", async t => {
+  const { tick, responses, db } = fixture(t, { TG_CHANNEL_COOLDOWN_SECONDS: "0" });
+  const saved = () => JSON.parse(db.prepare("SELECT packet FROM watch_feed WHERE feed_key LIKE 'job/telegram-channel/%'").get().packet);
+  await tick(0, 1);
+  responses.push(Error("unknown"));
+  await tick(1, 2);
+  assert.equal(saved().lastPushAt, undefined);
+  assert.equal(saved().lastError, "delivery_unconfirmed");
+  await tick(2, 3);
+  assert.equal(saved().lastError, undefined);
+  const confirmed = new Date(start + 120000).toISOString();
+  assert.equal(saved().lastPushAt, confirmed);
+  responses.push({ok:false,error_code:429});
+  await tick(3, 4);
+  assert.equal(saved().lastError, "telegram_429");
+  assert.equal(saved().lastPushAt, confirmed);
 });
