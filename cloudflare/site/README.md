@@ -21,7 +21,7 @@
 
 - 可选的 Cloudflare Access 同时覆盖 `/admin` 和 `/api/admin/*`。网页 Worker 配置 `ADMIN_ACCESS_EMAILS`（逗号分隔）、`ADMIN_ACCESS_ISSUER`（`https://团队名.cloudflareaccess.com`，无末尾斜杠）和应用 `ADMIN_ACCESS_AUD`。邮箱头须与[校验通过的应用令牌](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)一致。仍需配置 `ADMIN_SECRET`。
 - 网页 Worker 的 `ADMIN_CLOUDFLARE_URL`、`ADMIN_D1_URL`、`ADMIN_WEB_ANALYTICS_URL` 可指定 `https://dash.cloudflare.com/` 下的快捷入口。未配置时使用通用控制台链接。
-- `GET /api/admin/health` 只在私有 Worker 实例内缓存 30 秒，刷新体检用 `?force=1`。单批读取 `cf_jobs`、写入开关、频道和每个账户的归档主键。距今按仓位快照的 `updatedAt` 计算，失败保留上次快照，缺失时显示异常。180 秒内正常，181 到 600 秒预警。任务租约已过期且未释放或超出任务上限时标记异常。币安补采共用主账户租约，预检和已退役队列不按分钟判断超时。
+- `GET /api/admin/health` 鉴权后在同一 Cloudflare 节点的独立缓存中复用健康摘要，私有 Worker 也保留实例缓存。两者均按体检时间限制为 30 秒，刷新体检用 `?force=1`。单批读取 `cf_jobs`、写入开关、频道和每个账户的归档主键。距今按仓位快照的 `updatedAt` 计算，失败保留上次快照，缺失时显示异常。180 秒内正常，181 到 600 秒预警。任务租约已过期且未释放或超出任务上限时标记异常。币安补采共用主账户租约，预检和已退役队列不按分钟判断超时。
 - 同源 `POST /api/admin/retry-account` 接收 `{"accountKey":"sky"}`，仅重跑该账户。写入开关、归属、租约和原有历史采集间隔仍生效。遇到占用或暂停返回 409。
 - `POST /api/admin/tg-test` 接收 `{"mode":"dry-run"}` 或 `{"mode":"send"}`。发送需要私有 Worker 配置 `TG_TEST_CHANNEL_ID`，必须与正式频道不同，且 D1 允许写入。测试不计入正式推送。正式频道只记录新版本上线后 Telegram 确认的发送时间，旧去重标记不能推断成功时间。
 - `POST /api/admin/smoke-check` 仅在点击时并发访问固定的公开页面和接口，不转发登录凭据。超时或网络失败以状态码 0 表示。

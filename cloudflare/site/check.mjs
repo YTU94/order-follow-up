@@ -445,3 +445,41 @@ test("Access requires a verified assertion for the configured application and al
   assert.equal(await read(valid,"outsider@test"),401);
   assert.equal(await read(valid),200);
 });
+
+test("admin health shares only a 30-second projection after authentication, including forced refreshes", async t => {
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-28T06:00:00Z")});
+  const entries = new Map();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => { if (descriptor) Object.defineProperty(globalThis,"caches",descriptor); else delete globalThis.caches; });
+  let reads=0, matches=0;
+  const cache = {
+    async match(key) { matches++; return entries.get(key)?.clone(); },
+    async put(key, value) { entries.set(key, value); },
+  };
+  Object.defineProperty(globalThis,"caches",{configurable:true,value:{open:async name=>{
+    assert.equal(name,"poswatch-admin-health-v1");
+    return cache;
+  }}});
+  const env = {ADMIN_SECRET:"fixture",PRIVATE_API:{adminHealth:()=>({checkedAt:new Date().toISOString(),read:++reads})}};
+  const auth=await send("/api/admin/login",{method:"POST",headers:{origin:host,"content-type":"application/json"},
+    body:JSON.stringify({secret:"fixture"})},env);
+  const cookie=auth.headers.get("set-cookie").split(";")[0];
+  async function read(force=false) {
+    const r=await send("/api/admin/health"+(force?"?force=1":""),{headers:{cookie}},env);
+    assert.equal(r.headers.get("cache-control"),"private, no-store");
+    return (await r.json()).read;
+  }
+  assert.equal(await read(),1);
+  assert.equal((await send("/api/admin/health",{},env)).status,401);
+  assert.equal(matches,1);
+  const [[key,cached]]=entries;
+  assert.equal((await send(new URL(key).pathname,{},env)).status,404);
+  assert.equal(cached.headers.get("cache-control"),"max-age=30");
+  assert.equal(cached.headers.has("set-cookie"),false);
+  t.mock.timers.tick(29999);
+  assert.equal(await read(),1);
+  assert.equal(await read(true),2);
+  assert.equal(await read(),2);
+  t.mock.timers.tick(30000);
+  assert.equal(await read(),3);
+});
