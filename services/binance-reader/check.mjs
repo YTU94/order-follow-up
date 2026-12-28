@@ -45,14 +45,14 @@ test("snapshot pins upstream, filters fields, honors visibility, and rejects dup
     calls.push(path);
     if (path === "detail") return ok({...detail,email:"omitted"});
     if (path === "order-history") assert.equal(JSON.parse(opts.body).pageSize,20);
-    if (path === "positions") return ok([{symbol:"ETHUSDT",positionAmount:"1",wallet:"private"}]);
+    if (path === "positions") return ok([{symbol:"ETHUSDT",positionAmount:"1",takeProfitPrice:"123",stopLossPrice:"95",wallet:"private"}]);
     return ok(path === "performance" ? {timeRange:"30D",roi:"0"} : empty);
   };
   const result = await handle(r.clone(),env,send);
   assert.equal(result.status,200);
   const body = await result.json();
   assert.deepEqual(body.detail,detail);
-  assert.deepEqual(body.positions,[{symbol:"ETHUSDT",positionAmount:"1"}]);
+  assert.deepEqual(body.positions,[{symbol:"ETHUSDT",positionAmount:"1",takeProfitPrice:"123",stopLossPrice:"95"}]);
   assert.equal((await handle(r,env,send)).status,409);
   assert.deepEqual(calls,["detail","order-history","position-history","performance","positions"]);
 });

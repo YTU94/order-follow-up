@@ -23,6 +23,8 @@ export function positionsFromOkx(payload: unknown, feed: Feed, code = accountCod
       currency: typeof row.ccy === "string" && /^[A-Z0-9]{2,12}$/.test(row.ccy) ? row.ccy : "",
       leverage: decimal(row.lever), quantity: size === null ? null : Math.abs(size),
       entry: decimal(row.openAvgPx), price: decimal(history ? row.closeAvgPx : row.markPx),
+      ...(!history && { takeProfitPrice: decimal(row.tpTriggerPx ?? row.takeProfitPrice),
+        stopLossPrice: decimal(row.slTriggerPx ?? row.stopLossPrice) }),
       margin: decimal(row.margin), pnl: decimal(history ? row.pnl : row.upl),
       roi: decimal(history ? row.pnlRatio : row.uplRatio), openedAt: timeMs(row.openTime),
       closedAt: history ? timeMs(row.closeTime) : null,

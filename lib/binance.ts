@@ -42,6 +42,7 @@ export function binancePositions(payload: unknown, at: string, account?: Snapsho
     const opened = timeMs(row.openTime);
     const position: Position = { id: row.symbol + ":" + row.positionSide, instrument: row.symbol, side, unit: assetOf(row.symbol), currency,
       quantity: Math.abs(size), entry: decimal(row.entryPrice), price: decimal(row.markPrice), leverage: decimal(row.leverage),
+      takeProfitPrice: decimal(row.takeProfitPrice), stopLossPrice: decimal(row.stopLossPrice),
       pnl: decimal(row.unrealizedProfit), margin: decimal(row.positionInitialMargin) ?? decimal(row.margin), roi: null,
       openedAt: opened && opened >= 1_500_000_000_000 && opened <= Date.parse(at) ? opened : null, closedAt: null };
     estimateBinanceMargin(position);

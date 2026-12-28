@@ -2,20 +2,25 @@ import { publicStatement } from "./d1-public.ts";
 import { getCache } from "../cloudflare/site/cache.mjs";
 import { restoreMarketData, storeMarketData } from "./market-storage.ts";
 import type { Position, Reading, Snapshot } from "./model.ts";
-import { closeKey, readTraderArchiveProgress, type TraderArchiveProgress } from "./trader-archive.ts";
-import { profiles } from "./catalog.ts";
+import { closeKey, readTraderArchiveProgress, traderCheckMaxAge, type TraderArchiveProgress } from "./trader-archive.ts";
+import { profiles, usesBinanceHistory, type Profile } from "./catalog.ts";
+import { readStored } from "./archive.ts";
+import { tradeBookKey, type BookReading } from "./copy-trades.ts";
+import { traderStatsDays } from "./trader-stats.ts";
+import type { Settlement } from "./consensus-recommendation.ts";
 import { databaseAvailable, db } from "./db.ts";
-import { d1, d1Json } from "./d1.ts";
+import { d1, d1Json, d1Timestamp } from "./d1.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
 type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" |
-  "currency" | "margin" | "marginEstimated" | "pnl" | "openedAt" | "closedAt" | "source">;
+  "takeProfitPrice" | "stopLossPrice" | "currency" | "margin" | "marginEstimated" | "pnl" | "openedAt" | "closedAt" | "source">;
 type SavedPosition = {
   state: Reading["state"];
   checkedAt: string | null;
   updatedAt?: string;
   source?: Snapshot["source"];
   account?: Snapshot["account"];
+  closed30d?: Snapshot["closed30d"];
   positions?: PublicPosition[];
 };
 export type SavedPositions = Record<string, SavedPosition | undefined>;
@@ -28,10 +33,12 @@ export const savedPositionCacheSeconds = 45;
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    account: snapshot?.account,
+    account: snapshot?.account, closed30d: snapshot?.closed30d,
     positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({
       instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
-    }) => ({ instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source })) : undefined,
+      takeProfitPrice, stopLossPrice,
+    }) => ({ instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
+      takeProfitPrice, stopLossPrice })) : undefined,
   };
 }
 
@@ -57,6 +64,40 @@ export async function savedPositions(cache?: SnapshotCache) {
   const saved = await readSavedPositions();
   if (Object.keys(saved).length) await cache?.set(cacheKey, storeMarketData(saved), { ttl: savedPositionCacheSeconds }).catch(() => undefined);
   return saved;
+}
+
+export async function savedTraderCloses(accounts: Profile[], now: number): Promise<Settlement[]> {
+  if (!databaseAvailable()) return [];
+  const keys = accounts.map(p => p.key);
+  const from = beijingMidnight(now) - 1 - traderStatsDays * dayMs;
+  const key = `positions/trader-samples/consensus/${from}/${keys.join(",")}`;
+  const cache = getCache();
+  const saved = await cache.get(key);
+  if (saved && saved.at <= now) return saved.rows;
+  const [profile] = accounts;
+  if (profile.platform === "币安" && profile.source === "leader" && !usesBinanceHistory(profile)) {
+    const { snapshot } = await readStored<BookReading>(tradeBookKey(profile.key));
+    if (snapshot && Math.abs(now - snapshot.checkedAt) < traderCheckMaxAge &&
+        (snapshot.completePeriods || snapshot.periods.some(p => p.closedAt && p.closedAt <= from))) {
+      const closed = snapshot.periods.filter(p => p.closedAt && p.closedAt >= from);
+      if (closed.every(p => p.id) && new Set(closed.map(p => p.id)).size === closed.length) {
+        const rows = closed.map(p => ({ ...p, source: "币安仓位历史" as const }));
+        await cache.set(key, { at: now, rows }, { ttl: 120 });
+        return rows;
+      }
+    }
+  }
+  // Reuse the bounded trader queries without the 90-day signal join.
+  const start = new Date(from).toISOString(), end = new Date(now).toISOString();
+  const sqlite = d1();
+  const events = await (sqlite ? sqlite.query(publicStatement(keys.length === 1 ? "traderTopicSamples" : "traderTopicPair",
+    ...keys, d1Timestamp(start), d1Timestamp(end), d1Timestamp(start), null)) : db()`
+    SELECT source, event->'close' AS closed FROM position_events
+    WHERE account_key = ANY(${keys}::text[]) AND source_event_id IS NOT NULL AND kind = 'close'
+      AND event_at BETWEEN ${start}::timestamptz AND ${end}::timestamptz AND event ? 'close'`);
+  const rows = events.map(row => ({ ...d1Json(row.closed), source: row.source }));
+  await cache.set(key, { at: now, rows }, { ttl: 120 });
+  return rows;
 }
 
 export async function savedCloses(now: number, cache?: SnapshotCache) {

@@ -1,7 +1,8 @@
 import { profiles, traderSlug, type Profile } from "./catalog.ts";
 import { assetOf, binanceReplaySource, marginShare, timeMs } from "./model.ts";
 import { beijingMidnight, dayMs } from "./beijing-day.ts";
-import { savedCloses, savedPositions, type SavedPositions } from "./saved-positions.ts";
+import { savedCloses, savedPositions, savedTraderCloses, type SavedPositions } from "./saved-positions.ts";
+import { consensusHistory, consensusRecommendation, type Recommendation } from "./consensus-recommendation.ts";
 import { sampleMaxAge, traderCheckMaxAge } from "./trader-archive.ts";
 
 type Counts = { long: number; short: number; both: number };
@@ -11,10 +12,11 @@ export type ConsensusTrader = {
   accountSlug: string; accountKey: string; traderName: string; exchange: Profile["platform"]; side: "long" | "short";
   entryPrice: number | null; markPrice: number | null; unrealizedPnl: number | null; currency: string;
   positionRatio: number | null; ratioEstimated: boolean; isEstimated: boolean;
+  leverage: number | null; takeProfitPrice: number | null; stopLossPrice: number | null;
   openedAt: number | null; updatedAt: string;
 };
 type Holding = { instrument: string; detail: ConsensusTrader };
-const validPrice = (price: number | null) => price !== null && Number.isFinite(price) && price > 0 ? price : null;
+const positive = (value?: number | null) => value != null && Number.isFinite(value) && value > 0 ? value : null;
 const participants = (counts: Counts) => counts.long + counts.short + counts.both;
 
 function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
@@ -40,7 +42,8 @@ function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
       }
       holdings.push({ instrument, detail: {
         accountSlug: trader, accountKey: profile.key, traderName: profile.name, exchange: profile.platform, side: position.side,
-        entryPrice: validPrice(position.entry), markPrice: validPrice(position.price),
+        entryPrice: positive(position.entry), markPrice: positive(position.price), leverage: positive(position.leverage),
+        takeProfitPrice: positive(position.takeProfitPrice), stopLossPrice: positive(position.stopLossPrice),
         unrealizedPnl: Number.isFinite(position.pnl) ? position.pnl : null, currency: position.currency ?? "",
         positionRatio: marginShare(position.margin, position.currency, entry.account),
         ratioEstimated: entry.source !== "币安公开组合" || !!position.marginEstimated,
@@ -119,11 +122,12 @@ function summarize(rows: Sample, baseline: Sample, asOf: number) {
   instruments.sort((a, b) => participants(b) - participants(a) ||
     Number(a.kind === "split" || a.kind === "both") - Number(b.kind === "split" || b.kind === "both") ||
     a.instrument.localeCompare(b.instrument, "en"));
+  const recommendations: Record<string, Recommendation> = {};
   return {
     asOf, accounts, included: valid.length, traders: new Set(valid.map(row => row.trader)).size,
     unknown: valid.reduce((n, row) => n + row.account.unknown, 0), compared: comparable.size,
     oldest: times.length ? Math.min(...times) : null, newest: times.length ? Math.max(...times) : null,
-    totals, instruments,
+    totals, instruments, recommendations,
   };
 }
 
@@ -144,5 +148,25 @@ export async function readConsensus(now = Date.now()) {
     return { yesterday: {}, previous: {} };
   })]);
   const snapshot = summarizePositions(saved, now, closes.yesterday, closes.previous);
+  const active = new Set(Object.values(snapshot).flatMap(s => s.instruments.flatMap(i => i.traders.map(t => t.accountSlug))));
+  const samples = await Promise.all([...active].map(async slug => {
+    const accounts = profiles.filter(p => traderSlug(p) === slug);
+    const rows = await savedTraderCloses(accounts, now).catch(() => {
+      console.warn("Consensus history unavailable", slug);
+      return [];
+    });
+    return { slug, accounts, rows };
+  }));
+  for (const summary of Object.values(snapshot)) {
+    const positions: SavedPositions = summary === snapshot.current ? saved : closes.yesterday;
+    const history = Object.fromEntries(samples.map(({ slug, accounts, rows }) => {
+      const counts = accounts.length === 1 ? positions[accounts[0].key]?.closed30d : undefined;
+      const age = counts && summary.asOf - Date.parse(counts.updatedAt);
+      return [slug, consensusHistory(rows, summary.asOf, age != null && age >= 0 && age < traderCheckMaxAge ? counts : undefined)];
+    }));
+    for (const item of summary.instruments) {
+      summary.recommendations[item.instrument] = consensusRecommendation(item, history);
+    }
+  }
   return { state: snapshot.current.included ? "fresh" as const : "unavailable" as const, snapshot };
 }

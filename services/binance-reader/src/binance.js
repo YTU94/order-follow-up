@@ -19,7 +19,7 @@ const orderKeys = ["symbol", "executedQty", "side", "positionSide", "orderUpdate
 const historyKeys = ["positionId", "symbol", "side", "opened", "closed", "status", "closedVolume", "updateTime",
   "avgCost", "avgClosePrice", "closingPnl", "roi", "leverage"];
 const positionKeys = ["symbol", "positionAmount", "positionSide", "collateral", "entryPrice", "markPrice",
-  "leverage", "unrealizedProfit", "positionInitialMargin", "margin", "openTime"];
+  "leverage", "unrealizedProfit", "positionInitialMargin", "margin", "openTime", "takeProfitPrice", "stopLossPrice"];
 
 export class SourceError extends Error {
   constructor(endpoint, status, retryAfter, code) {

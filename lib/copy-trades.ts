@@ -5,6 +5,7 @@ export const tradeBookKey = (key: string) => "copy-trades/" + key;
 
 type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closedAt"> & {
   openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
+  id?: string; price?: number | null; pnl?: number | null; roi?: number | null;
 };
 export type TradeBook = { trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
 export type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
@@ -47,7 +48,12 @@ export function binancePeriods(payload: unknown, details = false): Period[] {
           row.closed === null && row.status === "Partially Closed")) continue;
     result.push({ instrument: row.symbol, side: row.side === "Long" ? "long" : "short",
       openedAt, closedAt, closedVolume: decimal(row.closedVolume),
-      ...(details && { updatedAt: stamp(row.updateTime), entry: decimal(row.avgCost), leverage: decimal(row.leverage) }) });
+      ...(details && { updatedAt: stamp(row.updateTime), entry: decimal(row.avgCost), leverage: decimal(row.leverage) }),
+      // Monitor close events have only a pre-close mark. Keep the settlement already in the public book.
+      ...(!details && closedAt && typeof row.positionId === "string" && /^\d{1,32}$/.test(row.positionId) && {
+        id: row.positionId, entry: decimal(row.avgCost), price: decimal(row.avgClosePrice), leverage: decimal(row.leverage),
+        pnl: decimal(row.closingPnl), roi: decimal(row.roi),
+      }) });
   }
   return result;
 }

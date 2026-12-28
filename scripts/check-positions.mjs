@@ -3,7 +3,7 @@ import { accountCode, positionsFromOkx } from "../lib/okx.ts";
 
 const row = {
   subPosId: "649582930998104064", uniqueCode: accountCode, ccy: "USDT", instId: "ETH-USDT-SWAP",
-  subPos: "-4", posSide: "net", upl: "-0.12", margin: "", openAvgPx: "2029.13", markPx: "2027.31",
+  tpTriggerPx: "1980.45", slTriggerPx: "2100", subPos: "-4", posSide: "net", upl: "-0.12", margin: "", openAvgPx: "2029.13", markPx: "2027.31",
   openTime: "1701144639417", pnl: "0.35", pnlRatio: "0.05", closeAvgPx: "2001.2", closeTime: "1701145659000",
 };
 const payload = { code: "0", data: [row, row] };
@@ -15,6 +15,7 @@ assert.equal(current.quantity, 4);
 assert.equal(current.margin, null);
 assert.equal(current.pnl, -0.12);
 assert.equal(current.closedAt, null);
+assert.deepEqual([current.takeProfitPrice, current.stopLossPrice], [1980.45, 2100]);
 const [history] = positionsFromOkx(payload, "history");
 assert.equal(history.price, 2001.2);
 assert.equal(history.pnl, 0.35);
@@ -209,7 +210,7 @@ assert.equal(feeds.get('0'), refreshed);
 console.log('Polling preserves paginated rows and cursors and resets on a complete or different source.');
 
 const { profiles: siteProfiles, channels: siteChannels } = await import("../lib/catalog.ts");
-const { siteUrl, exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
+const { exchangeRegistrationHref, pageHref, resolveSection, hasChanges, hasHistory } = await import("../lib/site.ts");
 const { feedKeys, positionFeed } = await import("../lib/upstream.ts");
 const liuyuan = siteProfiles.find(profile => profile.key === "liuyuan");
 assert.ok(hasHistory(liuyuan) && hasChanges(liuyuan));
@@ -483,8 +484,9 @@ assert.equal(direct.snapshot.positions.length, 1);
 assert.equal(direct.snapshot.positions[0].margin, 18);
 assert.equal(direct.snapshot.positions[0].marginEstimated, true);
 const reported = binancePositions(publicBody([{ positionAmount: "-2", symbol: "BTCUSDT", positionSide: "SHORT",
-  positionInitialMargin: "21.05", markPrice: "90", leverage: 10 }]), now);
+  positionInitialMargin: "21.05", markPrice: "90", leverage: 10, takeProfitPrice: "83.15", stopLossPrice: "108" }]), now);
 assert.equal(reported.snapshot.positions[0].margin, 21.05);
+assert.deepEqual([reported.snapshot.positions[0].takeProfitPrice, reported.snapshot.positions[0].stopLossPrice], [83.15, 108]);
 assert.equal(reported.snapshot.positions[0].marginEstimated, undefined);
 assert.deepEqual([direct.snapshot.positions[0].side, direct.snapshot.positions[0].quantity, direct.snapshot.positions[0].pnl], ["short", 2, 20]);
 assert.throws(() => binancePositions(publicBody([{ positionAmount: null }]), now));
