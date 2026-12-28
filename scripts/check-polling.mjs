@@ -332,12 +332,12 @@ test("Trader current sampling continues while completed history waits and unfini
   t.mock.timers.tick(60_000);
   okxFails = true;
   await tick();
-  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "chaodi_jiedao", "shuangfantian", "sky"]);
+  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1"]);
   assert.equal(history(okx).state, "stale");
   t.mock.timers.tick(60_000);
   okxFails = false;
   await tick();
-  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", okx]);
+  assert.deepEqual(historyReads, [okx, okx, star, "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1", okx]);
   assert.equal(history(okx).checkedAt, stamp());
   assert.equal(history(okx).updatedAt, sourceAt);
 

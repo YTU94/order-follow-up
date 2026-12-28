@@ -137,12 +137,12 @@ test("D1 trader archive compares the exact source packet and merges top-level ev
   assert.ok(JSON.parse(row.event).change);
 }));
 
-test("Sky archive exposes the committed positions and unique closes through the limited reader", async () => {
-  const profile = profiles.find(p => p.key === "sky"), now = Date.now(), at = new Date(now).toISOString();
+for (const key of ["sky", "smartstar1"]) test(`${key} exposes committed positions and unique closes through the limited reader`, async () => {
+  const profile = profiles.find(p => p.key === key), now = Date.now(), at = new Date(now).toISOString();
   const position = { id:"BTCUSDT:long", instrument:"BTCUSDT", unit:"BTC", side:"long", quantity:0.25, source:"币安成交推算" };
   const progress = { checkedAt:at, current:{ state:"fresh", snapshot:{ positions:[position], source:position.source, updatedAt:at } },
     history:{ source:"币安仓位历史", ready:true, state:"fresh", checkedAt:at, updatedAt:at } };
-  const close = { source:"币安仓位历史", id:"fixture-sky", kind:"close", at:now, close:{ ...position, closedAt:now } };
+  const close = { source:"币安仓位历史", id:"fixture-" + key, kind:"close", at:now, close:{ ...position, closedAt:now } };
   await withD1(collectorDatabase(binding),async()=>{
     assert.equal((await saveTraderArchive(profile,undefined,progress,[progress.current.snapshot],[close])).saved,true);
     const prior=await traderProgress(profile);
@@ -409,7 +409,7 @@ test("admin health reads only keyed feeds, the job list and the write gate, and 
   let clock = now;
   t.mock.method(Date,"now",()=>clock);
   const health = await adminHealth(sql,env,true);
-  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error"]);
+  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error","error"]);
   assert.equal(health.accounts[0].openPositionCount,1);
   assert.equal(health.accounts[6].openPositionCount,null);
   assert.equal(health.accounts[3].lagSeconds,601);

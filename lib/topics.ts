@@ -8,6 +8,11 @@ type TraderIntro = { summary: string; trading: string; coverage: string; style?:
 const replayCoverage = "币安未公开当前持仓时，按公开成交和仓位历史推算。成交可能不完整，无法核实的数量显示为 —。";
 const monitoredCoverage = "持仓来自币安公开组合或监测快照。监测平仓按检测时间显示，标记价和浮盈取自平仓前的快照。";
 export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
+  smartstar1: {
+    summary: "查看智能操作星1号的最新持仓与加减仓变化，对照多空共识。",
+    trading: "同一合约分多次调整时，可在交易历史中逐笔核对。",
+    coverage: replayCoverage,
+  },
   sky: {
     summary: "查看 Sky株式会社的最新持仓与加减仓变化，对照多空共识。",
     trading: "同一合约分多次调整时，可在交易历史中逐笔核对。",
