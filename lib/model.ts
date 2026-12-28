@@ -35,6 +35,12 @@ export type Snapshot = {
   account?: { equity: number; currency: string };
   source: Source;
   estimated?: boolean;
+  replay?: {
+    orders: number; orderTotal?: number; completeOrders: boolean;
+    periods: number; periodTotal?: number; completePeriods: boolean;
+    missingPrices: number; pending: number;
+    settled: Record<string, number>;
+  };
   performance?: Performance;
   closed30d?: WinCounts & { updatedAt: string };
   nextCursor?: string;

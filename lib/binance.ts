@@ -77,6 +77,11 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
   const instruments = new Set([...book.periods, ...book.trades].map(key));
   const oldestTrade = book.trades.at(-1)?.at ?? Infinity;
   const positions: Position[] = [];
+  const replay: NonNullable<Snapshot["replay"]> = {
+    orders: book.trades.length, orderTotal: book.orderTotal, completeOrders: book.trades.length === book.orderTotal,
+    periods: book.periods.length, periodTotal: book.periodTotal, completePeriods: book.completePeriods === true,
+    missingPrices: 0, pending: 0, settled: {},
+  };
   for (const id of instruments) {
     const periods = book.periods.filter(period => key(period) === id).sort((a, b) => b.openedAt - a.openedAt);
     const latest = periods[0];
@@ -84,7 +89,14 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
     const lastClose = periods.find(period => period.closedAt)?.closedAt ?? 0;
     const orders = book.trades.filter(trade => key(trade) === id && trade.at > lastClose && trade.at >= (open?.openedAt ?? 0) - 1);
     const first = orders.at(-1);
-    if (!open && (!book.completePeriods || !first || orders.some(trade => !trade.increase))) continue;
+    if (!open && latest?.closedAt && !first && book.checkedAt - latest.closedAt < 30 * 60_000) {
+      // Match a channel holding to its own settled cycle, never to an older close in this direction.
+      replay.settled[id] = latest.openedAt;
+    }
+    if (!open && (!book.completePeriods || !first?.increase)) continue;
+    // The order stream can lead position-history. Keep the direction until the reduction reconciles.
+    const pending = orders.some(trade => !trade.increase && (!open || (open.updatedAt && trade.at > open.updatedAt)));
+    if (pending) replay.pending++;
     const { instrument, side } = open ?? first!;
     if (!/^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(instrument) || !side || periods.filter(period => period.closedAt === null).length > 1) continue;
 
@@ -92,10 +104,11 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
     const anchored = open ? first?.increase && Math.abs(first.at - open.openedAt) <= 1000 &&
       open.updatedAt && Math.abs(orders[0].at - open.updatedAt) <= 1000 && oldestTrade < first.at :
       lastClose > oldestTrade;
-    const replay = anchored ? replayOrders(orders) : undefined;
-    const confirmed = replay && (!open || open.closedVolume !== null && Math.abs(replay.reduced - open.closedVolume) < 1e-7)
-      ? replay : undefined;
+    const result = anchored && !pending ? replayOrders(orders) : undefined;
+    const confirmed = result && (!open || open.closedVolume !== null && Math.abs(result.reduced - open.closedVolume) < 1e-7)
+      ? result : undefined;
     const price = markPrices.get(instrument) ?? null;
+    if (price === null) replay.missingPrices++;
     const quantity = confirmed?.quantity ?? null;
     const entry = confirmed?.entry ?? open?.entry ?? null;
     const pnl = quantity && confirmed?.entry && price ? (price - confirmed.entry) * quantity * (side === "long" ? 1 : -1) : null;
@@ -106,7 +119,10 @@ export function binanceReconstructedPositions(book: TradeBook, account: Snapshot
     estimateBinanceMargin(row);
     positions.push(row);
   }
-  return { state: "fresh", snapshot: { source: binanceReplaySource, estimated: true, updatedAt: new Date(book.checkedAt).toISOString(), positions, account } };
+  const noEvidence = !positions.length && (!replay.completeOrders || !replay.completePeriods);
+  return { state: noEvidence ? "stale" : "fresh", snapshot: {
+    source: binanceReplaySource, estimated: true, replay, updatedAt: new Date(book.checkedAt).toISOString(), positions, account,
+  } };
 }
 
 export const binanceHistoryPageSize = 100;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { profiles } from "../catalog.ts";
 import { summarizePositions } from "../consensus.ts";
 import { marketJson } from "../market-storage.ts";
+import { binanceReplaySource } from "../model.ts";
 import { d1, d1Json, statement as st } from "../d1.ts";
 import { savedCloses, type SavedPositions } from "../saved-positions.ts";
 import { sampleMaxAge, traderCheckMaxAge, readTraderArchiveProgress } from "../trader-archive.ts";
@@ -40,7 +41,7 @@ type State = {
   access?: string;
   lastPushAt?: string;
   lastError?: string;
-  accounts: Record<string, Observation & { unknown: string[] }>;
+  accounts: Record<string, Observation & { unknown: string[]; waiting?: Record<string, Observation> }>;
   coverage?: string;
   consensus: Record<string, Counts>;
   pending: Record<string, Pending>;
@@ -93,14 +94,33 @@ function advanceChannel(state: State, settings: Settings, progress: Progress, no
     accounts[profile.key] = next;
     if (!prev || prev.source !== source || Date.parse(at) - Date.parse(prev.at) > traderCheckMaxAge) continue;
     const prefix = `position:${profile.key}:`;
-    const symbols = new Set([...groups.keys(), ...prev.holdings.map(row => row.instrument),
+    const symbols = new Set([...groups.keys(), ...prev.holdings.map(row => row.instrument), ...Object.keys(prev.waiting ?? {}),
       ...Object.keys(state.pending).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))]);
     for (const symbol of symbols) {
-      if (next.unknown.includes(symbol) || prev.unknown.includes(symbol)) continue;
       const scope = prefix + symbol;
+      const after = bySymbol(next, symbol);
+      if (source === binanceReplaySource) {
+        const waiting = prev.waiting?.[symbol];
+        const observed = waiting ?? bySymbol(prev, symbol);
+        const missing = observed.holdings.filter(old => !after.holdings.some(row => row.side === old.side));
+        const confirmed = (old: Observation["holdings"][number]) => {
+          const opened = snapshot.replay?.settled[old.instrument + ":" + old.side];
+          return opened && old.metrics?.openedAt && Math.abs(opened - old.metrics.openedAt) <= 1000;
+        };
+        if (next.unknown.includes(symbol) || missing.some(old => !confirmed(old))) {
+          if (observed.holdings.length && fresh(observed.at, now, traderCheckMaxAge)) {
+            (next.waiting ??= {})[symbol] = observed;
+          }
+          if (!next.unknown.includes(symbol)) next.unknown.push(symbol);
+          continue;
+        }
+        // A recovered observation resets the baseline. Only a matching settlement can end a gap.
+        if (waiting && !missing.length) continue;
+      }
+      if (next.unknown.includes(symbol) || (prev.unknown.includes(symbol) && !prev.waiting?.[symbol])) continue;
       anchors.add(scope);
-      const before = state.pending[scope]?.before ?? state.cooldown[scope]?.anchor ?? bySymbol(prev, symbol);
-      const events = observationEvents(profile, before, bySymbol(next, symbol)).filter(event => event.targetId === traderSlug(profile));
+      const before = prev.waiting?.[symbol] ?? state.pending[scope]?.before ?? state.cooldown[scope]?.anchor ?? bySymbol(prev, symbol);
+      const events = observationEvents(profile, before, after).filter(event => event.targetId === traderSlug(profile));
       const significant = events.filter(e => e.action === "开仓" || e.action === "平仓" || Math.abs(e.changePct) > settings.threshold + 1e-9);
       if (!significant.length) continue;
       const signature = significant.map(e => [e.action, e.side, e.position!.before, e.position!.after].join("/")).join(",");

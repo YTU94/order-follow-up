@@ -3,17 +3,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import worker, { validate } from "./worker.mjs";
+import { profiles } from "../../lib/catalog.ts";
 
 const now = Date.now();
 const iso = (age = 0) => new Date(now - age * 60000).toISOString();
 const jobs = ["binance/aoying-binance", "binance/btc_xingchen", "binance/liuyuan", "binance/chaodi_jiedao", "shuangfantian", "sky", "smartstar1"];
 const tasks = jobs.map(job => ({ job, bookAt: iso(), historyAt: iso(), problems: [] }));
+const traders = { ok: true, accounts: Object.fromEntries(profiles.map(p => [p.key, { ready:true, currentState:"fresh" }])) };
 const archive = { ok: true, day: iso().slice(0, 10), feeds: 28, archived: 28, fresh: 28, unavailable: 0 };
 const polls = { ok: true, telegram: "idle", x: "fresh", btc7875: "fresh", commit: "sha", versionId: "id" };
 
 test("reject missing, duplicate or stale samples and a stale or incomplete daily archive", () => {
   const check = tasks => validate("collectors", { ok: true, tasks }, undefined, now);
   check(tasks);
+  validate("traders", traders);
+  for (const sky of [undefined, { ready:false }, { ready:true, currentState:"unsupported" }]) {
+    assert.throws(() => validate("traders", { ok:true, accounts:{...traders.accounts,sky} }), /sky/);
+  }
   for (const bad of [tasks.slice(1), tasks.with(0, tasks[1]), tasks.with(0, { ...tasks[0], bookAt: iso(6) }),
     tasks.with(5, { ...tasks[5], historyAt: iso(10) })]) assert.throws(() => check(bad), /collectors/);
   validate("archive", archive, undefined, now);
@@ -39,10 +45,10 @@ test("both production schedules use read-only health checks and persistent failu
     assert.equal(init.method, undefined);
     const check = url.searchParams.get("check");
     seen.push(check);
-    return Response.json({ archive, polls, collectors: { ok: true, tasks } }[check]);
+    return Response.json({ archive, polls, traders, collectors: { ok: true, tasks } }[check]);
   });
   for (const cron of config.triggers.crons) await worker.scheduled({ cron });
-  assert.deepEqual(seen, ["collectors", "polls", "archive"]);
+  assert.deepEqual(seen, ["collectors", "traders", "polls", "archive"]);
   request.mock.mockImplementation(() => new Response(null, { status: 503 }));
   const sent = [];
   const env = { HEALTH_EMAIL: "test@example.invalid", EMAIL: { send: message => sent.push(message) } };
@@ -52,5 +58,5 @@ test("both production schedules use read-only health checks and persistent failu
   assert.equal(sent[0].from, config.send_email[0].allowed_sender_addresses[0]);
   assert.ok(sent[0].subject.includes(siteName));
   assert.ok(sent[0].text.includes(siteUrl + "/api/health?check=archive"));
-  assert.equal(request.mock.callCount(), 6);
+  assert.equal(request.mock.callCount(), 7);
 });

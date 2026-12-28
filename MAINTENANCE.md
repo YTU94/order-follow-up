@@ -89,7 +89,9 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 ## 生产健康检查
 
-[独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
+新增账户按[交易员接入流程](TRADER_ONBOARDING.md)核对两次独立采样、字段覆盖和日归档。
+
+[独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安采集、交易员持仓与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `traders`、`archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
 
 独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发件地址须保留[已核验的白名单](cloudflare/monitor/wrangler.jsonc)。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
 
@@ -98,7 +100,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 | 检查 | 如何判断 |
 | --- | --- |
 | 币安采集停更 `/api/health?check=collectors` | 从 D1 读取七户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，Eth孙满仓、爽翻天、Sky株式会社或智能操作星1号的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
-| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。若 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
+| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
 | 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
 

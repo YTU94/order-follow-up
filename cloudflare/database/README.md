@@ -4,7 +4,7 @@
 
 四个补采任务复用同账户主任务的分钟租约，爽翻天、Sky株式会社和智能操作星1号各用自己的主任务租约。Private 对 Collector 的授权同时支持交接后的上一版和当前版分钟查询。运行 `node cloudflare/database/statements.mjs --write` 只更新当前归档及采集端的清单。详见[生产健康检查](../../MAINTENANCE.md#生产健康检查)与[交接和回退](../site/README.md#交接与回退)。
 
-新增回放账户时，按 [schema.sql](schema.sql) 为四个 `site_` 仓位视图追加账户键。首次接入 `smartstar1` 时，新增同名 `hold` 任务和 `job/trader-position-archive/smartstar1` 基线，记录初始化时间 `checkedAt` 和 `current = {"state":"unavailable","snapshot":null}`。已有记录不得覆盖。读取端、私有服务和采集器就绪后，仅启用该任务，核对两轮采样及历史去重。
+新增账户统一执行[接入与验收流程](../../TRADER_ONBOARDING.md)，使用[初始化模板](trader-baseline.sql)与[只读对账](check-trader.sql)。新增回放账户时，按 [schema.sql](schema.sql) 为四个 `site_` 仓位视图追加账户键。首次接入 `smartstar1` 时，新增同名 `hold` 任务和 `job/trader-position-archive/smartstar1` 基线，记录初始化时间 `checkedAt` 和 `current = {"state":"unavailable","snapshot":null}`。已有记录不得覆盖。读取端、私有服务和采集器就绪后，仅启用该任务，核对两轮采样及历史去重。
 
 > 以下为 2026-12-22 数据库切换记录与当时的演练步骤。五户成交簿、24 项归档和 Neon 回退流程仅适用于那个切换窗口。生产归属以 D1 的 `cf_jobs` 为准。
 

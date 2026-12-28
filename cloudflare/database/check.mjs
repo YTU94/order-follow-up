@@ -284,3 +284,37 @@ test("trader profiles bound archive reads, share only historical samples and ret
   assert.equal(recovered.stats.closed, 2);
   assert.deepEqual([samples, history], [4, 3]);
 });
+
+test("onboarding seeds only a held job, preserves live progress and verifies all catalog view grants", async () => {
+  const { profiles } = await import("../../lib/catalog.ts");
+  const sql = name => readFileSync(new URL(name + ".sql", import.meta.url), "utf8");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(sql("schema"));
+    for (const { key,platform } of profiles) {
+      assert.match(key,/^[a-z0-9_-]+$/);
+      const init = sql("trader-baseline").replaceAll("<key>",key);
+      const check = db.prepare(sql("check-trader").replaceAll("<key>",key));
+      db.exec(init);
+      const row = check.get();
+      assert.deepEqual([row.owner,row.slot,row.current_state,row.directions],["hold",-1,"unavailable",null]);
+      assert.ok(Number.isFinite(Date.parse(row.checked_at)));
+      db.prepare("INSERT INTO position_snapshots(account_key,source,observed_at,snapshot) VALUES(?,'test','now','{}')").run(key);
+      db.prepare(`INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event)
+        VALUES(?,'test','1','close','now','{"close":{}}')`).run(key);
+      db.prepare("INSERT INTO watch_daily(day,feed_key,packet) VALUES(date('now','+8 hours','-1 day'),?,'{}')").run("consensus/close/"+key);
+      assert.equal(check.get().snapshots,1);
+      assert.equal(check.get().unique_closes,1);
+      assert.ok(db.prepare("SELECT 1 FROM site_watch_daily WHERE feed_key=?").get("consensus/close/"+key));
+      if (platform === "币安") {
+        db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)").run("copy-trades/"+key,'{"state":"fresh"}');
+        assert.equal(check.get().book_state,"fresh");
+      }
+      db.prepare("UPDATE cf_jobs SET owner='cloudflare',slot=42 WHERE job=?").run(key);
+      db.prepare("UPDATE watch_feed SET packet=? WHERE feed_key=?").run('{"history":{"cursor":"saved"}}',"job/trader-position-archive/"+key);
+      db.exec(init);
+      const saved = check.get();
+      assert.deepEqual([saved.owner,saved.slot,saved.cursor],["cloudflare",42,"saved"]);
+    }
+  } finally { db.close(); }
+});

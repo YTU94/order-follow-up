@@ -96,27 +96,31 @@ export async function collect(input, send) {
   if (!portfolios.has(id)) return;
   const single = op === "history" && only(input, ["op","id","pageNumber"]) &&
     Number.isSafeInteger(pageNumber) && pageNumber > 0 && pageNumber <= 999999;
-  if (!single && !(op === "snapshot" && only(input, ["op","id","size"]) && [20,200].includes(size))) return;
+  const mode = portfolios.get(id);
+  const { symbols } = input;
+  if (symbols !== undefined && !(mode === "replay" && size === 20 && Array.isArray(symbols) &&
+    symbols.length <= 20 && symbols.every(s => typeof s === "string" && /^[A-Z0-9_]{1,32}(USDT|USDC)$/.test(s)))) return;
+  if (!single && !(op === "snapshot" && only(input, ["op","id","size","symbols"]) && [20,200].includes(size))) return;
   const row = await detail(send, id);
   if (row?.portfolioType !== "PUBLIC") throw new SourceError("visibility", 200);
   if (single) return { op, id, pageNumber, history: await history(send, id, "position-history", pageNumber, 100) };
   if (typeof row.positionShow !== "boolean") throw new SourceError("detail", 200);
   const result = { op, id, size, detail: fields(row, ["leadPortfolioId","portfolioType","nickname","nickName",
     "positionShow","marginBalance","initInvestAsset"]) };
-  const mode = portfolios.get(id);
   const fullHistory = mode !== "monitor" && size === 200;
+  const maxPages = mode === "replay" ? 4 : 3;
   const orders = [await history(send, id, "order-history", 1, size)];
   result.orders = orders;
-  // Respect the existing three-page replay window and space out successive order reads.
+  // Keep pagination bounded and space out successive order reads.
   if (fullHistory) {
-    for (let n = 2; n <= 3 && (n - 1) * size < orders[0].total; n++) {
+    for (let n = 2; n <= maxPages && (n - 1) * size < orders[0].total; n++) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       orders.push(await history(send, id, "order-history", n, size));
     }
   }
   result.periods = [await history(send, id, "position-history", 1, 200)];
-  if (fullHistory && result.periods[0].total <= 600) {
-    for (let n = 2; (n - 1) * 200 < result.periods[0].total; n++)
+  if (fullHistory) {
+    for (let n = 2; n <= maxPages && (n - 1) * 200 < result.periods[0].total; n++)
       result.periods.push(await history(send, id, "position-history", n, 200));
   }
   const perf = await read(send, "performance", root + "public/future/copy-trade/lead-portfolio/performance?portfolioId=" + id + "&timeRange=30D");
@@ -131,9 +135,10 @@ export async function collect(input, send) {
     if (!Array.isArray(current)) throw new SourceError("positions", 200);
     result.positions = current.map(p => fields(p, positionKeys));
   } else if (mode === "replay") {
-    const symbols = new Set([...orders, ...result.periods].flatMap(p => p.list.map(t => t.symbol)));
+    const requested = new Set([...orders, ...result.periods].flatMap(p => p.list.map(t => t.symbol)));
+    for (const symbol of symbols ?? []) requested.add(symbol);
     const marks = await read(send, "premiumIndex", "https://www.binance.com/fapi/v1/premiumIndex");
-    result.marks = marks.filter(m => symbols.has(m.symbol)).map(m => fields(m, ["symbol","markPrice","time"]));
+    result.marks = marks.filter(m => requested.has(m.symbol)).map(m => fields(m, ["symbol","markPrice","time"]));
   }
   return result;
 }
