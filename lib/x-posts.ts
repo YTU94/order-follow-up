@@ -27,8 +27,10 @@ export function publicXItems(items: Activity[]) {
 async function request(url: string, accept: string, signal: AbortSignal, limits: Limits) {
   const host = new URL(url).hostname;
   if (limits[host] > Date.now()) throw new Error("Source cooling down");
+  // The RSS provider requires readers to identify themselves. Keep the site and contact URL.
+  const reader = accept === "application/rss+xml" ? "-RSS-Reader" : "";
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal,
-    headers: { Accept: accept, "User-Agent": `${siteNameEn.replace(/[^a-z0-9_-]/gi, "")}/1.0 (+${siteUrl}/sources)` } });
+    headers: { Accept: accept, "User-Agent": `${siteNameEn.replace(/[^a-z0-9_-]/gi, "")}${reader}/1.0 (+${siteUrl}/sources)` } });
   if (response.status === 429) {
     const retry = response.headers.get("Retry-After")?.trim() ?? "";
     const until = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
@@ -36,6 +38,7 @@ async function request(url: string, accept: string, signal: AbortSignal, limits:
   }
   if (!response.ok || !response.headers.get("content-type")?.includes(accept)) {
     await response.body?.cancel();
+    if (reader) console.warn("X RSS unavailable", host, response.status);
     throw new Error(host + " HTTP " + response.status);
   }
   return response;
