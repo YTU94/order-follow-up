@@ -45,7 +45,10 @@ test("snapshot pins upstream, filters fields, honors visibility, and rejects dup
     calls.push(path);
     if (path === "detail") return ok({...detail,email:"omitted"});
     if (path === "position-history") return ok({total:1,list:[{maxOpenInterest:"1.003",private:"omit"}]});
-    if (path === "order-history") assert.equal(JSON.parse(opts.body).pageSize,20);
+    if (path === "order-history") {
+      assert.equal(JSON.parse(opts.body).pageSize,20);
+      return ok({total:1,list:[{totalPnl:"-0.00420101",private:"omit"}]});
+    }
     if (path === "positions") return ok([{symbol:"ETHUSDT",positionAmount:"1",takeProfitPrice:"123",stopLossPrice:"95",wallet:"private"}]);
     return ok(path === "performance" ? {timeRange:"30D",roi:"0"} : empty);
   };
@@ -53,6 +56,7 @@ test("snapshot pins upstream, filters fields, honors visibility, and rejects dup
   assert.equal(result.status,200);
   const body = await result.json();
   assert.deepEqual(body.detail,detail);
+  assert.deepEqual(body.orders[0].list,[{totalPnl:"-0.00420101"}]);
   assert.deepEqual(body.periods[0].list,[{maxOpenInterest:"1.003"}]);
   assert.deepEqual(body.positions,[{symbol:"ETHUSDT",positionAmount:"1",takeProfitPrice:"123",stopLossPrice:"95"}]);
   assert.equal((await handle(r,env,send)).status,409);

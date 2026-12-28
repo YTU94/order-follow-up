@@ -246,7 +246,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const matches = (row: Pick<Position, "instrument" | "side">) => (direction === "all" || row.side === direction) &&
     (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term));
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) && matches(row))
-    .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? 0));
+    .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? b.firstIncreaseAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? a.firstIncreaseAt ?? 0));
   const available = (field: "margin" | "pnl") => truncated ? [] : reconstructed
     ? rows.filter(r => r[field] !== null) : rows;
   const subtotal = (n: number) => language === "en"
@@ -255,6 +255,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const share = rows.every(row => row.margin !== null && row.margin > 0)
     ? marginShare(margin.value, margin.currency, snapshot?.account) : null;
   const estimatedMargin = rows.some(row => row.marginEstimated) || snapshot?.estimated;
+  const assumedLeverage = rows.some(row => row.estimatedLeverage);
+  const proxyValuation = rows.some(row => row.sizeRange || row.entryEvidence === "average");
   const pnl = sumOf(available("pnl"), "pnl");
   const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const empty = settled ? "最近一轮已全平，未见后续开仓" : hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
@@ -321,17 +323,17 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot && !noEstimate ? marketValue(rows.length) : "—"}
           unit={snapshot && !noEstimate && language === "zh-CN" ? "笔" : undefined} tone="violet"
           detail={reconstructed && rows.length ? sizeSummary : t(reconstructed ? binanceReplaySource : "合约仓位")} />
-        <Metric icon={Wallet} label={t("持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
+        <Metric icon={Wallet} label={t(reconstructed && margin.value !== null ? "持仓保证金估算" : "持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
           detail={reconstructed && rows.length && !truncated && coverage.withMargin < rows.length
             ? margin.value !== null ? subtotal(coverage.withMargin) : t("缺少数量、杠杆或标记价")
             : share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
             : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
         <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={reconstructed && rows.length && !truncated && coverage.withPnl < rows.length
             ? pnl.value !== null ? subtotal(coverage.withPnl) : t("缺少数量、持仓成本或标记价")
-            : snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
+            : proxyValuation ? t("含区间或累计均价暂估") : snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
           {snapshot && pnl.value !== null && coverage.withPnl === rows.length && <ReportButton context={{ location: "account_positions", trader: traderSlug(selected) }}
             report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
-            label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t("同币种公开仓位合计"),
+            label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t(proxyValuation ? "含区间或累计均价暂估" : reconstructed ? "按标记价格估算" : "同币种公开仓位合计"),
             source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
             href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
         </Metric>
@@ -371,7 +373,11 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
           {!details && <div className="panel-heading"><div>{!history && <h2 id="positions-title">{t("当前仓位")}</h2>}
             <p>{t(selected.name)} · {t(selected.platform)} · {signalHistory ? t(archivedHistory ? "公开平仓信号" : "平仓信号 · 来源保留近 7 天") : detected ? t("平仓监测记录") : t("永续合约")}</p></div>
             {snapshot && !noEstimate && <span className="count">{filtered.length} {language === "en" && filtered.length === 1 ? "position" : t("笔")}</span>}</div>}
-          {reconstructed && !!rows.length && <p className="stale-note">{t("币安未公开当前持仓。净增暂估假定可见成交前持仓为零，峰值和均价推算仅估算数量。待核项不计入小计。")}</p>}
+          {reconstructed && !!rows.length && <p className="stale-note">
+            {t("币安未公开当前持仓。净增暂估按期初零仓计算，首笔可见增仓可能晚于实际开仓。")}
+            {assumedLeverage && <> {t("带 ≈ 的杠杆采用该账户常用倍数，保证金和资金占比会随本轮数据更新。")}</>}
+            {proxyValuation && <> {t("标注区间的仓位按中值估算。累计均价可能偏离剩余持仓成本。")}</>}
+          </p>}
           {truncated && !noEstimate && <p className="stale-note">{t("历史覆盖不足，仅展示可推算的部分仓位。")}</p>}
           {!!replay?.pending && <p className="stale-note">{t("部分减仓仍待仓位历史确认，暂不显示剩余数量。")}</p>}
           {!!replay?.missingPrices && <p className="stale-note">{t("部分标记价暂缺，相关盈亏暂不可用。")}</p>}

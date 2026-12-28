@@ -168,7 +168,8 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
       };
       // Binance can reject consecutive requests to order-history for the same portfolio.
       const reuse = last && (!fullHistory || (initialized && last.completePeriods && (!load || last.periods.length <= 200))) &&
-        (!profile.reconstructPositions || last.orderTotal !== undefined && last.periodTotal !== undefined) &&
+        (!profile.reconstructPositions || last.orderTotal !== undefined && last.periodTotal !== undefined &&
+          last.trades.every(t => t.increase || t.realizedPnl !== undefined)) &&
         Date.now() - last.fullAt < 3_600_000;
       const sample = await load?.(reuse ? last : undefined);
       const incremental = reuse && (!sample || sample.size === 20);
@@ -179,7 +180,7 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
         // The incremental response only carries one history page. Refill on the next tick.
         return { state: "stale", snapshot: { ...last, fullAt: 0 } };
       }
-      let trades = binanceTrades(firstPage);
+      let trades = binanceTrades(firstPage, profile.reconstructPositions);
       const total = fullHistory || sample ? binanceHistoryPage(firstPage, size).total : 0;
       if (last?.trades.length && (!trades.length || trades[0].at < last.trades[0].at)) return { state: "stale", snapshot: last };
       if (incremental) {
@@ -202,7 +203,7 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
       for (let page = 2; fullHistory && !incremental && page <= binancePageLimit(profile) && total > (page - 1) * size; page++) {
         if (!sample) await setTimeout(2000);
         const older = sample ? publicResponse(sample.orders[page-1]) : await copyHistory(id, "order-history", size, page);
-        const rows = binanceTrades(older);
+        const rows = binanceTrades(older, profile.reconstructPositions);
         if (binanceHistoryPage(older, size, page).total !== total || (rows[0]?.at ?? 0) > (trades.at(-1)?.at ?? Infinity)) {
           throw Error("Binance orders changed during pagination");
         }

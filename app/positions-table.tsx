@@ -19,6 +19,7 @@ const LifecycleDialog = dynamic(() => import("./position-lifecycle"), { ssr: fal
 
 const sizeLabels = {
   verified: "成交可核", peak: "峰值暂估", cost: "均价反推", window: "净增暂估", unknown: "期初待核", pending: "等待对账",
+  realized: "减仓反推", range: "区间中值",
 };
 const sizeFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const deviationLabels = { near: "接近均价", better: "优于均价", moved: "已偏离", chasing: "已走出" };
@@ -90,6 +91,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
         const record = origin === source ? labels : fieldLabels(origin, history, estimated);
         const target = history ? null : followTarget(profile.platform, row);
         const share = history ? null : marginShare(row.margin, row.currency, account);
+        const entryLabel = row.entryEvidence === "average" ? t("累计均价暂估") : row.entryEvidence ? t("减仓反推") : null;
         return <tr key={origin + ":" + row.id}>
           <th scope="row"><strong className="instrument">
             {asset ? <Link prefetch={false} href={topicPath(asset)}>{coin}</Link> : coin}
@@ -97,25 +99,30 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
           <td><span className={`direction ${row.side ?? ""}`}>
             {row.side === "long" ? t("做多") : row.side === "short" ? t("做空") : "—"}
             {row.leverage !== null && <> {marketValue(row.leverage)}×</>}
+            {row.estimatedLeverage && <> ≈{marketValue(row.estimatedLeverage)}×</>}
           </span></td>
           <td className="numeric-cell" data-label={t("数量")}>{origin === binanceReplaySource && row.quantity !== null && "≈"}{row.sizeEvidence && row.quantity !== null ? sizeFormat.format(row.quantity) : marketValue(row.quantity)}{row.quantity !== null && row.unit === "张" ? ` ${t(row.unit)}` : ""}
             {row.sizeEvidence && <small className="cell-meta">{t(sizeLabels[row.sizeEvidence])}</small>}
+            {row.sizeRange && <small className="cell-meta">{row.sizeRange.map(n => sizeFormat.format(n)).join("–")}</small>}
           </td>
           {!history && <td className="numeric-cell margin-cell" data-label={t("资金占比")}>
             {share === null ? "—" : <strong>{(monitored || row.marginEstimated) && "≈"}{sharePercent.format(share)}</strong>}
             {row.margin !== null && row.margin > 0 && row.currency && <small className="cell-meta">{marketValue(row.margin, money)} {row.currency}</small>}
           </td>}
-          <td className="numeric-cell" data-label={t("开仓均价")}>{marketValue(row.entry)}</td>
+          <td className="numeric-cell" data-label={t("开仓均价")}>{entryLabel && "≈"}{marketValue(row.entry)}
+            {entryLabel && <small className="cell-meta">{entryLabel}</small>}
+          </td>
           <td className="numeric-cell" data-label={t(record.price)}>
             {marketValue(row.price)}
-            {!history && <EntryDeviation row={row} />}
+            {!history && row.entryEvidence !== "average" && <EntryDeviation row={row} />}
           </td>
           <td className="numeric-cell pnl-cell" data-label={t(record.pnl)}>
             <span className={`pnl-value ${profit}`}>{marketValue(row.pnl, money, true)}</span>
             {row.pnl !== null && row.currency && <small className="pnl-currency">{` ${row.currency}`}</small>}
             {row.roi !== null && <small className={`cell-meta ${profit}`}>{percent.format(row.roi)}</small>}
           </td>
-          <td className="time-cell" data-label={t(record.time)}>{!history && !row.openedAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt, language)}
+          <td className="time-cell" data-label={t(record.time)}>{!history && !row.openedAt && !row.firstIncreaseAt ? t("暂无开仓记录") : timeText(history ? row.closedAt : row.openedAt ?? row.firstIncreaseAt ?? null, language)}
+            {!history && !row.openedAt && row.firstIncreaseAt && <small className="cell-meta">{t("首笔可见增仓")}</small>}
             {!history && row.openingSource && <small className="cell-meta">{t(row.openingSource)}{row.openingSource === "币安最新交易记录" && t("（推算）")}</small>}
             {origin !== source && <small className="cell-meta">{t(origin)}</small>}
           </td>
@@ -129,7 +136,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
               <ReportButton context={{ location: "position_row", trader: traderSlug(profile), symbol: coin }} report={{
                 account: `${t(profile.name)} · ${t(profile.platform)}`, title: [row.instrument, row.side && t(row.side === "long" ? "多仓" : "空仓")].filter(Boolean).join(" · "),
                 label: t(row.pnl === null ? "数量" : record.pnl), value: row.pnl === null ? `${valueText(row.quantity)} ${t(row.unit)}` : `${valueText(row.pnl, money, true)} ${row.currency}`,
-                detail: `${t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), row.sizeEvidence && t(sizeLabels[row.sizeEvidence]), stale && t("上次快照")].filter(Boolean).join(" · "),
+                detail: `${entryLabel ?? t("开仓均价")} ${valueText(row.entry)}   /   ${t(record.price)} ${valueText(row.price)}`, source: [t(origin), row.sizeEvidence && t(sizeLabels[row.sizeEvidence]), stale && t("上次快照")].filter(Boolean).join(" · "),
                 timeLabel: t(history && row.closedAt ? record.time : "快照时间"),
                 at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
                 tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss",

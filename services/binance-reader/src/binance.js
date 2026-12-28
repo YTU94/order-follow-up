@@ -15,7 +15,7 @@ const copy = root + "friendly/future/copy-trade/";
 const lead = copy + "lead-portfolio/";
 const fields = (row, keys) => Object.fromEntries(keys.map(key => [key, row[key]]));
 const only = (query, keys) => Object.keys(query).every(key => keys.includes(key));
-const orderKeys = ["symbol", "executedQty", "side", "positionSide", "orderUpdateTime", "avgPrice"];
+const orderKeys = ["symbol", "executedQty", "side", "positionSide", "orderUpdateTime", "avgPrice", "totalPnl"];
 const historyKeys = ["positionId", "symbol", "side", "opened", "closed", "status", "closedVolume", "updateTime",
   "maxOpenInterest", "avgCost", "avgClosePrice", "closingPnl", "roi", "leverage"];
 const positionKeys = ["symbol", "positionAmount", "positionSide", "collateral", "entryPrice", "markPrice",
