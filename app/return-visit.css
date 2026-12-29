@@ -62,7 +62,3 @@
   .inbox-event { gap: 5px; }
   .inbox-event .direction, .inbox-event .change-tag { padding-inline: 5px; }
 }
-@media (max-width: 360px) {
-  .mobile-ui .top-bar .top-actions:has(.top-status) { display: grid; grid-template-columns: auto auto auto; }
-  .mobile-ui .top-status { grid-row: 2; grid-column: 1 / -1; justify-self: end; }
-}

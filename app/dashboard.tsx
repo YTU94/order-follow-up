@@ -303,9 +303,9 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
   </DashboardHero>;
 
-  return <DashboardLayout view={view} account={selected.key} visitFeed={overview && !choosing ? changes : undefined} actions={isPosition && <>
-    <div className="top-status" aria-live="polite"><Status {...statusOf(activeState)} /></div>
-    {(!unsupported || view === "overview") && <Refresh busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
+  return <DashboardLayout view={view} account={selected.key} visitFeed={overview && !choosing ? changes : undefined} actions={isPosition && (
+    history && unsupported ? <span role="status"><Status {...statusOf(activeState)} /></span> :
+    <Refresh status={statusOf(activeState)} busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
       if (trader) {
         refreshTopic(() => router.refresh());
         return;
@@ -313,8 +313,8 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
       if (!details) void load();
       if (overview) void changes.load();
       void summary.load();
-    }} />}
-  </>}>
+    }} />
+  )}>
     <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, pageProfile, channel, t)}</title>
     {initialLoad && <>
       <link rel="preload" as="fetch" crossOrigin="anonymous" href={overview?.initialUrl} />

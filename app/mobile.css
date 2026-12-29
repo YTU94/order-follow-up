@@ -16,8 +16,11 @@
   .mobile-ui .hero-art,.mobile-ui .hero-copy p { display:none }
   .mobile-ui .top-bar { padding:4px 12px; min-height:52px; gap:4px; flex-wrap:nowrap }
   .mobile-ui .top-actions { gap:5px; justify-content:flex-end }
+  .mobile-ui .top-bar .top-actions:has(.refresh.status) { flex-wrap:nowrap }
   .mobile-ui .top-actions .button,.mobile-ui .segments button,.mobile-ui .report-heading button { min-height:44px; min-width:44px }
-  .mobile-ui .top-bar .refresh { font-size:0; gap:0; justify-content:center }
+  .mobile-ui .top-bar .refresh:not(.status) { font-size:0; gap:0; justify-content:center }
+  .mobile-ui .top-bar .refresh.status { font-size:.75rem; gap:4px; padding-inline:5px; white-space:normal; line-height:1.2 }
+  .mobile-ui .top-bar .refresh.status svg { flex:none }
   .mobile-ui .top-bar .segments button { padding-inline:5px }
   .mobile-ui .profile .profile-avatar { display:none }
   .mobile-ui .profile { padding-inline:8px }
@@ -125,6 +128,9 @@
     .mobile-ui .open-positions:lang(en) .position-actions button.report-trigger { gap:0; font-size:0 }
   }
   .mobile-ui .position-actions .follow-trigger { color:white; background:var(--blue); border:0; border-radius:10px }
+}
+@media (max-width:360px) {
+  .mobile-ui .top-bar .refresh.status { flex-direction:column; min-width:68px; gap:2px; padding:2px; font-size:.6875rem }
 }
 @media (max-width:635px) {
   .mobile-ui .activity-titlebar { margin:0; padding:0 }

@@ -33,10 +33,15 @@ export function Status({ tone, text }: { tone: string; text: string }) {
   return <span className={`status ${tone}`}><span className="status-dot" />{t(text)}</span>;
 }
 
-export function Refresh({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+export function Refresh({ busy, onClick, status }: { busy: boolean; onClick: () => void; status?: ReturnType<typeof statusOf> }) {
   const { t } = useLanguage();
-  return <button type="button" className="button refresh" onClick={onClick} disabled={busy} aria-label={t("手动刷新")}>
-    <RefreshCw size={16} className={busy ? "spin" : undefined} />{t("刷新")}
+  const current = busy && status ? { tone: "blue", text: "刷新中" } : status;
+  const label = t(current?.text ?? "刷新");
+  const action = t("手动刷新");
+  return <button type="button" className={current ? `button refresh status ${current.tone}` : "button refresh"}
+    onClick={onClick} disabled={busy} title={current && action} aria-label={current ? `${action} · ${label}` : action}
+    aria-live={current && "polite"}>
+    <RefreshCw size={16} className={busy ? "spin" : undefined} />{label}
   </button>;
 }
 
