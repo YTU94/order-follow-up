@@ -5,10 +5,12 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "vercel-redirect",
-  "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
-  ],
-  "redirects": [
-    { "source": "/:path((?!robots\\.txt$).*)", "destination": "https://linyi798.xyz/:path", "statusCode": 301 }
+  "routes": [
+    { "src": "/robots\\.txt", "headers": { "X-Robots-Tag": "noindex, nofollow" }, "continue": true },
+    {
+      "src": "/(?!robots\\.txt$)(.*)",
+      "status": 301,
+      "headers": { "Location": "https://linyi798.xyz/$1", "X-Robots-Tag": "noindex, nofollow" }
+    }
   ]
 }

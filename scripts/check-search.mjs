@@ -1,10 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import vercel from "../vercel.json" with { type: "json" };
+import { pageMetadata } from "../lib/page-metadata.ts";
 import { profiles, channels, traderProfile } from "../lib/catalog.ts";
 import { dashboardMetadata, defaultProfile, pageHref, positionLabel, traderHref, siteUrl } from "../lib/site.ts";
 import { topics, topicText, topicPath, topicProfiles } from "../lib/topics.ts";
 import { english } from "../lib/english.ts";
 import { tradingStyle } from "../lib/trader-stats.ts";
+
+test("the retired Vercel deployment sets noindex on the redirect itself and serves a local robots file", () => {
+  assert.equal(vercel.git.deploymentEnabled, false);
+  assert.equal(readFileSync(new URL("../" + vercel.outputDirectory + "/robots.txt", import.meta.url), "utf8").trim(),
+    "User-agent: *\nDisallow: /");
+  const redirect = vercel.routes.find(route => route.status === 301);
+  const pattern = new RegExp("^" + redirect.src + "$");
+  assert.equal(redirect.headers["X-Robots-Tag"], "noindex, nofollow");
+  assert.equal(pattern.test("/robots.txt"), false);
+  for (const path of ["/", "/sitemap.xml", "/trader/shuangfantian"]) {
+    const url = "https://linyi798.xyz" + path;
+    assert.equal(path.replace(pattern, redirect.headers.Location), url);
+    const meta = pageMetadata(path, "title", "description");
+    assert.equal(meta.alternates.canonical, url);
+    assert.equal(meta.openGraph.url, url);
+  }
+});
 
 test("trader paths identify accounts and share a canonical across exchanges", () => {
   assert.equal(dashboardMetadata("overview", defaultProfile, channels[0]).canonical, siteUrl + "/");
