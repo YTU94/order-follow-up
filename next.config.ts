@@ -5,6 +5,8 @@ import { siteUrl } from "./lib/canonical.ts";
 const config: NextConfig = {
   env: {
     SITE_URL: siteUrl,
+    GOOGLE_SITE_VERIFICATION: process.env.GOOGLE_SITE_VERIFICATION?.trim() || "",
+    BING_SITE_VERIFICATION: process.env.BING_SITE_VERIFICATION?.trim() || "",
     SITE_BUILD_TIME: new Date().toISOString(),
     SITE_NAME_ZH: siteName,
     SITE_NAME_EN: siteNameEn,

@@ -1,6 +1,7 @@
 import { siteUrl } from "../../lib/site-config.ts";
 import { withD1 } from "../../lib/d1.ts";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { site } from "./worker.mjs";
@@ -8,6 +9,21 @@ import { getCache } from "./cache.mjs";
 
 const worker = site({ fetch() { throw Error("unexpected render"); } });
 const host = siteUrl;
+
+test("IndexNow only serves the configured public file on the canonical host", async () => {
+  const key = randomBytes(16).toString("hex");
+  const env = { INDEXNOW_KEY: key };
+  const url = host + "/" + key + ".txt";
+  const file = await worker.fetch(new Request(url), env);
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get("content-type"), /^text\/plain/);
+  assert.equal(await file.text(), key);
+  assert.equal(await (await worker.fetch(new Request(url, { method: "HEAD" }), env)).text(), "");
+  assert.equal((await worker.fetch(new Request(url, { method: "POST" }), env)).status, 405);
+  assert.equal((await worker.fetch(new Request(url), {})).status, 404);
+  assert.equal((await worker.fetch(new Request(url + ".txt"), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(url, { headers: { Host: "a.vercel.app" } }), env)).status, 301);
+});
 
 test("alternate hosts redirect before rendering, including static overviews and legacy URLs", async () => {
   for (const alternate of ["aoying-position-watch.vercel.app", "branch.vercel.app:443", "other.workers.dev", "linyi798.xyz.example"]) {
