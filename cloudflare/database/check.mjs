@@ -256,6 +256,13 @@ test("trader profiles bound archive reads, share only historical samples and ret
   assert.equal(first.stats.partial, false);
   assert.equal(first.stats.closed, 2);
   assert.equal(first.stats.medianMs, 89 * day);
+  const overview = await withD1(client, () => positions(new Request("https://example.com/api/positions?account=aoying-okx&feed=overview&stats=1")));
+  assert.equal(overview.status, 200);
+  const data = await overview.json();
+  assert.deepEqual(data.stats, JSON.parse(JSON.stringify(first.stats)));
+  assert.equal(data.current.state, "fresh");
+  assert.ok(data.changes.snapshot);
+  assert.equal(data.closed, undefined);
   assert.deepEqual([samples, history], [1, 0]);
   t.mock.timers.tick(60_000);
   progress("aoying-binance", [trade]);

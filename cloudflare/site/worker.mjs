@@ -1,6 +1,7 @@
 import { adminApi } from "../../lib/admin/api.ts";
 import { retiredActivityRedirect } from "../../lib/retired-activity.ts";
-import { siteUrl } from "../../lib/site-config.ts";
+import { profiles } from "../../lib/catalog.ts";
+import { legacyTraderUrl, siteUrl, traderHref } from "../../lib/site.ts";
 import { GET as consensus } from "../../app/api/consensus/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
@@ -26,14 +27,18 @@ const freshSeconds = 20, staleSeconds = 60;
 const publicApi = `public, max-age=10, s-maxage=${freshSeconds}, stale-while-revalidate=${staleSeconds}, no-transform`;
 const storedAt = "X-Aoying-Cached-At";
 const publicPages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|(?:trader|watch|strategy)\/[\w-]+)?$/;
+const overviews = new Map([["/", "home"], ...profiles.map(p => [traderHref(p.key), p.key])]);
 
-function publicCacheKey(request, url, read, version, backend) {
+function publicRequest(request, url) {
   const headers = request.headers;
-  if ((!read && !publicPages.test(url.pathname)) || !["GET", "HEAD"].includes(request.method) ||
-      headers.has("cookie") || headers.has("authorization") || headers.has("range") ||
-      headers.has("rsc") || url.searchParams.has("_rsc") || headers.get("accept")?.includes("text/x-component") ||
-      [...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name))) return;
+  return ["GET", "HEAD"].includes(request.method) && !headers.has("cookie") && !headers.has("authorization") &&
+    !headers.has("range") && !headers.has("rsc") && !url.searchParams.has("_rsc") && !headers.get("accept")?.includes("text/x-component") &&
+    ![...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name));
+}
+
+function publicCacheKey(url, read, version, backend, variant) {
   if (!read) {
+    if (!publicPages.test(url.pathname)) return;
     const tabs = url.searchParams.getAll("tab");
     const trader = url.pathname.startsWith("/trader/");
     const allowed = trader ? ["closed", "changes", "trades"] : url.pathname === "/history" ? ["changes", "trades"] : [];
@@ -42,7 +47,6 @@ function publicCacheKey(request, url, read, version, backend) {
     if (platforms.length && (url.pathname !== "/trader/aoying" || platforms.length !== 1 || platforms[0] !== "okx")) return;
     if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab", "platform"].includes(key))) return;
   }
-  const variant = read ? "json" : getBotType(headers.get("user-agent") ?? "") ?? "browser";
   return url.origin + "/.aoying-cache/" + version + "/" + backend + "/" + variant + url.pathname + url.search;
 }
 
@@ -134,9 +138,29 @@ export function site(renderer, commit) {
               dsn.searchParams.get("sslmode") !== "require") return reject(503);
         }
         const backend = native ? "d1" : "neon";
-        const key = publicCacheKey(request, url, read, env.CF_VERSION_METADATA?.id ?? commit, backend);
+        const shared = publicRequest(request, url);
+        if (shared && path === "/") {
+          const destination = legacyTraderUrl(url);
+          if (destination) return Response.redirect(destination.href, 301);
+        }
+        const variant = read ? "json" : getBotType(request.headers.get("user-agent") ?? "") ?? "browser";
+        const overview = shared && variant === "browser" && overviews.get(path + url.search);
+        if (overview && env.ASSETS && env.PRODUCT_ANALYTICS !== "off") {
+          const asset = new URL("/_overviews/" + overview + ".html", url);
+          const result = await env.ASSETS.fetch(new Request(asset, { method: request.method }));
+          if (result.status === 200 && result.headers.get("Content-Type")?.startsWith("text/html")) {
+            return new Response(result.body, { headers: {
+              "Content-Type": "text/html; charset=utf-8", "Cache-Control": revalidate, "X-Aoying-Source": "cloudflare",
+              "X-Aoying-Cache": "STATIC", "Vary": "Cookie, Authorization, User-Agent, Accept, RSC",
+            } });
+          }
+        }
+        const key = shared && publicCacheKey(url, read, env.CF_VERSION_METADATA?.id ?? commit, backend, variant);
         const cache = globalThis.caches?.default;
-        const policy = read ? publicApi : revalidate;
+        // Initial overview requests must be as fresh as the original server-rendered document.
+        const allowStale = read && !(read === positions && url.searchParams.get("feed") === "overview") &&
+          !(read === consensus && url.searchParams.get("tracking") !== "1");
+        const policy = allowStale ? publicApi : revalidate;
         async function fromOrigin(background = false) {
           const respond = () => read ? read(request) : renderer.fetch(request,
             native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
@@ -152,7 +176,7 @@ export function site(renderer, commit) {
           if (cache && request.method === "GET") {
             const copy = response.clone();
             copy.headers.set(storedAt, String(Date.now()));
-            copy.headers.set("Cache-Control", "public, max-age=" + (freshSeconds + (read ? staleSeconds : 0)));
+            copy.headers.set("Cache-Control", "public, max-age=" + (freshSeconds + (allowStale ? staleSeconds : 0)));
             const write = cache.put(key, copy).catch(() => {});
             if (ctx && !background) ctx.waitUntil(write);
             else await write;
@@ -163,7 +187,7 @@ export function site(renderer, commit) {
         if (hit && hit.headers.has(storedAt)) {
           const age = Math.max(0, Math.floor((Date.now() - Number(hit.headers.get(storedAt))) / 1000));
           const fresh = age < freshSeconds;
-          if (fresh || (read && age < freshSeconds + staleSeconds && ctx)) {
+          if (fresh || (allowStale && age < freshSeconds + staleSeconds && ctx)) {
             if (!fresh && request.method === "GET") ctx.waitUntil(fromOrigin(true).catch(() => {}));
             const response = new Response(request.method === "HEAD" ? null : hit.body, hit);
             response.headers.delete(storedAt);

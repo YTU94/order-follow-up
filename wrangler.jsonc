@@ -29,6 +29,7 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS",
+    "run_worker_first": ["/_overviews/*"],
     "html_handling": "none",
     "not_found_handling": "none"
   },

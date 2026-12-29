@@ -46,6 +46,9 @@ export default async function Page(props: RouteProps) {
   const topic = findTopic((await props.params).section ?? []);
   if (topic) return <TopicView topic={topic} accounts={await readTopic(topic)} />;
   const { view, profile, channel, tab } = await readRoute(props);
+  if (view === "overview" && process.env.CF_BUILD_OVERVIEWS === "1") {
+    return <Dashboard view={view} initialProfile={profile} />;
+  }
   const [overview, history, activity, consensus] = await Promise.all([
     view === "overview" || tab === "trades" || tab === "changes" ? overviewFeed(profile) : undefined,
     tab === "closed" ? positionFeed(profile, "history") : undefined,

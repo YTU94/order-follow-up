@@ -11,6 +11,8 @@ import { developerTelegram, officialX, tgChannelUrl } from "../lib/site-config";
 import { traderSlug, topicText, type Topic } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
+import { TopicDetails } from "./topic-view";
+import type { TraderStats } from "../lib/topic-data";
 import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
@@ -119,24 +121,33 @@ function DashboardSeo({ view, profile, channel }: { view: View; profile: Profile
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@graph": [website, webpage] }).replace(/</g, "\\u003c") }} /></>;
 }
 
-function overviewLoader(account: string) {
-  type Overview = { current: Reading; changes: Packet<ChangesPage> };
+function overviewLoader(account: string, onStats?: (stats: TraderStats) => void) {
+  type Overview = { current: Reading; changes: Packet<ChangesPage>; stats?: TraderStats };
+  const url = `/api/positions?account=${account}&feed=overview`;
+  const initialUrl = onStats ? url + "&stats=1" : url;
   let pending: Promise<Overview> | undefined;
   let owner: AbortSignal;
   function read(signal: AbortSignal) {
     if (!pending || owner.aborted) {
       owner = signal;
-      pending = fetchFeed<Overview>(`/api/positions?account=${account}&feed=overview`, signal)
+      pending = fetchFeed<Overview>(onStats ? initialUrl : url, signal)
+        .then(data => {
+          if (onStats && data.stats && !signal.aborted) {
+            onStats(data.stats);
+            onStats = undefined;
+          }
+          return data;
+        })
         .finally(() => { if (owner === signal) pending = undefined; });
     }
     return pending;
   }
-  return { current: async (signal: AbortSignal) => (await read(signal)).current,
+  return { initialUrl, current: async (signal: AbortSignal) => (await read(signal)).current,
     changes: async (signal: AbortSignal) => (await read(signal)).changes };
 }
 
-export default function Dashboard({ view, initialProfile: selected, channel, position, initialChanges, activity, consensus, trader, children }: {
-  trader?: Topic; children?: React.ReactNode;
+export default function Dashboard({ view, initialProfile: selected, channel, position, initialChanges, activity, consensus, trader, stats }: {
+  trader?: Topic; stats?: TraderStats;
   view: View; initialProfile: Profile; channel?: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
   const { t, language } = useLanguage();
@@ -178,12 +189,16 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const details = tab === "trades" || tab === "changes";
   const url = isPosition && !details ? `/api/positions?account=${selected.key}&feed=${history ? "history" : "current"}` : null;
   // The bell and both event views share the same account snapshot and one archive read.
-  const overview = useMemo(() => view === "overview" || details ? overviewLoader(selected.key) : undefined, [view, details, selected.key]);
+  const [loadedStats, setLoadedStats] = useState<TraderStats>();
+  const initialLoad = view === "overview" && !position;
+  const loadStats = initialLoad && !!trader;
+  const overview = useMemo(() => view === "overview" || details ? overviewLoader(selected.key, loadStats ? setLoadedStats : undefined) :
+    undefined, [view, details, selected.key, loadStats]);
   const { reading, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
     position, overview?.current);
   const changes = useFeed<ChangesPage>(overview ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
     mergeChanges, initialChanges, overview?.changes);
-  const summary = useFeed<Consensus>(consensus ? "/api/consensus" : null, 60_000, undefined, consensus);
+  const summary = useFeed<Consensus>(view === "overview" ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
   const events = changes.reading?.snapshot;
   const trades = tab === "trades";
@@ -277,20 +292,29 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
 
   return <DashboardLayout view={view} account={selected.key} visitFeed={overview ? changes : undefined} actions={isPosition && <>
     <div className="top-status" aria-live="polite"><Status {...statusOf(activeState)} /></div>
-    {(!unsupported || consensus) && <Refresh busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
+    {(!unsupported || view === "overview") && <Refresh busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
       if (trader) {
         refreshTopic(() => router.refresh());
         return;
       }
       if (!details) void load();
       if (overview) void changes.load();
-      if (consensus) void summary.load();
+      if (view === "overview") void summary.load();
     }} />}
   </>}>
     <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, selected, channel, t)}</title>
+    {initialLoad && <>
+      <link rel="preload" as="fetch" crossOrigin="anonymous" href={overview?.initialUrl} />
+      <link rel="preload" as="fetch" crossOrigin="anonymous" href="/api/consensus" />
+      <noscript><meta httpEquiv="refresh" content={`0;url=${trader ? traderHref(selected.key) : "/"}${params.size ? "&" : "?"}render=1`} /></noscript>
+    </>}
     {!topic && <DashboardSeo view={view} profile={selected} channel={channel} />}
-    {summary.reading?.snapshot ? <div className="overview-intro">{hero}
-      <ConsensusCard defaultOpen={!!trader} data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} />
+    {view === "overview" ? <div className="overview-intro">{hero}
+      {summary.reading?.snapshot ?
+        <ConsensusCard defaultOpen={!!trader} data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} /> :
+        <section className="consensus" id="position-consensus" role="status">
+          <h2>{t("多空共识汇总")}</h2><p>{t(summary.reading ? "数据暂不可用" : "正在读取")}</p>
+        </section>}
     </div> : hero}
     {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel?.key ?? selected.key} channel={channel} profile={selected} initial={activity} /> : <>
       <section className="profile-section" aria-labelledby="profile-title">
@@ -339,7 +363,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         </Metric>
         {binanceHistory && <Metric icon={History} label={t("近 30 天平仓胜率")}
           value={closed30d?.total ? sharePercent.format(closed30d.wins / closed30d.total) : "—"} tone="blue"
-          detail={!closed30d ? t("完整平仓数据暂缺") : closed30d.total ? (language === "en"
+          detail={!closed30d ? t(reading ? "完整平仓数据暂缺" : "正在读取") : closed30d.total ? (language === "en"
             ? `${closed30d.wins} profitable / ${closed30d.total} fully closed`
             : `盈利 ${closed30d.wins} 笔 / 完整平仓 ${closed30d.total} 笔`) : t("近 30 天无完整平仓")}>
           {closed30d && <p>{t("统计截至")} {timeText(closed30d.updatedAt, language)}</p>}
@@ -438,7 +462,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         </aside>
       </div>
     </>}
-    {children}
+    {trader && <TopicDetails topic={trader} stats={stats ?? loadedStats ?? (reading ? null : undefined)} />}
     {(view === "overview" || trader) && <TopicLinks />}
   </DashboardLayout>;
 }

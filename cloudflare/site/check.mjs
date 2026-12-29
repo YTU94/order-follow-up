@@ -20,6 +20,35 @@ test("public HTTP pages redirect to their HTTPS equivalent without losing accoun
 });
 const send = (path, init, env = {}) => worker.fetch(new Request(host + path, init), env);
 
+test("overview documents and legacy redirects skip Next and D1 only for public, exact URLs", async t => {
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: {}, ASSETS: { fetch(request) {
+    const path = new URL(request.url).pathname;
+    return new Response(request.method === "HEAD" ? null : path, { headers: { "Content-Type": "text/html" } });
+  } } };
+  for (const [path, name] of [["/", "home"], ["/trader/sky", "sky"], ["/trader/aoying", "aoying-binance"],
+    ["/trader/aoying?platform=okx", "aoying-okx"]]) {
+    const result = await send(path, {}, env);
+    assert.equal(result.headers.get("X-Aoying-Cache"), "STATIC");
+    assert.equal(await result.text(), "/_overviews/" + name + ".html");
+    assert.equal(await (await send(path, { method: "HEAD" }, env)).text(), "");
+  }
+  assert.equal((await send("/_overviews/home.html", {}, env)).status, 404);
+  assert.equal((await send("/", {}, { ASSETS: env.ASSETS })).status, 503);
+  for (const [query, target] of [["liuyuan_private", "/trader/liuyuan"], ["aoying-okx&tab=changes&symbol=X&symbol=Y",
+    "/trader/aoying?platform=okx&tab=changes&symbol=X&symbol=Y"]]) {
+    const result = await send("/?account=" + query, {}, env);
+    assert.equal(result.status, 301);
+    assert.equal(result.headers.get("Location"), host + target);
+  }
+  const app = site({ fetch: () => new Response("rendered") });
+  for (const [path, headers] of [["/?account=unknown"], ["/?account=sky&account=liuyuan"], ["/?symbol=BTCUSDT"],
+    ["/trader/sky?tab=closed"], ["/trader/sky?render=1"], ["/trader/unknown"], ["/", { "User-Agent": "Twitterbot" }],
+    ["/", { Cookie: "user=1" }], ["/", { RSC: "1" }], ["/", { Accept: "text/x-component" }]]) {
+    assert.equal(await (await app.fetch(new Request(host + path, { headers }), env)).text(), "rendered", path);
+  }
+});
+
 test("telemetry logs only bounded public actions, without D1 or upstream services", async t => {
   const log = t.mock.method(console, "log", () => {});
   const unexpected = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected I/O"); });
@@ -416,6 +445,13 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   assert.equal((await get(api)).headers.get("X-Aoying-Cache"), "MISS");
   assert.equal(queries, 3);
   assert.equal(entries.size, 6);
+  for (const target of ["/api/positions?account=sky&feed=overview&stats=1", "/api/consensus"]) {
+    const key = host + "/.aoying-cache/build/d1/json" + target;
+    entries.set(key, new Response("old", { headers: { "X-Aoying-Cached-At": String(Date.now() - 20_000) } }));
+    const response = await get(target, {}, { waitUntil: task => writes.push(task) });
+    assert.notEqual(response.headers.get("X-Aoying-Cache"), "STALE");
+    assert.notEqual(await response.text(), "old");
+  }
   for (const target of ["/trader/aoying", "/trader/aoying?platform=okx", "/trader/aoying?platform=okx&tab=closed",
     "/trader/sky?tab=changes", "/trader/sky?tab=trades"]) {
     assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "MISS");
