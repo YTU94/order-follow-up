@@ -44,6 +44,7 @@ test("both production schedules use read-only health checks and persistent failu
     assert.equal(url.origin + url.pathname, siteUrl + "/api/health");
     assert.equal(init.method, undefined);
     const check = url.searchParams.get("check");
+    assert.equal(url.searchParams.get("summary"), check === "traders" ? "1" : null);
     seen.push(check);
     return Response.json({ archive, polls, traders, collectors: { ok: true, tasks } }[check]);
   });

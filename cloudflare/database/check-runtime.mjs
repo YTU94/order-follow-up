@@ -6,7 +6,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { d1Client, d1Timestamp, statement as st, withD1 } from "../../lib/d1.ts";
 import { parseEvents, saveBatch } from "../../lib/analytics/server.ts";
 import { archiveReader, publicStatement } from "../../lib/d1-public.ts";
-import { storedFeed } from "../../lib/archive.ts";
+import { collectorLease, storedFeed } from "../../lib/archive.ts";
 import { profiles, starChannel } from "../../lib/catalog.ts";
 import { activeFollowAccount, authorizeFollowBinding, createFollowAccount, prepareFollowConfirmation, startFollowBinding } from "../../lib/follows/identity.ts";
 import { createSimulatedFollow, followOverview } from "../../lib/follows/store.ts";
@@ -152,6 +152,79 @@ for (const key of ["sky", "smartstar1", "xingchen_yiqin"]) test(`${key} exposes 
     assert.equal((await readTraderPositions(profile,"current")).snapshot.positions[0].quantity,0.25);
     assert.deepEqual((await readTraderPositions(profile,"history")).snapshot.positions.map(row=>row.closedAt),[now]);
   });
+});
+
+test("D1 commits one progress write and skips identical event fields without losing corrections or a racing close", async () => {
+  const profile = { key:"cost-fixture" }, time = Date.parse("2026-12-28T15:59:00Z");
+  const sample = offset => {
+    const checkedAt = new Date(time + offset).toISOString();
+    return { checkedAt, current:{state:"fresh", snapshot:{source:"OKX 公开接口",positions:[],updatedAt:checkedAt}} };
+  };
+  const events = Array.from({length:100}, (_,i)=>({
+    source:"OKX 公开接口", id:"cost-"+i, kind:"close", at:time-i, close:{id:"cost-"+i,entry:0.000013},
+  }));
+  const collector = collectorDatabase(binding);
+  let meta;
+  const measured = { ...collector, async batch(list) {
+    const rows = await collector.batch(list);
+    meta = rows.map(r=>r.meta);
+    return rows;
+  }};
+  await withD1(measured,async()=>{
+    const start=sample(-600000);
+    const seed=await saveTraderArchive(profile,undefined,start,[],events);
+    assert.equal(seed.events,100);
+    const next=sample(-500000);
+    assert.ok((await saveTraderArchive(profile,start,next,[],[])).saved);
+    assert.deepEqual(meta.map(r=>r.rows_written),[1]);
+    assert.equal((await saveTraderArchive(profile,next,sample(0),[],events)).events,0);
+    assert.ok(meta.reduce((n,r)=>n+r.rows_read,0)<400);
+    const fix = {...events[0],close:{...events[0].close,entry:2}};
+    const late = sample(1000);
+    assert.deepEqual(await saveTraderArchive(profile,next,late,[late.current.snapshot],[fix]),
+      {saved:false,snapshots:0,events:0});
+    const [daily] = await client.query(st`SELECT collected_at FROM watch_daily WHERE feed_key='consensus/close/cost-fixture'`);
+    assert.equal(daily.collected_at,d1Timestamp(sample(0).checkedAt));
+    assert.equal((await saveTraderArchive(profile,sample(0),late,[late.current.snapshot],[fix])).events,1);
+    const [corrected] = await client.query(st`SELECT event->>'$.close.entry' AS entry FROM position_events WHERE source_event_id='cost-0'`);
+    assert.equal(corrected.entry,2);
+  });
+});
+
+test("a live account lease saves a feed once, and losing the slot prevents both feed and daily writes", async () => {
+  const job="lease-test", slot=91;
+  await client.query(st`INSERT INTO cf_jobs(job,owner,slot,leased_until) VALUES (${job},'cloudflare',${slot},${dbTime(55000)})`);
+  const collector = collectorDatabase(binding);
+  const writes = [];
+  const measured = { ...collector, async batch(list) {
+    const rows = await collector.batch(list);
+    writes.push(...rows.map(r=>r.meta.rows_written));
+    return rows;
+  }};
+  await withD1(measured,()=>collectorLease.run({job,slot},async()=>{
+    const key="copy-trades/"+job, other="positions/"+job+"/binance-public";
+    await client.query(st`INSERT INTO watch_feed(feed_key) VALUES (${key}),(${other})`);
+    const load = async()=>({state:"fresh",snapshot:{sample:1}});
+    assert.equal((await storedFeed(key,110,load)).state,"fresh");
+    assert.equal((await storedFeed(key,110,()=>assert.fail("unexpected refresh"))).state,"fresh");
+    assert.deepEqual(writes,[1,3]); // One feed update, plus the first daily row and its two indexes.
+    await client.query(st`UPDATE watch_feed SET refresh_after='-infinity' WHERE feed_key=${key}`);
+    assert.equal((await storedFeed(key,110,async()=>({state:"unavailable",snapshot:null}))).state,"stale");
+    assert.deepEqual(writes.slice(-2),[1,0]);
+    for (const change of [
+      st`UPDATE cf_jobs SET leased_until='-infinity' WHERE job=${job}`,
+      st`UPDATE cf_jobs SET leased_until=${dbTime(55000)},slot=slot+1 WHERE job=${job}`,
+    ]) {
+      const result=await storedFeed(other,50,async()=>{
+        await client.query(change);
+        return load();
+      });
+      assert.equal(result.state,"unavailable");
+      assert.deepEqual(writes.slice(-2),[0,0]);
+    }
+    assert.deepEqual(await client.query(st`SELECT packet FROM watch_feed WHERE feed_key=${other}`),[{packet:null}]);
+    assert.deepEqual(await client.query(st`SELECT 1 FROM watch_daily WHERE feed_key=${other}`),[]);
+  }));
 });
 
 test("D1 merges paired follow accounts atomically and retains the duplicate as history", async () => withD1(client,async()=>{
@@ -513,6 +586,18 @@ for (const total of [0, 600, 601, 801]) test(`replay collector reconciles cached
     assert.equal(replay.completePeriods,total <= 800);
     if (total <= 800) assert.deepEqual(positions.map(p=>p.price),[11,11]);
     const health = (await withD1(client,readTraderArchiveHealth)).accounts[profile.key];
+    if (total===600 || total===801) {
+      const { GET } = await import("../../app/api/health/route.ts");
+      const reader=archiveReader(client);
+      const measured={async batch(list) {
+        const results=await reader.batch(list);
+        assert.ok(results.reduce((n,r)=>n+r.meta.rows_read,0)<100);
+        return results;
+      }};
+      const res = await withD1(measured,()=>GET(new Request("https://example.test/api/health?check=traders&summary=1")));
+      const { snapshots,events,closes,...summary }=health;
+      assert.deepEqual((await res.json()).accounts[profile.key],JSON.parse(JSON.stringify(summary)));
+    }
     assert.equal(health.closes,total);
     assert.equal(health.backfillPending,false);
     assert.equal(health.ready,total <= 800);

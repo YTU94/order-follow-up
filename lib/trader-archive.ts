@@ -108,42 +108,51 @@ export async function saveTraderArchive(
   const closeDay = consensusCloseDay(progress);
   const sqlite = d1();
   if (sqlite) {
-    const key = jobKey(profile.key), commit = crypto.randomUUID();
+    const key = jobKey(profile.key);
     const expected = previous ? savedPackets.get(previous) ?? marketJson(previous) : null;
     const closing = progress.current.snapshot?.updatedAt;
     const holdings = snapshots.map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
     const updates = events.map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
-    const [saved, , storedSnapshots, storedEvents] = await sqlite.batch([
-      st`INSERT INTO watch_feed(feed_key,packet,collected_at,lease_id)
-        SELECT ${key},${marketJson(progress)},${d1Timestamp(progress.checkedAt)},${commit}
-        WHERE ${expected} IS NULL OR EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key})
-        ON CONFLICT(feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at,lease_id=excluded.lease_id
-        WHERE watch_feed.packet IS ${expected}
-        RETURNING feed_key`,
+    const packet = marketJson(progress);
+    // All writes in this batch compare the same original packet. Advance it last.
+    const writes = [];
+    if (closeDay && closing) writes.push(
       st`INSERT INTO watch_daily(day,feed_key,packet,collected_at)
-        SELECT ${closeDay},${closeKey(profile.key)},json_remove(packet,'$.history'),${closing ? d1Timestamp(closing) : null}
-        FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit} AND ${closeDay !== null}
+        SELECT ${closeDay},${closeKey(profile.key)},json_remove(${packet},'$.history'),${d1Timestamp(closing)}
+        WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
         ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
-        WHERE watch_daily.collected_at<excluded.collected_at`,
+        WHERE watch_daily.collected_at<excluded.collected_at`);
+    const snapshotIndex = writes.length;
+    if (holdings.length) writes.push(
       st`INSERT INTO position_snapshots(account_key,source,observed_at,snapshot)
         SELECT ${profile.key},j.value->>0,j.value->>1,j.value->>2 FROM json_each(${JSON.stringify(holdings)}) j
-        WHERE EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit})
-        ON CONFLICT(account_key,source,observed_at) DO NOTHING`,
+        WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
+        ON CONFLICT(account_key,source,observed_at) DO NOTHING`);
+    const eventIndex = writes.length;
+    if (updates.length) writes.push(
       st`INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event)
         SELECT ${profile.key},j.value->>0,j.value->>1,j.value->>2,j.value->>3,j.value->>4
         FROM json_each(${JSON.stringify(updates)}) j
-        WHERE EXISTS (SELECT 1 FROM watch_feed WHERE feed_key=${key} AND lease_id=${commit})
+        WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
         ON CONFLICT(account_key,source,source_event_id) DO UPDATE SET kind=excluded.kind,event_at=excluded.event_at,
           event=(SELECT json_group_object(key,json(payload)) FROM (
             SELECT old.key,position_events.event->old.fullkey AS payload FROM json_each(position_events.event) old
             WHERE NOT EXISTS (SELECT 1 FROM json_each(excluded.event) incoming WHERE incoming.key=old.key)
             UNION ALL SELECT incoming.key,excluded.event->incoming.fullkey FROM json_each(excluded.event) incoming
           ))
-        WHERE EXISTS (SELECT 1 FROM json_each(excluded.event) incoming
-          WHERE (position_events.event->incoming.fullkey) IS NOT (excluded.event->incoming.fullkey))`,
-      st`UPDATE watch_feed SET lease_id=NULL WHERE feed_key=${key} AND lease_id=${commit}`,
-    ]);
-    return { saved: saved.results.length === 1, snapshots: storedSnapshots.meta.changes, events: storedEvents.meta.changes };
+        WHERE position_events.event IS NOT excluded.event AND EXISTS (SELECT 1 FROM json_each(excluded.event) incoming
+          WHERE (position_events.event->incoming.fullkey) IS NOT (excluded.event->incoming.fullkey))`);
+    writes.push(st`INSERT INTO watch_feed(feed_key,packet,collected_at)
+      SELECT ${key},${packet},${d1Timestamp(progress.checkedAt)}
+      WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
+      ON CONFLICT(feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
+      RETURNING feed_key`);
+    const results = await sqlite.batch(writes);
+    return {
+      saved: results.at(-1)!.results.length === 1,
+      snapshots: holdings.length ? results[snapshotIndex].meta.changes : 0,
+      events: updates.length ? results[eventIndex].meta.changes : 0,
+    };
   }
   const [row] = await db()`
     WITH saved AS (
@@ -204,11 +213,11 @@ export async function readBinanceCollectorHealth() {
   return { ok: tasks.length > 0 && tasks.every(task => task.problems.length === 0), tasks };
 }
 
-export async function readTraderArchiveHealth() {
+export async function readTraderArchiveHealth(summary = false) {
   const sqlite = d1();
   const [rows, counts] = sqlite ? (await sqlite.batch([
     publicStatement("traderHealthProgress", JSON.stringify(archivedTraders.map(p => jobKey(p.key)))),
-    publicStatement("traderHealthCounts", JSON.stringify(archivedTraders.map(p => p.key))),
+    publicStatement(summary ? "traderHealthSnapshots" : "traderHealthCounts", JSON.stringify(archivedTraders.map(p => p.key))),
   ])).map(result => result.results) : await db().transaction(sql => [
     sql`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${archivedTraders.map(p => jobKey(p.key))}::text[])`,
     sql`SELECT keys.account_key,
@@ -246,7 +255,7 @@ export async function readTraderArchiveHealth() {
       (!hasHistory(profile) || (history?.ready && historyState === "fresh")));
     return [profile.key, {
       ready, alive, checkedAt, sampledAt, currentState, coverage, source: current?.snapshot?.source ?? null,
-      snapshots: totals?.snapshots ?? 0, events: totals?.events ?? 0, closes: totals?.closes ?? 0,
+      ...(!summary && { snapshots: totals?.snapshots ?? 0, events: totals?.events ?? 0, closes: totals?.closes ?? 0 }),
       history: hasHistory(profile) ? historyState : "unsupported",
       historyCheckedAt: history?.checkedAt ?? null,
       backfillPending: Boolean(history?.cursor && !history.ready),
