@@ -367,6 +367,7 @@ export const english: Readonly<Record<string, string>> = {
   "日期索引": "Dates",
   "条": "posts",
   "已同步": "Synced",
+  "刷新中": "Refreshing",
   "同步延迟": "Sync delayed",
   "上次快照": "Last snapshot",
   "数据暂不可用": "Data unavailable",

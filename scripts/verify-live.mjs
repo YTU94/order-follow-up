@@ -61,7 +61,13 @@ async function checkShareImages(html, path) {
 const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
+function checkRefresh(html, path) {
+  const bar = html.match(/<header class="top-bar">(.*?)<\/header>/s)?.[1] ?? "";
+  assert.match(bar, /<button [^>]*aria-label="手动刷新 · ([^"]+)"[^>]*>.*?\1<\/button>/s, path);
+  assert.doesNotMatch(bar, /class="status-dot"/, path);
+}
 async function checkOverview(response, html, profile, trader) {
+  checkRefresh(html, profile.key);
   if (response.headers.get("x-aoying-cache") !== "STATIC") return;
   const url = `/api/positions?account=${profile.key}&feed=overview` + (trader ? "&stats=1" : "");
   assert.ok(html.includes('href="' + url.replaceAll("&", "&amp;") + '"') && html.includes('href="/api/consensus"'));
@@ -236,6 +242,7 @@ for (const path of ['/sources', '/activity', '/history?account=aoying-okx',
   checkMetadata(html, url.pathname + url.search);
   const { view, channel } = resolveSection(url.pathname.split('/').filter(Boolean));
   if (view === 'history') {
+    checkRefresh(html, path);
     const label = tab === 'trades' ? '最近交易' : tab === 'changes' ? '仓位变动' : '平仓记录';
     assert.equal(html.match(/<a [^>]*aria-current="location"[^>]*>([^<]+)<\/a>/)?.[1], label, path);
     assert.equal(html.includes('class="position-changes"'), Boolean(tab), path);

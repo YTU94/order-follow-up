@@ -50,9 +50,13 @@ button:disabled { cursor: wait; opacity: .66; }
 .breadcrumb strong { color: var(--ink); font-weight: 680; }
 .divider { color: #8994ab; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 39px; padding: 8px 13px; border: 1px solid #dbe2f0; border-radius: 11px; background: #fff; color: #2f4170; font-size: .875rem; font-weight: 660; white-space: nowrap; }
-.button:hover:enabled, a.button:hover { background: #f0f4ff; border-color: #bfcdf5; }
+.button:where(:not(.status)):hover:enabled, a.button:hover { background: #f0f4ff; border-color: #bfcdf5; }
 .refresh { min-width: 78px; }
-.status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 99px; color: #4e5b70; background: #edf0f6; font-size: .813rem; font-weight: 650; white-space: nowrap; }
+.status { color: #4e5b70; background: #edf0f6; }
+span.status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 99px; font-size: .813rem; font-weight: 650; white-space: nowrap; }
+.refresh.status { border-color: color-mix(in srgb, currentColor 20%, transparent); }
+.refresh.status:hover:enabled { border-color: currentColor; }
+.refresh.status:disabled { opacity: 1; }
 .status.green { background: #e6f5ee; color: #22684e; }
 .status.amber { background: #fdf1d9; color: #785323; }
 .status.blue { background: #e9edfe; color: #3a519d; }
@@ -290,7 +294,6 @@ button:disabled { cursor: wait; opacity: .66; }
   .top-bar { min-height: 56px; padding: 8px 15px; }
   .breadcrumb, .top-actions { gap: 8px; }
   .top-actions .button { min-height: 33px; min-width: 0; padding: 5px 8px; }
-  .top-status .status { padding: 5px 7px; }
   .content { padding: 15px 14px 4px; }
   .hero { min-height: 171px; padding: 19px 17px; border-radius: 18px; }
   .hero h1 { margin: 9px 0 6px; }
