@@ -26,7 +26,7 @@
 
 [默认配置](lib/site-config.ts)供 Next.js、Worker 和 Node 脚本共用。网页构建仅公开 `SITE_URL`、`SITE_NAME_ZH`、`SITE_NAME_EN` 和经校验的 `TG_CHANNEL_URL` 等公开值。未设置频道时使用官方频道，显式置空可关闭链接。频道的投递目标仍由私有服务的 `TG_CHANNEL_ID` 和发送权限控制。
 
-换域名只需修改共享发布环境的 `SITE_URL`。在同一环境重新构建网页和分享图，并将该值传给各独立服务。网页发布脚本已传入，独立 Worker 发布时在原 Wrangler 命令追加 `--var "SITE_URL:$SITE_URL"`。品牌覆盖同理。原端 Vercel 的 `NEXT_PUBLIC_APP_URL` 仅用于回调自身，不能改成新站。域名绑定、证书、Telegram Webhook 注册和已验证的发信域名由平台单独管理。切换时按[发布手册](cloudflare/site/README.md#发布与采集交接)核对。
+换域名须同时修改[网页规范域名](lib/canonical.ts)、[旧域名跳转](vercel.json) 和共享发布环境的 `SITE_URL`。在同一环境重新构建网页和分享图，并将该值传给各独立服务。网页发布脚本已传入，独立 Worker 发布时在原 Wrangler 命令追加 `--var "SITE_URL:$SITE_URL"`。品牌覆盖同理。原端 Vercel 的 `NEXT_PUBLIC_APP_URL` 仅用于回调自身，不能改成新站。域名绑定、证书、Telegram Webhook 注册和已验证的发信域名由平台单独管理。切换时按[发布手册](cloudflare/site/README.md#发布与采集交接)核对。
 
 ### 新建 PostgreSQL 业务表
 
@@ -84,7 +84,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 - [网页](cloudflare/site/README.md#发布与采集交接)随 PR 合并自动发布。私有服务、采集器与 Pages 独立发布。Telegram 回调、订阅投递、两路 X 和每日归档已在 Cloudflare 运行。
 - 2026 年 12 月 25 日 16:42:50（北京时间），最后一个币安任务完成交接。Cloudflare 调度四户补采（熬鹰、btc星辰、鎏渊、Eth孙满仓）和两个回放主任务（爽翻天、Sky株式会社）。申请查名已使用独立读取端。实时归属见 [D1 查询](cloudflare/site/README.md#交接与回退)。
-- 2026 年 12 月 28 日，旧 Vercel 项目 `aoying-position-watch` 已暂停，旧站访问 D1 的 HTTP 中继、SQL 授权清单及两端专用密钥已移除。根目录 `vercel.json` 继续禁止 Git 自动部署。恢复旧站部署无法恢复数据访问。
+- 2026 年 12 月 28 日，旧 Vercel 项目 `aoying-position-watch` 已暂停，旧站访问 D1 的 HTTP 中继、SQL 授权清单及两端专用密钥已移除。根目录 `vercel.json` 继续禁止 Git 自动部署。旧项目后续只使用静态跳转和禁止抓取规则，不再部署 Next.js 或恢复数据访问。
 - 回退时分别选择[已验证的 Cloudflare 版本](cloudflare/site/README.md#交接与回退)和独立币安读取端版本。不要恢复旧中继、旧队列或将任务转回旧站。保留现用通知、ALTCHA、跟单、Telegram 和币安读取凭据。
 
 ## 生产健康检查

@@ -1,6 +1,6 @@
 # Cloudflare 正式站
 
-[正式域名](../../lib/site-config.ts) 直接绑定到网页 Worker，保留 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，共用[正式 D1 数据库](../database/#2026-12-22-正式切换)。
+[正式域名](../../lib/canonical.ts) 直接绑定到网页 Worker。旧域名跳转和禁爬规则覆盖 [Pages 入口](https://aywatch.pages.dev/) 和 [Workers 入口](https://aoying-position-watch.yuanjiankang94.workers.dev/)。网页使用 Next.js 和 [OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)。网页、[采集器](../collector/)和[私有服务](../private/)分别部署，共用[正式 D1 数据库](../database/#2026-12-22-正式切换)。
 
 [维护手册](../../MAINTENANCE.md) · [构建和核对](#构建和核对) · [数据库授权](#数据库授权与部署顺序) · [发布](#发布与采集交接) · [回退](#交接与回退) · [Pages](#aywatchpagesdev) · [历史记录](#历史交接记录)
 
@@ -27,7 +27,7 @@
 | `consensus_drilldown`、`copy_consensus_summary` | 打开标的明细、复制共识摘要，按标的区分 |
 | `generate_report` | 共识卡片、共识弹窗、账户持仓或收益、单仓和仓位变动。只附入口对应的交易员和标的 |
 | `cta_exchange_click`、`copy_ref_code` | 仓位行、页脚交易所链接及复制邀请码。无标的时省略币种，不记录邀请码或外链 |
-| `tg_subscribe_click` | 顶部 TG、订阅异动、通知页频道和机器人、数据来源页官方频道。排除讨论组和账号登录 |
+| `tg_subscribe_click` | 首屏 `hero`、空仓 `empty_position`（携带交易员 slug）、共识 `consensus_card`、侧栏和手机更多菜单 `sidebar`、通知页频道和机器人、数据来源页官方频道。站内通知设置不计入频道点击 |
 
 ## 功能巡检
 
@@ -82,13 +82,13 @@ node scripts/verify-live.mjs site d1
 | 私有服务 `aoying-position-watch-private` | 独立使用 `cloudflare/private/wrangler.jsonc` 发布。关闭公网入口，通过 `PRIVATE_API` 调用；改动接口时先发布兼容现有调用方的服务。 |
 | 采集器 `aoying-position-watch-collector` | 独立使用 `cloudflare/collector/wrangler.jsonc` 发布。关闭公网入口，每分钟 Cron；核对任务归属、两轮连续写入和历史进度。 |
 | 巡检 `aoying-position-watch-health` | 独立使用 `cloudflare/monitor/wrangler.jsonc`，核对[定时检查和告警](../../MAINTENANCE.md#生产健康检查)。 |
-| Pages `aywatch` | 独立上传 Pages 入口与静态图，`SITE` 绑定生产网页 Worker。网页更新自动通过绑定生效，Pages 自身改动按[入口发布步骤](#aywatchpagesdev)验收。 |
+| Pages `aywatch` | 单独上传跳转入口，不再转发请求给网页 Worker。按[入口发布步骤](#aywatchpagesdev)验收。 |
 
 1. 比对 `git rev-parse HEAD`、`git ls-remote origin refs/heads/main` 和 Workers Builds 成功构建的完整 SHA。使用该提交的干净检出构建，`build:cf` 将 Git SHA 随入口打包。
 2. Workers Builds 使用 `WORKERS_CI_COMMIT_SHA` 和部署日志的版本 ID 自动检查正式域名。在已登录 Wrangler 的发布检出中执行 `sh scripts/verify-release.sh <版本ID>`，参数取自该构建日志的 `Current Version ID`。脚本比对本地与远端 SHA，并向 Cloudflare 和正式域名分别核对同一版本承接 100% 流量及实际返回的轮询结果。
 3. 检查 `PRIVATE_API`、`BOT_INBOUND`、`ASSETS`、`D1_ARCHIVE` 和 `CF_VERSION_METADATA`，运行 `node scripts/verify-live.mjs site d1`，单独核对[采集、轮询和当日归档](../../MAINTENANCE.md#生产健康检查)。网页回退选择保留 D1 和私有服务绑定的已验版本，重复核对流量与健康检查。后台服务分别回退，任务归属和游标按下节交接。
 
-[vercel.json](../../vercel.json) 仅关闭旧整站的 Git 自动部署。生产六户已在 2026 年 12 月 25 日全部交接。[旧站与 D1 中继已退役](../../MAINTENANCE.md#当前部署与回退)。
+[vercel.json](../../vercel.json) 关闭旧整站的 Git 自动部署。旧网页项目只发布该文件与 `vercel-redirect/robots.txt`，禁止上传应用或开启任何旧服务。生产六户已在 2026 年 12 月 25 日全部交接。[旧站与 D1 中继已退役](../../MAINTENANCE.md#当前部署与回退)。
 
 新采集器已删除旧站恢复调用和对账入口。上线前先记录两个服务的版本、定时器与绑定。先发布 Private，确认 [D1 授权](../database/statements.mjs) 同时接受当前线上与新版本的分钟任务查询，再发布 Collector。保留独立密钥、生产域名及现有绑定。回退两个服务时反向操作，先回退 Collector，核对写入后再回退 Private。网页发布不会交接后台任务。
 
@@ -114,17 +114,15 @@ FROM watch_feed WHERE feed_key LIKE 'job/trader-position-archive/%' OR feed_key 
 
 ## aywatch.pages.dev
 
-Pages 项目 `aywatch` 的生产环境将 `SITE` 绑定到 `aoying-position-watch` 的默认入口。Pages 只接受发往 `aywatch.pages.dev` 的请求，验证写入来源后再转交。会话 Cookie 按域名隔离。新域名需要重新登录，旧链接仍可用。Telegram Webhook 仍指向正式域名，Pages 拒绝公开定时任务和 Telegram 入站路径。无需在 Pages 设置数据库或机器人密钥。[Pages Functions 与 Workers 共享免费请求额度](https://developers.cloudflare.com/pages/functions/pricing/)。
-
-更新网页 Worker 后，Pages 自动访问新版本。调整域名入口、专题或分享图时，在仓库根目录运行以下命令。第二条命令仅发布 Pages，不会推送 Git 分支。
+Pages 独立发布。网页 Worker 切换前先发布 Pages，避免旧入口把跨域 301 拦成 502。入口与网页 Worker 复用[域名检查](../../lib/canonical.ts)，由 Wrangler 打包。旧页面携带原路径和查询参数跳转至正式域名，`/robots.txt` 只返回禁止抓取规则。会话 Cookie 按域名隔离。
 
 ```sh
-npm run build:pages
+node --test cloudflare/pages/check.mjs
 (cd cloudflare/pages && ../../node_modules/.bin/wrangler pages deploy public --project-name aywatch --branch main)
-node scripts/verify-live.mjs https://aywatch.pages.dev d1
+node scripts/verify-live.mjs https://aywatch.pages.dev
 ```
 
-也可在 Pages 控制台直接上传 `cloudflare/pages/public/` 内的 `_worker.js` 和 `share/`，压缩包根目录直接放这两项。发布后核对首页规范网址、战报二维码、分享图、登录 Cookie 和归档检查。发生故障时可使用原网页地址，并在 Pages 部署记录中回退至上一个已验证版本，无需改动数据库、Telegram 或采集任务。
+同样使用 `node scripts/verify-live.mjs https://aoying-position-watch.vercel.app` 核对旧 Vercel 入口，主站仍运行 `node scripts/verify-live.mjs site d1`。
 
 ## 历史交接记录
 

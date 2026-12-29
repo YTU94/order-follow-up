@@ -7,7 +7,8 @@ import type { Consensus } from "../lib/consensus";
 import { beijingDate } from "../lib/beijing-day";
 import { consensusView, missingConsensusDetails } from "../lib/consensus-view";
 import { binanceReplaySource } from "../lib/model";
-import { timeText } from "./feed-ui";
+import { tgChannelHandle, tgChannelUrl } from "../lib/site-config";
+import { OriginLink, timeText } from "./feed-ui";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 import { ConsensusDialog } from "./consensus-dialog";
@@ -122,6 +123,11 @@ export function ConsensusCard({ data, refreshFailed, defaultOpen = false }: { da
           {account.source && ` · ${t(account.source)}`}{account.updatedAt && ` · ${timeText(account.updatedAt, language)} UTC+8`}</span>
       </li>)}</ul>
     </details>
+    {tgChannelUrl && <OriginLink className="consensus-channel text-link" href={tgChannelUrl}
+      onClick={() => trackEvent({ event: "tg_subscribe_click", location: "consensus_card" })}>
+      {en ? `Join ${tgChannelHandle} for strong consensus alerts and daily reports\u00a0→` :
+        `订阅 ${tgChannelHandle}，实时接收高分共振与每日战报\u00a0→`}
+    </OriginLink>}
     {item && <ConsensusDialog item={item} kind={kinds[item.kind]} report={report} partial={!!prior && missingConsensusDetails(prior)}
       refreshFailed={refreshFailed} onClose={() => setSelected(null)} />}
   </section>;

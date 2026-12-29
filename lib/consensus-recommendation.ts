@@ -116,7 +116,7 @@ export function consensusRecommendation(item: Instrument, history: Record<string
   const strong = !watch && aligned.length >= 2 && score >= 65 && !chasing && !highLeverageWarning;
   const action = watch ?? (strong ? `strong_${side}` as const : `mild_${side}` as const);
   return {
-    action, confidenceScore: watch ? null : score, total, wins, smoothedRate,
+    action, confidenceScore: watch ? null : strong ? score : Math.min(score, 75), total, wins, smoothedRate,
     covered: aligned.length, participants: leading.length,
     avgEntry, markPrice, deviationPct: deviation ? (side === "long" ? -1 : 1) * deviation.advantagePct : null, chasing,
     suggestedPosition: watch ? "空仓观望" : strong ? "常规 3–8%" : "轻仓试探 1–3%",

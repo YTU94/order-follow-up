@@ -1,8 +1,10 @@
 import { channels, profiles, traderProfile, traderSlug, usesBinanceHistory, type Channel, type Profile } from "./catalog.ts";
 import type { FollowPlatform } from "./position-follow.ts";
-import { siteName, siteUrl } from "./site-config.ts";
+import { siteName } from "./site-config.ts";
+import { siteUrl } from "./canonical.ts";
 
-export { siteName, siteNameEn, siteUrl } from "./site-config.ts";
+export { siteUrl, siteName };
+export { siteNameEn } from "./site-config.ts";
 
 export const siteDescription = "持仓方向、浮动盈亏与平仓历史，一处查看";
 export const myFollowsPath = "/my-follows";

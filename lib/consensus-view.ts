@@ -2,12 +2,19 @@ import type { Consensus, ConsensusTrader } from "./consensus.ts";
 import type { Recommendation } from "./consensus-recommendation.ts";
 import type { Report } from "./report-image.ts";
 import { beijingDate } from "./beijing-day.ts";
-import { siteUrl } from "./site.ts";
+import { defaultProfile, siteUrl } from "./site.ts";
+import { profiles } from "./catalog.ts";
 import { fullNumber } from "./numbers.ts";
 
 type Summary = Consensus["current"];
 type Instrument = Summary["instruments"][number];
 type Counts = Pick<Instrument, "long" | "short" | "both">;
+
+export function preferredProfile(accounts: Summary["accounts"]) {
+  const active = accounts.filter(account => (account.openCount ?? 0) > 0);
+  const first = active.find(account => account.state === "fresh") ?? active[0];
+  return profiles.find(profile => profile.key === first?.key) ?? defaultProfile;
+}
 
 export function summarizeConsensusCost(traders: readonly Pick<ConsensusTrader, "side" | "entryPrice">[]) {
   function cost(side: ConsensusTrader["side"]) {

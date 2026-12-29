@@ -16,6 +16,7 @@ import type { TraderStats } from "../lib/topic-data";
 import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
+import { preferredProfile } from "../lib/consensus-view";
 import { mergeChanges, type Packet } from "../lib/feed-page";
 import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, positionLabel, siteName, siteNameEn, siteUrl, traderHref, type View } from "../lib/site";
@@ -146,7 +147,7 @@ function overviewLoader(account: string, onStats?: (stats: TraderStats) => void)
     changes: async (signal: AbortSignal) => (await read(signal)).changes };
 }
 
-export default function Dashboard({ view, initialProfile: selected, channel, position, initialChanges, activity, consensus, trader, stats }: {
+export default function Dashboard({ view, initialProfile, channel, position, initialChanges, activity, consensus, trader, stats }: {
   trader?: Topic; stats?: TraderStats;
   view: View; initialProfile: Profile; channel?: Channel; position?: Reading; initialChanges?: Packet<ChangesPage>; activity?: ActivityReading; consensus?: Packet<Consensus>;
 }) {
@@ -157,6 +158,19 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const topic = trader && topicText(trader, t, language === "en");
   const symbols = params.getAll("symbol");
   const initialQuery = symbols.length === 1 && positionSymbol.test(symbols[0]) ? symbols[0] : "";
+  const history = view === "history";
+  const isPosition = view === "overview" || history;
+  const summary = useFeed<Consensus>(isPosition ? "/api/consensus" : null, 60_000, undefined, consensus);
+  const accounts = summary.reading?.state === "fresh" ? summary.reading.snapshot?.current.accounts : undefined;
+  const home = view === "overview" && !trader;
+  const auto = home && !position && !params.has("account") && !initialQuery;
+  // Choose once for the static home shell. Polling must not move the user to another account.
+  const [landing, setLanding] = useState<Profile>();
+  if (auto && summary.reading && !landing) setLanding(accounts ? preferredProfile(accounts) : initialProfile);
+  if (!auto && landing) setLanding(undefined);
+  const choosing = auto && !landing;
+  const selected = auto && landing ? landing : initialProfile;
+  const pageProfile = home ? defaultProfile : selected;
   const [showAll,setShowAll] = useState(false);
   useEffect(() => {
     if (showAll || !matchMedia("(max-width:635px)").matches) return;
@@ -181,8 +195,6 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
     setDays(30);
     setLimit(15);
   }
-  const history = view === "history";
-  const isPosition = view === "overview" || history;
   const tabs = params.getAll("tab");
   const requestedTab = tabs.length === 1 ? tabs[0] : undefined;
   const tab = history ? historyTab(selected, requestedTab) : undefined;
@@ -194,11 +206,11 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const loadStats = initialLoad && !!trader;
   const overview = useMemo(() => view === "overview" || details ? overviewLoader(selected.key, loadStats ? setLoadedStats : undefined) :
     undefined, [view, details, selected.key, loadStats]);
-  const { reading, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
+  const { reading: positions, busy, refreshing, load, pagingError } = useFeed<Snapshot>(url, history ? 120_000 : 60_000, mergeHistory,
     position, overview?.current);
+  const reading = choosing ? null : positions;
   const changes = useFeed<ChangesPage>(overview ? `/api/positions?account=${selected.key}&feed=changes` : null, 120_000,
     mergeChanges, initialChanges, overview?.changes);
-  const summary = useFeed<Consensus>(view === "overview" ? "/api/consensus" : null, 60_000, undefined, consensus);
   const snapshot = reading?.snapshot ?? null;
   const events = changes.reading?.snapshot;
   const trades = tab === "trades";
@@ -216,6 +228,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
   const truncated = reconstructed && (!replay?.completeOrders || !replay.completePeriods);
   const noEstimate = reconstructed && !rows.length;
   const settled = !history && !rows.length && reading?.state === "fresh" && snapshot?.lastSettlement;
+  const activeCount = !history && reading?.state === "fresh" && snapshot && (!noEstimate || settled) ? rows.length : null;
   const coverage = positionCoverage(rows);
   const sizeSummary = language === "en"
     ? `${coverage.verified} verified · ${coverage.estimated} estimated · ${coverage.unknown} unknown`
@@ -281,8 +294,8 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
 
   const hero = view !== "activity" && <DashboardHero
     title={trader && !history ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
-      selected.key === defaultProfile.key ? t(siteName) : `${t(selected.name)} · ${t(selected.platform)} · ${t("仓位概览")}`}
-    description={topic && !history ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : view === "overview" && selected.key === defaultProfile.key ? <>
+      t(siteName)}
+    description={topic && !history ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : home ? <>
       {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}{" "}
       <Link prefetch={false} className="text-link" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
     </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
@@ -290,7 +303,7 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
   </DashboardHero>;
 
-  return <DashboardLayout view={view} account={selected.key} visitFeed={overview ? changes : undefined} actions={isPosition && <>
+  return <DashboardLayout view={view} account={selected.key} visitFeed={overview && !choosing ? changes : undefined} actions={isPosition && <>
     <div className="top-status" aria-live="polite"><Status {...statusOf(activeState)} /></div>
     {(!unsupported || view === "overview") && <Refresh busy={updatingTopic || refreshing || changes.refreshing || summary.refreshing} onClick={() => {
       if (trader) {
@@ -299,16 +312,16 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
       }
       if (!details) void load();
       if (overview) void changes.load();
-      if (view === "overview") void summary.load();
+      void summary.load();
     }} />}
   </>}>
-    <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, selected, channel, t)}</title>
+    <title>{topic ? topic.title + " | " + t(siteName) : pageTitle(view, pageProfile, channel, t)}</title>
     {initialLoad && <>
       <link rel="preload" as="fetch" crossOrigin="anonymous" href={overview?.initialUrl} />
       <link rel="preload" as="fetch" crossOrigin="anonymous" href="/api/consensus" />
       <noscript><meta httpEquiv="refresh" content={`0;url=${trader ? traderHref(selected.key) : "/"}${params.size ? "&" : "?"}render=1`} /></noscript>
     </>}
-    {!topic && <DashboardSeo view={view} profile={selected} channel={channel} />}
+    {!topic && <DashboardSeo view={view} profile={pageProfile} channel={channel} />}
     {view === "overview" ? <div className="overview-intro">{hero}
       {summary.reading?.snapshot ?
         <ConsensusCard defaultOpen={!!trader} data={summary.reading.snapshot} refreshFailed={summary.reading.refreshFailed} /> :
@@ -330,12 +343,20 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
         </div>
         <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
           {profiles.map(profile => {
+            const account = accounts?.find(item => item.key === profile.key);
+            const current = !history && profile.key === selected.key && reading;
+            const count = current ? activeCount : account?.openCount;
+            const estimated = (current ? reconstructed : account?.source === binanceReplaySource) && !!count;
+            const en = language === "en";
             return <Link prefetch={false} key={profile.key} href={traderHref(profile.key, tab)} scroll={false} onNavigate={() => {
               if (profile.key !== selected.key) trackEvent({ event: "switch_trader", trader: traderSlug(profile),
                 exchange: profile.platform === "OKX" ? "okx" : "binance" });
             }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
               <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
               <span className="profile-info"><strong>{t(profile.name)}</strong><small>{t(profile.platform)}
+                <span className="profile-status" data-open={!!count} title={estimated ? t("推算仓位") : undefined}>
+                  {count == null ? "—" : count ? `${estimated ? "≈" : ""}${count} ${en ? "open" : "仓"}` : en ? "Flat" : "空仓"}
+                </span>
                 {profile.key === selected.key && <Check size={15} className="profile-check" aria-hidden="true" />}
               </small></span>
             </Link>;
@@ -419,7 +440,14 @@ export default function Dashboard({ view, initialProfile: selected, channel, pos
             canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
             <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
               {settled && <p>{settled.instrument} · {t(settled.side === "short" ? "做空" : "做多")} · {timeText(settled.at, language)}</p>}
-              {!hiddenCurrent && !settled && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
+              {activeCount === 0 && tgChannelUrl && <p className="empty-channel">
+                {language === "en" ? `${t(selected.name)} is flat. Get the next opening alert.` : `${t(selected.name)} 当前空仓，下次开仓第一时间通知我`}
+                <OriginLink className="text-link" href={tgChannelUrl}
+                  onClick={() => trackEvent({ event: "tg_subscribe_click", location: "empty_position", trader: traderSlug(selected) })}>
+                  {language === "en" ? "Subscribe on TG →" : "订阅 TG 频道 →"}
+                </OriginLink>
+              </p>}
+              {!hiddenCurrent && !settled && activeCount !== 0 && <p>{snapshot && rows.length ? t("可以更换搜索词、方向或时间范围。") : unsupported ? t("可从来源页面查看该账户。") : !snapshot && reading ? t("可以重试或打开来源页面。") : ""}</p>}
               {unsupported ? !hiddenCurrent && <OriginLink href={selected.url} className="button">{t("查看平台账户")}</OriginLink> : !snapshot && reading &&
                 <button className="button" type="button" onClick={() => void load()} disabled={busy}>{t("重试")}</button>}
             </div>}

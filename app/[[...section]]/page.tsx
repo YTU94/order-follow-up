@@ -11,6 +11,7 @@ import { profiles } from "../../lib/catalog";
 import { dashboardMetadata, defaultProfile, historyTab, pageHref, resolveSection, siteUrl } from "../../lib/site";
 import { activityFeed, overviewFeed, positionFeed } from "../../lib/upstream";
 import { readConsensus } from "../../lib/consensus";
+import { preferredProfile } from "../../lib/consensus-view";
 
 type RouteProps = {
   params: Promise<{ section?: string[] }>;
@@ -31,7 +32,7 @@ async function readRoute({ params, searchParams }: RouteProps) {
     permanentRedirect(destination.pathname + destination.search);
   }
   const profile = profiles.find(item => item.key === account) ?? defaultProfile;
-  return { view, profile, channel, tab: view === "history" ? historyTab(profile, tab) : undefined };
+  return { view, profile, channel, auto: !account && !initialQuery, tab: view === "history" ? historyTab(profile, tab) : undefined };
 }
 
 export async function generateMetadata(props: RouteProps): Promise<Metadata> {
@@ -45,16 +46,19 @@ export async function generateMetadata(props: RouteProps): Promise<Metadata> {
 export default async function Page(props: RouteProps) {
   const topic = findTopic((await props.params).section ?? []);
   if (topic) return <TopicView topic={topic} accounts={await readTopic(topic)} />;
-  const { view, profile, channel, tab } = await readRoute(props);
-  if (view === "overview" && process.env.CF_BUILD_OVERVIEWS === "1") {
-    return <Dashboard view={view} initialProfile={profile} />;
+  const { view, profile, channel, tab, auto } = await readRoute(props);
+  if (view === "overview") {
+    if (process.env.CF_BUILD_OVERVIEWS === "1") return <Dashboard view={view} initialProfile={profile} />;
+    const consensus = await readConsensus();
+    const selected = auto ? preferredProfile(consensus.snapshot.current.accounts) : profile;
+    const overview = await overviewFeed(selected);
+    return <Dashboard view={view} initialProfile={selected} position={overview.current} initialChanges={overview.changes} consensus={consensus} />;
   }
-  const [overview, history, activity, consensus] = await Promise.all([
-    view === "overview" || tab === "trades" || tab === "changes" ? overviewFeed(profile) : undefined,
+  const [overview, history, activity] = await Promise.all([
+    tab === "trades" || tab === "changes" ? overviewFeed(profile) : undefined,
     tab === "closed" ? positionFeed(profile, "history") : undefined,
     channel ? activityFeed(channel, 0) : undefined,
-    view === "overview" ? readConsensus() : undefined,
   ]);
   return <Dashboard view={view} initialProfile={profile} channel={channel}
-    position={view === "overview" ? overview?.current : history} initialChanges={overview?.changes} activity={activity} consensus={consensus} />;
+    position={history} initialChanges={overview?.changes} activity={activity} />;
 }

@@ -3,7 +3,7 @@
 import { profiles } from "../lib/catalog";
 import { applyFeedPage, mergeChanges, type Packet } from "../lib/feed-page";
 import type { ChangesPage } from "../lib/model";
-import { acknowledge, advance, boundary, clearMessages, parseVisit, visitChanges, type Boundary, type Visit } from "../lib/return-visit";
+import { acknowledge, advance, boundary, clearMessages, firstVisit, parseVisit, visitChanges, type Boundary, type Visit } from "../lib/return-visit";
 import { fetchFeed } from "../lib/use-feed";
 
 type Account = {
@@ -88,10 +88,8 @@ function receive(key: string, incoming: Packet<ChangesPage>, cursor?: string) {
   const previous = old?.previous ?? visit?.last;
   if (!cursor && !document.hidden && !failed && incoming.state === "fresh" && incoming.snapshot) {
     const latest = boundary(incoming.snapshot, visitChanges(incoming.snapshot));
-    if (latest.at) {
-      visit = visit ? { ...visit, last: advance(visit.last, latest) } : { last: latest, read: latest, since: latest };
-      persist(key, visit);
-    }
+    visit = visit ? { ...visit, last: advance(visit.last, latest) } : firstVisit(latest, Date.now());
+    persist(key, visit);
   }
   if (visit) update(key, { visit, previous: previous ?? visit.last, packet, failed,
     updated: cursor ? old?.updated ?? 0 : Date.now() });

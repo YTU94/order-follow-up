@@ -28,13 +28,17 @@ function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
     const checked = Date.parse(entry?.checkedAt ?? "");
     const present = Array.isArray(entry?.positions) && observed <= latest;
     const reconstructed = entry?.source === binanceReplaySource;
-    const usable = present && !reconstructed && entry.state === "fresh" && checked <= latest &&
+    const fresh = present && entry.state === "fresh" && checked <= latest &&
       cutoff - checked < traderCheckMaxAge && cutoff - observed < sampleMaxAge(entry.source);
+    const usable = fresh && !reconstructed;
     const state = usable ? "fresh" : present && !reconstructed ? "stale" : "unavailable";
     const holdings: Holding[] = [];
     let unknown = 0;
-    if (usable) for (const position of entry.positions!) {
+    let open = 0;
+    if (fresh) for (const position of entry.positions!) {
       if (position.quantity === 0 || position.closedAt != null) continue;
+      open++;
+      if (reconstructed) continue;
       const instrument = assetOf(position.instrument.trim().toUpperCase());
       if (!/^[A-Z0-9_-]{1,48}$/.test(instrument) || (position.side !== "long" && position.side !== "short")) {
         unknown++;
@@ -52,6 +56,7 @@ function sample(saved: SavedPositions, cutoff: number, closing: boolean) {
       } });
     }
     const account = { key: profile.key, name: profile.name, platform: profile.platform, state, unknown,
+      openCount: fresh && (!reconstructed || open || entry.settled) ? open : null,
       flat: usable && !holdings.length && !unknown, updatedAt: present ? entry.updatedAt : undefined,
       source: present ? entry.source : undefined };
     return { account, trader, holdings };

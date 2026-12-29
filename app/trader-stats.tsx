@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { marketValue, OriginLink } from "./feed-ui";
 import type { TraderStats } from "../lib/topic-data";
 import { traderSignalDays, traderStatsDays } from "../lib/trader-stats";
@@ -72,7 +73,7 @@ function SampleStats({ stats }: { stats: TraderStats }) {
   const { leverage } = stats;
   const metrics = [
     { label: "偏好标的 Top 3", value: stats.assets.length ? stats.assets.map(([asset, count], i) =>
-      <span className="trader-asset" key={asset}>{`${asset} (${count.toLocaleString("en-US")})`}{i < stats.assets.length - 1 && " · "}</span>) : "—", samples: stats.assetSamples },
+      <Fragment key={asset}>{i > 0 && " · "}<span className="trader-asset">{`${asset} (${count.toLocaleString("en-US")})`}</span></Fragment>) : "—", samples: stats.assetSamples },
     { label: "多空偏好", value: directionSamples ? `${t("多仓")} ${percent.format(stats.long / directionSamples)} · ${t("空仓")} ${percent.format(stats.short / directionSamples)}` : "—", samples: directionSamples },
     { label: "持仓时长中位数", value: stats.medianMs === null ? "—" : stats.medianMs < 60_000 ? t("少于 1 分钟") : durationText(stats.medianMs, language), samples: stats.durationSamples },
     { label: "杠杆区间", value: !leverage ? "—" :

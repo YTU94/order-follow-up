@@ -89,8 +89,11 @@ button:disabled { cursor: wait; opacity: .66; }
 .profile-avatar { display: grid; flex: 0 0 33px; height: 33px; place-items: center; border-radius: 11px; font-size: .875rem; font-weight: 750; }
 .profile strong { display: block; overflow-wrap: anywhere; font-size: .875rem; font-weight: 710; line-height: 1.22; }
 .profile-info { flex: 1; min-width: 0; }
-.profile small { display: flex; align-items: center; margin-top: 4px; color: var(--muted); font-size: .75rem; }
-.profile-check { flex: 0 0 auto; margin-left: auto; color: #405ac0; }
+.profile small { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; margin-top: 4px; color: var(--muted); font-size: .75rem; }
+.profile-status { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem; font-variant-numeric: tabular-nums; color: #687387; }
+.profile-status[data-open="true"] { color: #17674c; }
+.profile-status[data-open="true"]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #53b692; }
+.profile-check { position: absolute; right: 4px; bottom: 4px; color: #405ac0; }
 .violet { color: #5345ac; background: #ece7fe; }
 .blue { color: #3156ae; background: #e6edff; }
 .mint { color: #156650; background: #e3f5ee; }
@@ -198,6 +201,8 @@ button:disabled { cursor: wait; opacity: .66; }
 .empty h3 { font-size: 1rem; font-weight: 680; }
 .empty p { color: var(--muted); font-size: .875rem; line-height: 1.55; }
 .empty .button { margin-top: 6px; }
+.empty-channel { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px; }
+.empty-channel a { padding: 6px 10px; background: #edf2ff; border-radius: 8px; font-weight: 650; }
 .panel-bottom { display: flex; justify-content: center; padding: 12px; border-top: 1px solid var(--line); }
 .stale-note { padding: 11px 17px; border-top: 1px solid #f0e1c2; color: #785323; background: #fff8e8; font-size: .875rem; }
 
@@ -264,6 +269,7 @@ button:disabled { cursor: wait; opacity: .66; }
 @media (max-width: 850px) {
   :root { --nav-width: 152px; }
   .sidebar { padding-inline: 10px; }
+  .owner-icon { display: none; }
   .navigation a { padding-inline: 10px; gap: 8px; }
   .hero-art { right: -16%; opacity: .8; }
 }
@@ -272,7 +278,6 @@ button:disabled { cursor: wait; opacity: .66; }
   .app-shell { display: block; }
   .owner-links { grid-area: contact; display: flex; justify-content: end; margin: 0; gap: 7px; }
   .owner-links a { padding: 3px 0; font-size: .69rem; }
-  .owner-icon { display: none; }
   .owner-links small { font-size: .65rem; }
   .sidebar .navigation { grid-area: nav; }
   .sidebar { display: grid; grid-template-areas: "brand contact" "nav nav"; gap: 8px 2px; align-items: center; position: static; min-height: 0; padding: 14px 15px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -401,7 +406,7 @@ button:disabled { cursor: wait; opacity: .66; }
 .trader-stats h3 { font-size: 1rem; }
 .trader-stats p, .trader-stat-grid small { color: var(--muted); font-size: .78rem; line-height: 1.65; }
 .trader-stats p { margin-top: 4px; }
-.trader-asset { display: inline-block; max-width: 100%; white-space: pre-wrap; }
+.trader-asset { display: inline-block; max-width: 100%; }
 .trader-stat-grid { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 12px 0; }
 .trader-stat-grid dd:first-of-type { color: var(--ink); font-weight: 630; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .trader-stat-grid dd + dd { margin-top: 0; }
@@ -456,10 +461,10 @@ button:disabled { cursor: wait; opacity: .66; }
 .follow-trigger:hover { background: #e6edff; }
 
 .subscribe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
-.subscribe-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; border-radius: 12px; background: #304b9c; color: white; font-size: .89rem; font-weight: 650; }
-.subscribe-link:hover { background: #223b84; }
-.subscribe-telegram { background: #ffffffbd; color: var(--blue); }
-.subscribe-telegram:hover { background: white; }
+.subscribe-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 9px 12px; border-radius: 12px; background: #ffffffbd; color: var(--blue); font-size: .86rem; font-weight: 650; }
+.subscribe-link:hover { background: white; }
+.subscribe-telegram { background: #304b9c; color: white; }
+.subscribe-telegram:hover { background: #223b84; }
 
 .side-chart { margin: 18px 0 0; padding: 14px 0; }
 .side-chart figcaption { font-weight: 650; }

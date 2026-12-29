@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { firstTouch, horizons, signalReturn, type TrackedSignal } from "../lib/consensus-tracking";
+import { firstTouch, horizons, signalReturn, signalStats, type TrackedSignal } from "../lib/consensus-tracking";
 import { costPrice } from "../lib/consensus-view";
 import { percent, sharePercent } from "../lib/numbers";
 import { useFeed } from "../lib/use-feed";
@@ -45,11 +45,15 @@ export function ConsensusTracking() {
   const [filter, setFilter] = useState("");
   const { language } = useLanguage();
   const en = language === "en";
-  const { reading } = useFeed<Archive>(open ? "/api/consensus?tracking=1" : null, 60000);
+  const { reading } = useFeed<Archive>("/api/consensus?tracking=1", open ? 60_000 : 300_000);
   const archive = reading?.snapshot;
+  const stats = archive && reading.state === "fresh" && signalStats(archive.rows, 4);
   const rows = archive?.rows.filter(r => r.action.split("_").includes(filter) || !filter) ?? [];
   return <details className="consensus-sources signal-log" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{en ? "Signal tracking · 30-day backtest" : "信号跟踪 · 近 30 日回测"}</summary>
+    <summary>{en ? "Signal tracking · 30-day backtest" : "信号跟踪 · 近 30 日回测"}{" "}
+      {stats && <span>{en ? `4h win rate ${sharePercent.format(stats.winRate)} · n=${stats.samples}` :
+        `4h 胜率 ${sharePercent.format(stats.winRate)} · 共 ${stats.samples} 次`}</span>}
+    </summary>
     {open && (!reading ? <p>{en ? "Loading…" : "正在读取…"}</p> : !archive ?
       <p>{en ? "Archive unavailable" : "归档暂不可用"}</p> : <>
       <div className="signal-filter">
@@ -67,10 +71,10 @@ export function ConsensusTracking() {
         <table><thead><tr><th>{en ? "Hold" : "持有"}</th><th>{en ? "Samples" : "样本"}</th>
           <th>{en ? "Win rate" : "胜率"}</th><th>{en ? "Avg return" : "平均收益"}</th></tr></thead>
           <tbody>{horizons.map(h => {
-            const values = rows.map(r=>signalReturn(r,h)).filter(x=>x!=null);
-            return <tr key={h}><td>{h}h</td><td>{values.length} / {rows.length}</td>
-              <td>{values.length ? sharePercent.format(values.filter(x=>x>0).length/values.length) : "—"}</td>
-              <td>{values.length ? percent.format(values.reduce((a,b)=>a+b,0)/values.length) : "—"}</td></tr>;
+            const result = signalStats(rows, h);
+            return <tr key={h}><td>{h}h</td><td>{result?.samples ?? 0} / {rows.length}</td>
+              <td>{result ? sharePercent.format(result.winRate) : "—"}</td>
+              <td>{result ? percent.format(result.average) : "—"}</td></tr>;
           })}</tbody>
         </table>
         <ul>{rows.map(row=><Signal key={row.issued_at + row.asset} row={row}/>)}</ul>

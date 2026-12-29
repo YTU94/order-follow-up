@@ -102,7 +102,7 @@ test("same-time pagination, multi-fill net changes and source deduplication",()=
   assert.equal(reconciledOrders(events,[{...change,side:"short"}]).length,1);
 });
 
-import { acknowledge, advance, afterVisit, boundary, clearMessages, inboxRows, pageMissing, parseVisit, visitChanges, visitPage } from "../lib/return-visit.ts";
+import { acknowledge, advance, afterVisit, boundary, clearMessages, firstVisit, inboxRows, pageMissing, parseVisit, visitChanges, visitPage } from "../lib/return-visit.ts";
 import { applyFeedPage, mergeChanges } from "../lib/feed-page.ts";
 test("per-account baselines suppress backfill, refreshes and duplicates while retaining simultaneous new events",()=>{
   const row={id:"one",kind:"add",instrument:"MINIMAXUSDT",unit:"MINIMAX",side:"long",before:10,after:12,source:"公开平仓信号",at:500,recordedAt:1001};
@@ -122,6 +122,16 @@ test("per-account baselines suppress backfill, refreshes and duplicates while re
   assert.equal(visitChanges({...sample,confirmed:[{...row,id:"bn:1",source:"币安最新交易记录"}]}).length,1);
   assert.equal(visitChanges({changes:[],trades:[{at:600,increase:true}]}).length,0);
   assert.equal(visitChanges({changes:[{...row,kind:"leverage"}]}).length,0);
+});
+
+test("a first visit ignores a late batch of old changes and counts subsequent openings", () => {
+  const old = Array.from({ length: 25 }, (_, i) => ({ id: String(i), at: 200 + i, kind: "open",
+    instrument: "OLD" + i, side: "long", unit: "BTC", before: 0, after: 1, source: "公开平仓信号" }));
+  const visit = firstVisit(boundary({ checkedAt: 100 }, []), 300);
+  assert.deepEqual(visitPage({ changes: old }, visit, visit.last).rows, []);
+  const next = { ...old[0], id: "next", at: 301 };
+  const page = visitPage({ changes: [next, ...old] }, parseVisit(JSON.stringify(visit)), visit.last);
+  assert.deepEqual(page.rows.map(r => [r.change.id, r.unread]), [["next", true]]);
 });
 
 test("the inbox preserves legacy markers, individual reads and unread gaps between pages", () => {
