@@ -1,3 +1,4 @@
+import { collectorLease } from "../../lib/archive.ts";
 import { db } from "../../lib/db.ts";
 import { profiles } from "../../lib/catalog.ts";
 import { d1, statement as st } from "../../lib/d1.ts";
@@ -22,11 +23,11 @@ export function jobs(time) {
   return { slot, due, initial, retryDay };
 }
 
-export function selectJobs(due, initial) {
+export async function selectJobs(due, initial) {
   const sqlite = d1();
-  return sqlite ? sqlite.query(st`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (
-    job IN (SELECT value FROM json_each(${JSON.stringify(due)})) OR (slot=-1 AND job IN (SELECT value FROM json_each(${JSON.stringify(initial)}))))`) :
-    db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
+  if (!sqlite) return db()`SELECT job FROM cf_jobs WHERE owner='cloudflare' AND (job=ANY(${due}::text[]) OR (slot=-1 AND job=ANY(${initial}::text[])))`;
+  const jobs = await sqlite.query(st`SELECT job,slot FROM cf_jobs WHERE owner='cloudflare'`);
+  return jobs.filter(({job,slot}) => due.includes(job) || (slot === -1 && initial.includes(job)));
 }
 
 // A supplement runs inside its monitored account's existing minute lease.
@@ -56,7 +57,7 @@ export async function runJob(sql, job, slot, work, retry = false) {
   if (!claim) return "skipped";
   let state = "failed";
   try {
-    state = await work();
+    state = await (sqlite ? collectorLease.run({job, slot}, work) : work());
     return state;
   } finally {
     if (sqlite) await sqlite.query(st`UPDATE cf_jobs SET leased_until='-infinity',prior_at=finished_at,prior_state=state,

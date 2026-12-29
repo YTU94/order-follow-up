@@ -40,6 +40,9 @@ const queries = {
     packet->>'$.history.updatedAt' AS history_at FROM watch_feed WHERE feed_key IN (SELECT value FROM json_each(?))`,
   traderHealthProgress: `SELECT feed_key,packet FROM watch_feed WHERE feed_key IN
       (SELECT value FROM json_each(?))`,
+  traderHealthSnapshots: `SELECT keys.value AS account_key,
+      EXISTS (SELECT 1 FROM position_snapshots s WHERE s.account_key=keys.value) AS snapshots
+      FROM json_each(?) keys`,
   traderHealthCounts: `SELECT keys.value AS account_key,
       (SELECT count(*) FROM position_snapshots s WHERE s.account_key=keys.value) AS snapshots,
       (SELECT count(*) FROM position_events e WHERE e.account_key=keys.value AND e.source_event_id IS NOT NULL) AS events,

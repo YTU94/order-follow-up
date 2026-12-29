@@ -100,11 +100,19 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 | 检查 | 如何判断 |
 | --- | --- |
 | 币安采集停更 `/api/health?check=collectors` | 从 D1 读取各户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，Eth孙满仓、爽翻天、Sky株式会社、智能操作星1号或星辰社区-意钦的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
-| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。 |
+| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。定时巡检附加 `&summary=1`，只核对快照是否存在，省去 `snapshots`、`events` 和 `closes` 三项总数，时效和就绪判定保持一致。 |
 | 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
 
 HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。
+
+### D1 每日用量
+
+[免费额度](https://developers.cloudflare.com/d1/platform/pricing/)在北京时间 08:00 重置。按账户汇总 `d1AnalyticsAdaptiveGroups` 的 `rowsRead` 和 `rowsWritten`，每日目标分别低于 500 万和 10 万行。排查超限时同时核对私有 Worker 的限额错误和各任务采样时间。用 `d1QueriesAdaptiveGroups` 定位大查询，完整周期以账户行数为准。
+
+- `cf_jobs` 仍逐户领取并释放分钟租约。成交簿、币安补采在已有记录且没有独立租约时复用本户租约，提交前复核任务归属、分钟、到期时间和上次刷新标记。首次采集和其他数据流保留独立租约。
+- 交易员快照、事件与日终记录在一个 D1 批事务内核对旧进度，最后更新一次 `watch_feed`。历史记录完全一致时跳过逐字段比对。校正与补录仍按字段合并。
+- 以 9 户分钟进度、8 户每两分钟更新成交簿、4 户每分钟补采估算，每日少写约 24,480 行。新成交、访客请求和重试会改变实际用量。用 `node --test cloudflare/database/check-runtime.mjs` 验证读写行数、并发冲突和失效租约。
 
 ### 币安数据读取
 

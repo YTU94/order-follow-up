@@ -39,6 +39,7 @@ export function validate(check, data, release, now = Date.now()) {
 export async function verify(check, release) {
   const url = new URL("/api/health", siteUrl);
   url.searchParams.set("check", check);
+  if (check === "traders") url.searchParams.set("summary", "1");
   if (release) url.searchParams.set("sha", release.sha);
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000) });
   if (!response.ok) {
