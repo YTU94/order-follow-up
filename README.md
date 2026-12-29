@@ -48,12 +48,22 @@ npm run dev
 | 命令 | 用途 |
 | --- | --- |
 | `npm run check` | 单独运行仓位解析、数据精度、页面逻辑、跟单和通知等回归检查。 |
+| `npm run seo:verify` | 只读检查正式站 robots、站点地图、页面元数据与旧域名跳转。失败时返回非零退出码。 |
 | `npm run build` | 先运行 `check`，再构建 Next.js。 |
 | `npm start` | 启动已构建的站点。若开发服务器占用了同一端口，先将它停掉。 |
 | `npm run build:cf` | 为正式站生成 OpenNext 网页 Worker 和分享图资源。 |
 | `npm run build:pages` | 为 Pages 备用入口运行检查并构建分享图资源。 |
 
 检查正式站时运行 `node scripts/verify-live.mjs site d1`，检查公开页面、接口、持仓过程和分享图。详见[分环境验证](MAINTENANCE.md#分环境验证)。
+
+### 站长验证与收录
+
+在网页构建环境设置 `GOOGLE_SITE_VERIFICATION` 和 / 或 `BING_SITE_VERIFICATION`，只填验证标签的 content 值。重新构建后，静态首页和服务端渲染页面都会带上标签。Google 的网址前缀资源可用 HTML 标签验证，网域资源使用 DNS TXT。其他变量见 [.env.example](.env.example)，提交凭据只放在执行命令的环境或被忽略的 `.env.local`，服务账号文件放在仓库外。
+
+1. 发布后执行 `npm run seo:verify`。默认核对旧域名 `aoying-position-watch.vercel.app`，可用 `--legacy-host` 指定其他主机。先用 `npm run seo:verify -- --dry-run --add-dns-txt --submit-gsc --indexnow` 查看计划。体检失败时停止提交。
+2. 使用网域资源时，从 [Search Console](https://search.google.com/search-console) 复制完整 TXT 值。按需执行 `npm run seo:verify -- --add-dns-txt`，已有相同值会跳过。等待 DNS 生效，在控制台完成验证。
+3. 启用 Google Search Console API，在已验证资源中向服务账号邮箱授予拥有者权限。执行 `npm run seo:verify -- --submit-gsc` 提交站点地图，查询首页、熬鹰、爽翻天和 btc星辰的 Google 索引状态。
+4. 用 `openssl rand -hex 16` 生成一次公开验证值，将相同的 `INDEXNOW_KEY` 设置在网页 Worker 运行环境和本地命令环境。执行 `npm run seo:verify -- --indexnow`，脚本先核对线上验证文件，再分批通知 IndexNow。可与 `--submit-gsc` 合用。收到提交回执后，实际收录仍以搜索引擎查询结果为准。
 
 ## 数据来源与存储
 
