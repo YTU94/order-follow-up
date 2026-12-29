@@ -16,7 +16,7 @@ function durationText(ms: number, language: Language) {
   return new Intl.NumberFormat(language, { style: "unit", unit, maximumFractionDigits: 1 }).format(ms / length);
 }
 
-export function TraderStatsSummary({ stats, topic }: { stats: TraderStats; topic: Topic }) {
+export function TraderStatsSummary({ stats, topic }: { stats?: TraderStats | null; topic: Topic }) {
   const { t, language } = useLanguage();
   const en = language === "en";
   const intro = traderIntros[topic.slug];
@@ -42,20 +42,23 @@ export function TraderStatsSummary({ stats, topic }: { stats: TraderStats; topic
       "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text },
     })) },
   ];
-  const { tags } = stats;
+  const pending = t(stats === null ? "数据暂不可用" : "正在读取");
   const style = intro?.style?.[en ? "en" : "zh"];
   return <section id="trader-profile" className="panel topic-section" aria-labelledby="trader-intro-title">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c") }} />
     <header><h2 id="trader-intro-title">{t(topic.name)} · {t("交易员介绍")}</h2></header>
     <dl className="trader-summary">
-      <div><dt>{t("交易风格")}</dt><dd>{style ?? (tags.length
-        ? tags.map(tag => <span className="trader-tag" key={tag}>{t(tag)}</span>) : t("样本不足"))}</dd>{intro && <dd>{t(intro.trading)}</dd>}</div>
+      <div><dt>{t("交易风格")}</dt><dd>{style ?? (!stats ? pending : stats.tags.length
+        ? stats.tags.map(tag => <span className="trader-tag" key={tag}>{t(tag)}</span>) : t("样本不足"))}</dd>{intro && <dd>{t(intro.trading)}</dd>}</div>
       <div><dt>{t("交易所与数据口径")}</dt><dd>{coverage}</dd>
         <dd className="source-links">{topicProfiles(topic).map(profile => <OriginLink key={profile.key} href={profile.url}>
           {t(profile.platform)} {t("带单主页")}
         </OriginLink>)}{intro?.squareUrl && <OriginLink href={intro.squareUrl}>{t("币安广场")}</OriginLink>}</dd></div>
     </dl>
-    <SampleStats stats={stats} />
+    {stats ? <SampleStats stats={stats} /> : <dl className="trader-summary trader-stat-grid">
+      {["偏好标的 Top 3", "多空偏好", "持仓时长中位数", "杠杆区间"].map(label =>
+        <div key={label}><dt>{t(label)}</dt><dd>{pending}</dd></div>)}
+    </dl>}
     <div id="faq">{faq.map(([question, answer]) => <details className="topic-coverage" key={question}>
       <summary>{question}</summary><p>{answer}</p>
     </details>)}</div>

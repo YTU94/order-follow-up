@@ -19,6 +19,18 @@ export function traderHref(account: string, tab?: HistoryTab, symbol?: string) {
   return "/trader/" + traderSlug(profile) + (query.size ? "?" + query : "");
 }
 
+export function legacyTraderUrl(url: URL) {
+  const accounts = url.searchParams.getAll("account");
+  if (url.pathname !== "/" || accounts.length !== 1) return;
+  const path = traderHref(accounts[0] === "liuyuan_private" ? "liuyuan" : accounts[0]);
+  if (path === "/") return;
+  const destination = new URL(path, url);
+  for (const [key, value] of url.searchParams) {
+    if (key !== "account" && key !== "platform") destination.searchParams.append(key, value);
+  }
+  return destination;
+}
+
 export function pageHref(view: View, account?: string, channel?: Channel["key"]) {
   if (view === "overview") return account ? traderHref(account) : "/";
   const path = view === "activity" && channel ? `/activity/${channel}` : `/${view}`;

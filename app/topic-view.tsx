@@ -33,18 +33,18 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
 }
 
 export function TopicDetails({ topic, accounts, stats }: { topic: Topic } & (
-  { accounts: TopicAccounts; stats?: never } | { stats: TraderStats; accounts?: never }
+  { accounts: TopicAccounts; stats?: never } | { stats: TraderStats | null | undefined; accounts?: never }
 )) {
   const { t, language } = useLanguage();
   const router = useRouter();
-  const interval = stats ? 240_000 : 60_000;
+  const interval = accounts ? 60_000 : 240_000;
   useEffect(() => {
     const refresh = () => { if (!document.hidden) router.refresh(); };
     const timer = window.setInterval(refresh, interval);
     document.addEventListener("visibilitychange", refresh);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [router, interval]);
-  if (stats) return <TraderStatsSummary topic={topic} stats={stats} />;
+  if (!accounts) return <TraderStatsSummary topic={topic} stats={stats} />;
 
   const positions = accounts.flatMap(account => account.current.snapshot?.positions ?? []);
   const sides = (["long", "short", null] as const).map(side => ({

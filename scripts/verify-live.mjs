@@ -48,6 +48,20 @@ async function checkShareImages(html, path) {
 const homepage = await get('/');
 assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
+async function checkOverview(response, html, profile, trader) {
+  if (response.headers.get("x-aoying-cache") !== "STATIC") return;
+  const url = `/api/positions?account=${profile.key}&feed=overview` + (trader ? "&stats=1" : "");
+  assert.ok(html.includes('href="' + url.replaceAll("&", "&amp;") + '"') && html.includes('href="/api/consensus"'));
+  assert.doesNotMatch(html, /data-feed-state=/);
+  const result = await get(url);
+  assert.equal(result.status, 200, url);
+  assert.notEqual(result.headers.get("x-aoying-cache"), "STALE");
+  const { current, changes, stats } = await result.json();
+  assert.ok(current.state === "unsupported" || Array.isArray(current.snapshot?.positions), url);
+  assert.ok(Array.isArray(changes.snapshot?.changes), url);
+  if (trader) assert.ok(stats.to > stats.from && Array.isArray(stats.assets) && Array.isArray(stats.tags), url);
+}
+await checkOverview(homepage, homeHtml, defaultProfile, false);
 if (base.origin === siteUrl || base.hostname === "aywatch.pages.dev") {
   const history = await get("/request-trader");
   assert.equal(history.status, 200);
@@ -126,6 +140,7 @@ for (const profile of profiles) {
   const response = await get(path);
   assert.equal(response.status, 200, path);
   const html = await response.text();
+  await checkOverview(response, html, profile, true);
   checkMetadata(html, path.split("?")[0]);
   assert.match(html, /<meta name="keywords" content="[^"]+持仓/);
   const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
