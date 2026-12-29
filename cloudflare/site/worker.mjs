@@ -1,3 +1,4 @@
+import { canonicalResponse } from "../../lib/canonical.ts";
 import { adminApi } from "../../lib/admin/api.ts";
 import { retiredActivityRedirect } from "../../lib/retired-activity.ts";
 import { profiles } from "../../lib/catalog.ts";
@@ -65,6 +66,8 @@ const pages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|notifications|my-foll
 export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const canonical = canonicalResponse(request, url);
+    if (canonical) return canonical;
     const path = url.pathname;
     if (path === "/api/telemetry") {
       if (request.method !== "POST") return reject(405);

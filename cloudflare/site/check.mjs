@@ -9,6 +9,24 @@ import { getCache } from "./cache.mjs";
 const worker = site({ fetch() { throw Error("unexpected render"); } });
 const host = siteUrl;
 
+test("alternate hosts redirect before rendering, including static overviews and legacy URLs", async () => {
+  for (const alternate of ["aoying-position-watch.vercel.app", "branch.vercel.app:443", "other.workers.dev", "linyi798.xyz.example"]) {
+    for (const path of ["/trader/shuangfantian", "/?account=sky&symbol=A%2BB&symbol=C", "/sitemap.xml", "//other.test/x"]) {
+      const response = await worker.fetch(new Request(host + path, { headers: { Host: alternate } }), {});
+      assert.equal(response.status, 301);
+      assert.equal(response.headers.get("Location"), "https://linyi798.xyz" + path);
+      assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow");
+    }
+    const robots = await worker.fetch(new Request("https://" + alternate + "/robots.txt"), {});
+    assert.equal(robots.status, 200);
+    assert.equal(robots.headers.get("X-Robots-Tag"), "noindex, nofollow");
+    assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+  }
+  for (const local of ["localhost", "127.0.0.1", "[::1]"]) {
+    assert.equal((await worker.fetch(new Request("http://" + local + ":3000/"), {})).status, 503);
+  }
+});
+
 test("public HTTP pages redirect to their HTTPS equivalent without losing account selection", async () => {
   for (const path of ["/trader/btc_xingchen", "/?account=aoying-okx", "/watch/eth", "/sitemap.xml"]) {
     for (const method of ["GET", "HEAD"]) {
@@ -75,6 +93,9 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
     { event: "cta_exchange_click", location: "footer", exchange: "okx" },
     { event: "copy_ref_code", exchange: "binance" },
     { event: "tg_subscribe_click", location: "hero", lang: "en", path: "/" },
+    { event: "tg_subscribe_click", location: "empty_position", trader: "shuangfantian" },
+    { event: "tg_subscribe_click", location: "consensus_card" },
+    { event: "tg_subscribe_click", location: "sidebar" },
   ];
   for (const action of actions) await post(JSON.stringify({ ...page, ...action }));
   const good = JSON.stringify({ ...page, ...actions[1] });
@@ -88,6 +109,8 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
   for (const body of ["{", "null", "[]", "true", "{}"]) await post(body);
   for (const invalid of [{ event: "view" }, { event: "switch_trader", trader: "unknown" },
     { event: "generate_report", location: "position_row" }, { event: "tg_subscribe_click", location: "private" },
+    { event: "tg_subscribe_click", location: "empty_position" },
+    { event: "tg_subscribe_click", location: "sidebar", trader: "sky" },
     { event: "copy_ref_code", exchange: "other" }]) await post(JSON.stringify({ ...page, ...invalid }));
   for (const invalid of [{ path: "/?secret=1" }, { path: "/admin" },
     { lang: "fr" }, { symbol: ["ETH"] }, { symbol: "BTC\n" }, { symbol: "A".repeat(49) },

@@ -4,7 +4,8 @@ import { neonConfig } from "@neondatabase/serverless";
 import { beijingDate, beijingMidnight, dayMs } from "../lib/beijing-day.ts";
 import { consensusHistory, consensusRecommendation } from "../lib/consensus-recommendation.ts";
 import { readConsensus, summarizePositions } from "../lib/consensus.ts";
-import { consensusDetailView, consensusView, missingConsensusDetails, reachedLevel, summarizeConsensusCost } from "../lib/consensus-view.ts";
+import { consensusDetailView, consensusView, missingConsensusDetails, preferredProfile, reachedLevel, summarizeConsensusCost } from "../lib/consensus-view.ts";
+import { signalStats } from "../lib/consensus-tracking.ts";
 import { siteUrl } from "../lib/site.ts";
 import { savedCloses } from "../lib/saved-positions.ts";
 import { closeKey, consensusCloseDay } from "../lib/trader-archive.ts";
@@ -77,6 +78,33 @@ test("consensus details and share links use the selected snapshot, per-account r
   assert.equal(missingConsensusDetails(old), false);
   assert.equal(legacy.latest, undefined);
   assert.equal(legacy.bands[0].range, "—");
+});
+
+test("account counts keep reconstructed positions out of voting and distinguish unknown from flat", () => {
+  const replay = { source: binanceReplaySource };
+  const saved = {
+    "aoying-okx": snapshot([], now, okx),
+    "aoying-binance": snapshot([btc], now, { state: "stale" }),
+    btc_xingchen: snapshot([btc, eth, { ...btc, quantity: 0 }, { ...eth, closedAt: now }]),
+    liuyuan: snapshot([btc]),
+    sky: snapshot([eth], now, replay),
+    smartstar1: snapshot([], now, replay),
+    shuangfantian: snapshot([], now, { ...replay, settled: true }),
+  };
+  const { accounts, included } = summarizePositions(saved, now).current;
+  assert.equal(included, 3);
+  assert.deepEqual(accounts.map(a => a.openCount), [0, null, 2, 1, null, 0, 1, null, null]);
+  assert.equal(preferredProfile(accounts).key, "btc_xingchen");
+  assert.equal(preferredProfile(summarizePositions({ sky: saved.sky }, now).current.accounts).key, "sky");
+  assert.equal(preferredProfile(summarizePositions({ liuyuan: snapshot([]) }, now).current.accounts).key, "aoying-binance");
+});
+
+test("the backtest summary only counts observed returns at the displayed horizon", () => {
+  const rows = ["long", "short"].map(side => ({ action: "strong_" + side, progress: { entry: 100, prices: { 4: 110 } } }));
+  rows.push({ action: "mild_long", progress: {} });
+  assert.deepEqual(signalStats(rows, 4), { samples: 2, winRate: .5, average: 0 });
+  assert.equal(signalStats(rows, 24), null);
+  assert.equal(signalStats(rows.slice(1), 4).winRate, 0);
 });
 
 test("one vote per trader per asset, including repeated subpositions and cross-platform hedges", () => {
@@ -278,6 +306,18 @@ test("independent size weights, neutral missing ratios, estimated discount and o
     { a: sampleStats, b: sampleStats });
   assert.deepEqual([conflict.action, conflict.suggestedPosition, conflict.suggestedLeverage, conflict.tp, conflict.sl],
     ["conflict_watch", "空仓观望", null, null, null]);
+});
+
+test("risk downgrades cap high-confidence signals below the strong ceiling on both sides", () => {
+  const history = { ...sampleStats, wins: 48, total: 49 };
+  for (const side of ["long", "short"]) {
+    const strong = signal(side, voters(side), history);
+    assert.deepEqual([strong.action, strong.confidenceScore], ["strong_" + side, 82]);
+    for (const risk of [{ leverage: 20 }, { markPrice: side === "long" ? 110 : 90 }]) {
+      const mild = signal(side, voters(side, risk), history);
+      assert.deepEqual([mild.action, mild.confidenceScore], ["mild_" + side, 75]);
+    }
+  }
 });
 
 test("leverage uses current values then 30-day medians, caps at 20× and downgrades chasing on either side", () => {

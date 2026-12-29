@@ -1,4 +1,5 @@
-export const defaultSiteUrl = "https://linyi798.xyz";
+import { siteUrl as defaultSiteUrl } from "./canonical.ts";
+export { defaultSiteUrl };
 
 export function siteOrigin(value = process.env.SITE_URL) {
   const url = new URL(value?.trim() || defaultSiteUrl);
@@ -22,3 +23,4 @@ export function publicTelegramUrl(value = "") {
   return /^https:\/\/t\.me\/[a-z][a-z0-9_]{4,31}\/?$/i.test(value) ? value : "";
 }
 export const tgChannelUrl = publicTelegramUrl(process.env.TG_CHANNEL_URL ?? "https://t.me/poswatch_live");
+export const tgChannelHandle = tgChannelUrl && "@" + tgChannelUrl.split("/")[3];

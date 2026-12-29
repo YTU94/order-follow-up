@@ -33,7 +33,8 @@ function valid(data: Record<string, unknown>) {
     case "copy_ref_code":
       return exchange !== undefined && only("exchange");
     case "tg_subscribe_click":
-      return typeof location === "string" && ["hero", "hero_alerts", "notifications_channel", "notifications_bot", "sources"].includes(location) &&
+      if (location === "empty_position") return trader !== undefined && only("location", "trader");
+      return typeof location === "string" && ["hero", "hero_alerts", "consensus_card", "sidebar", "notifications_channel", "notifications_bot", "sources"].includes(location) &&
         only("location");
     default:
       return false;

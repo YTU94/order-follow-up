@@ -9,6 +9,19 @@ const expectedArchive = process.argv[3];
 const failures = [];
 const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
+if (base.origin !== siteUrl && !["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)) {
+  for (const path of ["/", "/trader/shuangfantian?asset=BTC&asset=ETH", "/sitemap.xml"]) {
+    const response = await get(path);
+    assert.equal(response.status, 301, path);
+    assert.equal(response.headers.get("location"), siteUrl + path);
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+  }
+  const robots = await get("/robots.txt");
+  assert.equal(robots.status, 200);
+  assert.equal((await robots.text()).trim(), "User-agent: *\nDisallow: /");
+  console.log(base.origin, "301, noindex and robots.txt verified");
+  process.exit(0);
+}
 function checkMetadata(html, path) {
   const canonical = new URL(path, siteUrl).href;
   const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
@@ -62,7 +75,7 @@ async function checkOverview(response, html, profile, trader) {
   if (trader) assert.ok(stats.to > stats.from && Array.isArray(stats.assets) && Array.isArray(stats.tags), url);
 }
 await checkOverview(homepage, homeHtml, defaultProfile, false);
-if (base.origin === siteUrl || base.hostname === "aywatch.pages.dev") {
+if (base.origin === siteUrl) {
   const history = await get("/request-trader");
   assert.equal(history.status, 200);
   const page = await history.text();
@@ -91,6 +104,10 @@ const { state, snapshot } = await consensus.json();
 assert.equal(state, 'fresh', 'Consensus needs saved account snapshots');
 assert.ok(snapshot.current.included > 0 && Array.isArray(snapshot.current.instruments));
 assert.equal(snapshot.current.accounts.length, profiles.length);
+assert.ok(snapshot.current.accounts.every(a => a.openCount === null || Number.isInteger(a.openCount) && a.openCount >= 0));
+for (const { action, confidenceScore } of Object.values(snapshot.current.recommendations)) {
+  if (action.startsWith("mild_")) assert.ok(confidenceScore <= 75);
+}
 
 async function checkLifecycle(account, feed, snapshot) {
   const row = snapshot.positions[0];
@@ -168,7 +185,7 @@ assert.ok(!locations.some(url => /\/(notifications|my-follows)/.test(url)));
 for (const removed of ['tallha', 'road10m', 'traderyy', 'ouyang', 'yuyu', 'liuyuan_private']) {
   assert.ok(!sitemap.includes('account=' + removed) && !sitemap.includes('/trader/' + removed));
 }
-assert.ok((await (await get('/robots.txt')).text()).includes("Sitemap: " + siteUrl + "/sitemap.xml"));
+assert.ok((await (await get('/robots.txt')).text()).includes(base.origin === siteUrl ? "Sitemap: " + siteUrl + "/sitemap.xml" : "Disallow: /"));
 const llms = await (await get('/llms.txt')).text();
 assert.ok(llms.includes(siteUrl + '/sources') && llms.includes(`${siteName} (${siteNameEn})`));
 for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows', '我的跟单']]) {

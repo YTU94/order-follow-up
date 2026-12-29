@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
-import { publicTelegramUrl, siteName, siteNameEn, siteUrl, tgChannelUrl } from "./lib/site-config.ts";
+import { publicTelegramUrl, siteName, siteNameEn, tgChannelUrl } from "./lib/site-config.ts";
+import { siteUrl } from "./lib/canonical.ts";
 
 const config: NextConfig = {
   env: {

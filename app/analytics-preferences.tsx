@@ -23,8 +23,12 @@ function Visits() {
     const timeline = page === "activity" && !slug && process.env.NEXT_PUBLIC_TRADER_TIMELINE !== "off";
     const channel = page === "activity" && !timeline ? channels.find(c => c.key === (slug || "x"))?.key : undefined;
     if(!["overview","activity","history","sources","follows","notifications","request","trader","watch","strategy"].includes(page)) return;
-    const route = path+(positions || timeline?account:page==="follows" && editor?editor+position:"");
+    const panel = positions ? document.querySelector<HTMLElement>(".positions-panel") : null;
+    const activeAccount = () => defaultLanding && panel?.dataset.account || account;
     function view() {
+      if (defaultLanding && !panel?.dataset.feedState) return;
+      const account = activeAccount();
+      const route = path+(positions || timeline?account:page==="follows" && editor?editor+position:"");
       if(document.hidden || last.current===route) return;
       last.current=route;
       const fields={account:positions?account:undefined,channel,target:page==="trader"?slug:undefined};
@@ -45,15 +49,16 @@ function Visits() {
     const observer=page==="overview" || existing.length?new IntersectionObserver(entries=>{
       for(const entry of entries) {
         const key=entry.target.getAttribute("data-account");
-        if(!entry.isIntersecting || document.hidden || !key || (positions && key!==account) || exposed.has(key))continue;
+        if(!entry.isIntersecting || document.hidden || !key || (positions && key!==activeAccount()) || exposed.has(key))continue;
         exposed.add(key);
         record("follow_visible",page,{account:key});
       }
     }):null;
     existing.forEach(a => observer?.observe(a));
-    const panel = positions ? document.querySelector<HTMLElement>(".positions-panel") : null;
     let countedHistory = false;
     function observeRows() {
+      if (defaultLanding) view();
+      const account = activeAccount();
       if (document.hidden || panel?.dataset.account !== account || !panel.dataset.feedState) return;
       if (page === "history" && !countedHistory) {
         countedHistory = true;

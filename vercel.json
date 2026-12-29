@@ -1,4 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": { "deploymentEnabled": false }
+  "git": { "deploymentEnabled": false },
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "vercel-redirect",
+  "routes": [
+    { "src": "/robots\\.txt", "headers": { "X-Robots-Tag": "noindex, nofollow" }, "continue": true },
+    {
+      "src": "/(?!robots\\.txt$)(.*)",
+      "status": 301,
+      "headers": { "Location": "https://linyi798.xyz/$1", "X-Robots-Tag": "noindex, nofollow" }
+    }
+  ]
 }

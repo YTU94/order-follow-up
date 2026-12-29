@@ -65,6 +65,15 @@ export function signalReturn(signal: TrackedSignal, h: Horizon) {
   return entry && exit ? (signal.action.endsWith("_long") ? 1 : -1) * (exit / entry - 1) : null;
 }
 
+export function signalStats(rows: TrackedSignal[], h: Horizon) {
+  const values = rows.map(row => signalReturn(row, h)).filter(value => value != null);
+  return values.length ? {
+    samples: values.length,
+    winRate: values.filter(value => value > 0).length / values.length,
+    average: values.reduce((sum, value) => sum + value, 0) / values.length,
+  } : null;
+}
+
 export function firstTouch({ progress: { tp, sl } }: TrackedSignal) {
   const a = typeof tp === "object" ? tp.at : Infinity, b = typeof sl === "object" ? sl.at : Infinity;
   return a < b ? "TP" : b < a ? "SL" : a !== Infinity ? "both" : null;

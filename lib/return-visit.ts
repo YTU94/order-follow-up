@@ -29,6 +29,11 @@ export function boundary(page:ChangesPage,rows:Change[]):Boundary {
   const seen=Math.max(0,...rows.map(c=>c.recordedAt??0));
   return {at,seen,ids:rows.filter(c=>at-c.at<=matchWindowMs).flatMap(aliases).slice(0,100)};
 }
+export function firstVisit(latest: Boundary, now: number): Visit {
+  // A delayed snapshot can predate the visitor by several polling intervals.
+  const start = { ...latest, at: Math.max(now, latest.at) };
+  return { last: start, read: start, since: start };
+}
 export function afterVisit(rows:Change[],marker:Boundary) {
   const seen=new Set(marker.ids);
   return rows.filter(c=>c.at>=marker.at && (!c.recordedAt || c.recordedAt>=marker.seen) && !aliases(c).some(id=>seen.has(id)));

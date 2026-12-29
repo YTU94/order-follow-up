@@ -20,6 +20,8 @@
 | 申请追踪交易员 `/request-trader` | 提交币安交易员完整名称或 OKX 带单员代码，查看历史申请与提交次数。 |
 | 数据来源 `/sources` | 从页脚进入，核对公开账户、原帖和数据覆盖范围。 |
 
+首页按账户展示顺序优先打开有新鲜公开持仓的账户，其次考虑有推算持仓的账户，否则仍显示熬鹰币安。微标中的 ≈ 表示推算，— 表示数据待确认。推荐操作中强信号最高 82 分、轻仓最高 75 分，历史信号保留发出时的分数。回测标题使用近 30 日已有 4 小时收益的信号，收益大于零计胜。
+
 ### 搜索入口
 
 可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。交易员概览展示最新持仓、多空共识和交易风格，通过「查看完整交易历史」打开该账户的平仓记录。旧链接 `/?account=shuangfantian` 以 301 跳转至 `/trader/shuangfantian`。熬鹰默认显示币安，OKX 使用 `/trader/aoying?platform=okx`。战报用 `tab` 和 `symbol` 指向相应记录，原有 `/history?account=aoying-okx` 仍可使用。
@@ -37,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-公开网址、中英文品牌和 Telegram 频道统一读取 [站点配置](lib/site-config.ts)。覆盖默认值可设置 `SITE_URL`、`SITE_NAME_ZH`、`SITE_NAME_EN` 和 `TG_CHANNEL_URL`。变更后重新构建，独立服务见[部署说明](MAINTENANCE.md#环境变量与数据库)。
+[网页规范域名](lib/canonical.ts) 固定为 `https://linyi798.xyz`，独立服务仍使用 `SITE_URL`。中英文品牌和 Telegram 频道读取 [站点配置](lib/site-config.ts)，可设置 `SITE_NAME_ZH`、`SITE_NAME_EN` 和 `TG_CHANNEL_URL`。变更后重新构建，独立服务见[部署说明](MAINTENANCE.md#环境变量与数据库)。
 
 需要本地配置时，在仓库根目录用 `(umask 077; cp -n .env.example .env.local)` 创建私有文件。只在 `.env.local` 填值，已有文件会保留。
 
@@ -76,7 +78,7 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 
 ## 仓位异动通知
 
-在仓位概览或专题点击「订阅异动」，也可以直接进入通知渠道 `/notifications`。网页渠道无需 Telegram 登录。开仓记为 +100%，平仓记为 −100%，加减仓按相对上次持仓的数量变化计算。首次观察、切换来源或采样间隔超过 30 分钟时只建立新基准。
+在仓位概览或专题点击「站内通知设置」，也可以直接进入通知渠道 `/notifications`。网页渠道无需 Telegram 登录。开仓记为 +100%，平仓记为 −100%，加减仓按相对上次持仓的数量变化计算。首次观察、切换来源或采样间隔超过 30 分钟时只建立新基准。
 
 ### 飞书、钉钉、微信、Discord 和 Bark 通知
 
@@ -145,8 +147,8 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 
 | 运行位置 | 职责 |
 | --- | --- |
-| Cloudflare 网页 Worker 和 Pages | 提供页面及用户 API 入口，网页发布由 Workers Builds 触发。 |
+| Cloudflare 网页 Worker 和 Pages | Worker 提供页面及用户 API，网页发布由 Workers Builds 触发。Pages 仅保留旧链接跳转和禁爬规则。 |
 | Cloudflare 采集器、私有服务、D1 和巡检服务 | 每分钟调度、计算仓位、保存历史、核验申请、管理订阅和发送通知。 |
 | Vercel `aoying-binance-reader` | 仅通过签名接口 `POST /api/binance` 读取公开数据，包括查询带单员名称和详情。无业务数据库、定时任务和通知凭据。 |
 
-币安采集由 Cloudflare 调度。读取端只发布 [services/binance-reader/](services/binance-reader/) 目录，根目录[配置](vercel.json)关闭 Vercel Git 自动部署。旧整站已暂停，D1 中继已退役。详见[当前部署与回退](MAINTENANCE.md#当前部署与回退)。
+币安采集由 Cloudflare 调度。读取端只发布 [services/binance-reader/](services/binance-reader/) 目录，根目录[配置](vercel.json)关闭 Vercel Git 自动部署。旧项目仅提供静态 301 跳转和禁止抓取的 robots.txt，D1 中继已退役。详见[当前部署与回退](MAINTENANCE.md#当前部署与回退)。

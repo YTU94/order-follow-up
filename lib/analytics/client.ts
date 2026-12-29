@@ -16,7 +16,8 @@ type Action =
   | ({ event: "generate_report" } & ReportContext)
   | { event: "cta_exchange_click"; exchange: FollowPlatform; location: "position_row" | "footer"; symbol?: string }
   | { event: "copy_ref_code"; exchange: FollowPlatform }
-  | { event: "tg_subscribe_click"; location: "hero" | "hero_alerts" | "notifications_channel" | "notifications_bot" | "sources" };
+  | { event: "tg_subscribe_click"; location: "empty_position"; trader: string }
+  | { event: "tg_subscribe_click"; location: "hero" | "consensus_card" | "sidebar" | "notifications_channel" | "notifications_bot" | "sources" };
 type EventRow = Fields & {name:string;page:string;at:number;id:string};
 const endpoint = "/api/analytics";
 const sessionKey = "pw.usage-session";

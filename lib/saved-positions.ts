@@ -21,6 +21,7 @@ type SavedPosition = {
   source?: Snapshot["source"];
   account?: Snapshot["account"];
   closed30d?: Snapshot["closed30d"];
+  settled?: boolean;
   positions?: PublicPosition[];
 };
 export type SavedPositions = Record<string, SavedPosition | undefined>;
@@ -33,7 +34,7 @@ export const savedPositionCacheSeconds = 45;
 function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): SavedPosition {
   return {
     state, checkedAt, updatedAt: snapshot?.updatedAt, source: snapshot?.source,
-    account: snapshot?.account, closed30d: snapshot?.closed30d,
+    account: snapshot?.account, closed30d: snapshot?.closed30d, settled: !!snapshot?.lastSettlement,
     positions: Array.isArray(snapshot?.positions) ? snapshot.positions.map(({
       instrument, side, quantity, unit, leverage, entry, price, currency, margin, marginEstimated, pnl, openedAt, closedAt, source,
       sizeEvidence, takeProfitPrice, stopLossPrice,

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { siteName, siteUrl } from "./site-config.ts";
+import { siteName, siteUrl } from "./site.ts";
 
 export function pageMetadata(path: string, title: string, description: string): Metadata {
   const url = siteUrl + path;
