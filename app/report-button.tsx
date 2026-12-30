@@ -5,6 +5,7 @@ import { ImageDown, X } from "lucide-react";
 import { trackEvent, type ReportContext } from "../lib/analytics/client";
 import type { Report } from "../lib/report-image";
 import { useLanguage, type Language } from "./language";
+import { SupportButton } from "./support";
 
 function ReportPreview({ report, language, close }: { report: Report; language: Language; close: () => void }) {
   const { t } = useLanguage();
@@ -52,6 +53,7 @@ function ReportPreview({ report, language, close }: { report: Report; language: 
       <textarea readOnly rows={4} value={report.caption} aria-label={t("发布文案")} />
     </details>}
     {message && <p role="status">{t(message)}</p>}
+    {image && report.consensus?.yesterday === false && <SupportButton source="report_toast" />}
   </dialog>;
 }
 

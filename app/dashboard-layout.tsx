@@ -10,6 +10,7 @@ import { PrivacyButton } from "./analytics-preferences";
 import { OriginLink } from "./feed-ui";
 import { LanguageSwitch, useLanguage } from "./language";
 import { MobileNav } from "./mobile-nav";
+import { SupportButton } from "./support";
 import { VisitNotifications, type VisitFeed } from "./return-visit";
 
 import { dashboardNav, MenuLink } from "./dashboard-nav";
@@ -62,6 +63,7 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
       </nav>
       <nav className="owner-links" aria-label={t("官方入口")}>
         {channel}
+        <SupportButton source="sidebar" />
         <OriginLink href={officialX}><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("官方 X")}<small>@y_jianking</small></span></OriginLink>
         <OriginLink href={developerTelegram}><span className="owner-icon" aria-hidden="true"><Send size={15} /></span><span>{t("联系开发者")}<small>@linyi017</small></span></OriginLink>
       </nav>
@@ -76,6 +78,7 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
             {channel}
             <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
             <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>
+            <SupportButton source="mobile_menu" />
           </nav>
         </details>
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label)}</strong></div>

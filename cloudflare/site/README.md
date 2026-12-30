@@ -28,6 +28,11 @@
 | `generate_report` | 共识卡片、共识弹窗、账户持仓或收益、单仓和仓位变动。只附入口对应的交易员和标的 |
 | `cta_exchange_click`、`copy_ref_code` | 仓位行 `position_row` 带交易所、交易员 slug 和标的，注册卡片 `register_card` 带交易所和当前交易员。无标的时省略币种，不记录邀请码或外链 |
 | `tg_subscribe_click` | 首屏 `hero`、空仓 `empty_position`（携带交易员 slug）、共识 `consensus_card`、侧栏和手机更多菜单 `sidebar`、通知页频道和机器人、数据来源页官方频道。站内通知设置不计入频道点击 |
+| `donate_modal_open` | 按 `source` 区分侧栏、手机菜单、注册卡片、今日战报和通知保存成功后的入口 |
+| `donate_method_switch` | 按切换后的 `method` 区分 `binance_pay`、`okx_pay`、`usdt_chain` |
+| `donate_action` | 按 `method` 和 `action` 区分保存或放大二维码、复制 ID 或地址。不记录收款信息，不代表到账 |
+
+打赏入口由 [support.ts](../../lib/support.ts) 配置。收款二维码放在 `public/images/donate/`，替换时请用对应 App 核对收款人。Pay ID 留空即隐藏复制按钮，链上仅展示已填写网络和地址的条目，关闭所有方式后入口自动隐藏。修改后随网页构建发布。
 
 ## 功能巡检
 

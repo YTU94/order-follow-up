@@ -7,7 +7,7 @@ const paths = new Set(["/", "/history", "/activity", "/sources", "/notifications
 const traders = new Set(profiles.map(traderSlug));
 
 function valid(data: Record<string, unknown>) {
-  const { event, path, lang, trader, symbol, exchange, location } = data;
+  const { event, path, lang, trader, symbol, exchange, location, source, method, action } = data;
   if (typeof path !== "string" || !paths.has(path) || (lang !== "zh" && lang !== "en")) return false;
   if (trader !== undefined && (typeof trader !== "string" || !traders.has(trader))) return false;
   if (symbol !== undefined && (typeof symbol !== "string" || !/^[A-Z0-9_\p{Script=Han}-]{1,48}$/u.test(symbol))) return false;
@@ -15,6 +15,14 @@ function valid(data: Record<string, unknown>) {
   const only = (...keys: string[]) => Object.keys(data).every(key =>
     key === "event" || key === "path" || key === "lang" || keys.includes(key));
   switch (event) {
+    case "donate_modal_open":
+      return typeof source === "string" && ["sidebar", "mobile_menu", "register_card", "report_toast", "notify_toast"].includes(source) && only("source");
+    case "donate_method_switch":
+      return (method === "binance_pay" || method === "okx_pay" || method === "usdt_chain") && only("method");
+    case "donate_action":
+      if (method === "usdt_chain") return action === "copy_address" && only("method", "action");
+      return (method === "binance_pay" || method === "okx_pay") &&
+        (action === "save_qr" || action === "zoom_qr" || action === "copy_id") && only("method", "action");
     case "switch_trader":
       return trader !== undefined && only("trader", "exchange");
     case "consensus_drilldown":
