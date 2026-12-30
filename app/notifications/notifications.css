@@ -86,6 +86,11 @@
   border-color: #bccbf4;
   background: #eef3ff;
 }
+.notification-events { border-top: 1px solid var(--line); padding-top: 8px; }
+.notification-events label { display: flex; gap: 9px; align-items: center; min-height: 40px; cursor: pointer; line-height: 1.55; }
+.notification-events input { accent-color: var(--blue); width: 16px; height: 16px; margin: 0; flex-shrink: 0; }
+.notification-events [role=alert] { color: #8c3151; font-size: .8125rem; }
+.notification-save p { flex: 1 1 240px; }
 .notification-fields > label input {
   display: block;
   width: 100%;

@@ -103,7 +103,7 @@ export async function readTraderArchiveProgress() {
 
 export async function saveTraderArchive(
   profile: Profile, previous: TraderArchiveProgress | undefined, progress: TraderArchiveProgress,
-  snapshots: Snapshot[], events: TraderArchiveEvent[],
+  snapshots: Snapshot[], events: TraderArchiveEvent[], diff?: { before: Snapshot; after: Snapshot },
 ) {
   const closeDay = consensusCloseDay(progress);
   const sqlite = d1();
@@ -122,6 +122,12 @@ export async function saveTraderArchive(
         WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
         ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
         WHERE watch_daily.collected_at<excluded.collected_at`);
+    // Persist the pair atomically so an RPC failure cannot erase a short-lived position.
+    if (diff) writes.push(st`INSERT INTO watch_feed(feed_key,packet,collected_at)
+      SELECT ${"job/position-diff/" + profile.key + "/" + diff.after.updatedAt},${marketJson({ account: profile.key, ...diff })},${d1Timestamp(progress.checkedAt)}
+      WHERE (SELECT packet FROM watch_feed WHERE feed_key=${key}) IS ${expected}
+        AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1
+      ON CONFLICT DO NOTHING`);
     const snapshotIndex = writes.length;
     if (holdings.length) writes.push(
       st`INSERT INTO position_snapshots(account_key,source,observed_at,snapshot)

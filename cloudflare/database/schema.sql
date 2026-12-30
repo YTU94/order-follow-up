@@ -56,8 +56,8 @@ CREATE TABLE telegram_subscribers (
 ) STRICT;
 CREATE TABLE trader_subscriptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES telegram_subscribers(chat_id) ON DELETE CASCADE,
-  target_id TEXT NOT NULL, min_change_pct TEXT NOT NULL DEFAULT '5' CHECK (CAST(min_change_pct AS REAL)>=0),
-  cooldown_minutes INTEGER NOT NULL DEFAULT 15 CHECK (cooldown_minutes>=0), last_notified_at TEXT,
+  target_id TEXT NOT NULL, min_change_pct TEXT NOT NULL DEFAULT '10' CHECK (CAST(min_change_pct AS REAL)>=0),
+  cooldown_minutes INTEGER NOT NULL DEFAULT 2 CHECK (cooldown_minutes>=0), last_notified_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z')), lease TEXT, lease_until TEXT,
   UNIQUE(chat_id,target_id)
 ) STRICT;
@@ -88,8 +88,8 @@ CREATE TABLE notification_channels (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL CHECK (CAST(chat_id AS INTEGER)<>0),
   provider TEXT NOT NULL CHECK (provider IN ('discord','bark','feishu','dingtalk','pushplus')),
   credentials TEXT NOT NULL, credential_hash TEXT NOT NULL, target_id TEXT NOT NULL,
-  min_change_pct TEXT NOT NULL DEFAULT '5' CHECK (CAST(min_change_pct AS REAL)>=0),
-  cooldown_minutes INTEGER NOT NULL DEFAULT 15 CHECK (cooldown_minutes>0),
+  min_change_pct TEXT NOT NULL DEFAULT '10' CHECK (CAST(min_change_pct AS REAL)>=0),
+  cooldown_minutes INTEGER NOT NULL DEFAULT 2 CHECK (cooldown_minutes>0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z')), revision TEXT NOT NULL,
   last_notified_at TEXT, last_status TEXT CHECK (last_status IN ('sent','rejected','unknown')),
   last_status_at TEXT, lease TEXT, lease_until TEXT, UNIQUE(chat_id,provider,target_id)

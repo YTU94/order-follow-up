@@ -717,3 +717,67 @@ test("collector bootstrap restores exact, fresh, open-cycle costs from only the 
     (date('now','-2 days'),'copy-trades/smartstar1',${daily("fresh",10)})`);
   await withD1(collectorDatabase(binding),async()=>assert.deepEqual(await archivedOpenPeriods("sky","42"),[cycle]));
 });
+
+test("an OKX commit immediately dispatches through the private binding and an unchanged fast sample writes nothing", async t => {
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      return name === "cloudflare:workers" ? {url:"data:text/javascript,export class WorkerEntrypoint {}",shortCircuit:true} : next(name,context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { Collector } = await import("../collector/worker.mjs");
+  const { default: Private, Sender } = await import("../private/worker.mjs");
+  const { collectTrader } = await import("../../lib/trader-collector.ts");
+  const profile = profiles.find(p => p.key === "aoying-okx");
+  const chat = "981002", key = profile.key, created = dbTime(-60000);
+  const settings = { webhook: "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64), keyword:"DT",thresholdPct:5 };
+  const env = { PRIVATE_MODE:"production", DATABASE_BACKEND:"d1", D1_DB:binding, CRON_SECRET:"fixture",
+    TELEGRAM_WEBHOOK_SECRET:"fixture", TELEGRAM_BOT_TOKEN:"fixture", TG_CHANNEL_ENABLED:"true",TG_CHANNEL_ID:"@test_channel" };
+  t.mock.property(process,"env",{...process.env, CF_COLLECTOR:"1", TELEGRAM_BOT_TOKEN:"fixture", NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:"example_bot"});
+  await client.batch([
+    st`UPDATE d1_cutover SET accepting_writes=1`,
+    st`INSERT OR REPLACE INTO cf_jobs(job,owner) VALUES (${key},'cloudflare'),('telegram','cloudflare')`,
+    st`DELETE FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*' OR feed_key='job/trader-position-archive/aoying-okx'`,
+    st`DELETE FROM telegram_observations WHERE account=${key}`,
+    st`INSERT INTO telegram_subscribers(chat_id,created_at) VALUES(${chat},${created})`,
+    st`INSERT INTO trader_subscriptions(chat_id,target_id,created_at) VALUES(${chat},'aoying',${created})`,
+    st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision,created_at)
+      VALUES (${chat},'dingtalk',${encryptCredentials(settings,chat,"dingtalk")},'fixture','aoying','test',${created})`,
+  ]);
+  const at = new Date(Date.now()-30000).toISOString(), source="OKX 公开接口";
+  const baseline = {current:{state:"fresh",snapshot:{source,updatedAt:at,positions:[]}}, checkedAt:at,
+    history:{source,checkedAt:at,updatedAt:at,state:"fresh",ready:true}};
+  await withD1(client, () => saveTraderArchive(profile,undefined,baseline,[],[]));
+  const pending = [], messages = [];
+  const sender = Object.assign(new Sender(), {env});
+  const api = Object.assign(new Private(), {env,ctx:{exports:{Sender:sender}}});
+  const collector = Object.assign(new Collector(), {
+    env:{COLLECTOR_MODE:"production",DATABASE_BACKEND:"d1",D1_COLLECTOR:collectorDatabase(binding),PRIVATE_API:api},
+    ctx:{waitUntil:promise => pending.push(promise)},
+  });
+  t.mock.method(globalThis,"fetch",async (url,init) => {
+    if (url.includes("public-current-subpositions")) return Response.json({code:"0", data:[
+      {instId:"ZEC-USDT-SWAP",subPosId:"1",posSide:"long",subPos:"0.01",ccy:"USDT",margin:"5",openAvgPx:"10",lever:"5"},
+    ]});
+    if (url.includes("leader-positions")) return new Response(null,{status:503});
+    if (url.endsWith("/getMe")) return Response.json({ok:true,result:{id:123,username:"example_bot"}});
+    if (url.endsWith("/getChatMember")) return Response.json({ok:true,result:{status:"administrator",can_post_messages:true}});
+    if (url.endsWith("/getChat")) return Response.json({ok:true,result:{id:-1001234567890,type:"channel"}});
+    const body = JSON.parse(init.body);
+    if (body.markdown || body.text) messages.push(body);
+    return Response.json({errcode:0,ok:true});
+  });
+  assert.equal(await collector.retryAccount(key),"fresh");
+  assert.equal(pending.length,1);
+  await Promise.all(pending);
+  assert.ok(messages.some(m => m.markdown?.text.includes("【DT】") && m.markdown.text.includes("新开头仓")));
+  for (const id of [chat,"-1001234567890"]) assert.ok(messages.some(m => String(m.chat_id)===id && m.text.includes("新开头仓")));
+  assert.equal((await client.query(st`SELECT feed_key FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'`)).length,0);
+  const count=messages.length;
+  await api.positions(key);
+  assert.equal(messages.length,count);
+  const prior=await withD1(client,()=>traderProgress(profile));
+  const readOnly = {query: client.query, batch: () => assert.fail("stable fast sample wrote D1")};
+  const extra=await withD1(readOnly,()=>collectTrader(profile,prior,()=>assert.fail("duplicate dispatch"),true));
+  assert.ok(extra.unchanged);
+});

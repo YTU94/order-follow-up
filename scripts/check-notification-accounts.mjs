@@ -68,7 +68,7 @@ test("browser-paired Telegram registration is single-use and channel access is p
     if (query.includes("array_agg(target_id")) {
       assert.match(query, /WHERE chat_id=\$1::bigint/);
       assert.ok([String(chat), "-42"].includes(params[0]));
-      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"], ["ding_credentials"]],
+      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"], ["credentials"]],
         params[0] === "-42" ? [["45", "feishu", "{aoying,liuyuan}", "10", null, null, null],
           ["46", "dingtalk", "{aoying}", "5", null, null, ding]] : [["31", "bark", "{aoying}", "5", null, null, null]]);
     }
@@ -105,7 +105,7 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.equal(guest.signedIn, false);
   assert.deepEqual(guest.channels[0].targetIds, ["aoying", "liuyuan"]);
   assert.deepEqual(guest.channels[1], { id: "46", provider: "dingtalk", keyword: "提醒", targetId: "aoying",
-    targetIds: ["aoying"], minChangePct: 5, lastStatus: null, lastStatusAt: null });
+    targetIds: ["aoying"], minChangePct: 5, notifyLifecycle: true, notifyPositionChange: true, lastStatus: null, lastStatusAt: null });
   ding = "unreadable";
   const partial = await (await channels(get(device))).json();
   assert.deepEqual(partial.channels, [guest.channels[0], { ...guest.channels[1], keyword: null }]);
@@ -135,7 +135,7 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.equal((await login(post({ action: "finish" }, { cookie: browser }))).status, 409);
   const listed = await channels(get(session + "; " + device));
   assert.deepEqual(await listed.json(), { signedIn: true, channels: [{ id: "31", provider: "bark", targetId: "aoying",
-    targetIds: ["aoying"], minChangePct: 5, lastStatus: null, lastStatusAt: null }] });
+    targetIds: ["aoying"], minChangePct: 5, notifyLifecycle: true, notifyPositionChange: true, lastStatus: null, lastStatusAt: null }] });
   assert.equal((await changeChannel(post({ action: "save", device: true }, { cookie: session + "; " + device }))).status, 401);
   assert.equal((await changeChannel(post({ action: "test", id: "32" }, { cookie: session }))).status, 404);
   assert.equal((await changeChannel(post({ action: "remove", id: "31" }, { cookie: session, origin: "https://other.invalid" }))).status, 403);

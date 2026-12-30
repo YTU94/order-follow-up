@@ -11,7 +11,7 @@ const config: NextConfig = {
     SITE_NAME_ZH: siteName,
     SITE_NAME_EN: siteNameEn,
     TG_CHANNEL_URL: tgChannelUrl,
-    NEXT_PUBLIC_TG_GROUP_URL: publicTelegramUrl(process.env.TG_GROUP_URL),
+    NEXT_PUBLIC_TG_GROUP_URL: publicTelegramUrl(process.env.TG_GROUP_URL?.trim()),
   },
   outputFileTracingIncludes: {
     "/api/telegram/webhook": ["./db/014-telegram-notification-modes.sql"],
