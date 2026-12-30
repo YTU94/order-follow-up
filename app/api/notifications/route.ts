@@ -7,6 +7,7 @@ import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, n
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
 import { notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
+import { notificationOptions } from "../../../lib/notifications/policy.ts";
 import { notificationProviders, parseNotificationCredentials, sendWebhookTest, type NotificationProvider } from "../../../lib/notifications/providers.ts";
 import { subscriptionTargetIds, targetById } from "../../../lib/telegram/targets.ts";
 
@@ -21,12 +22,12 @@ function prepareChannels() {
   })().catch(error => { schema = undefined; throw error; });
 }
 
-function savedDingTalkKeyword(credentials: string, chatId: string) {
+function savedOptions(credentials: string, chatId: string, provider: NotificationProvider) {
   try {
-    return dingTalkKeyword(decryptCredentials(credentials, chatId, "dingtalk").keyword);
+    const settings = decryptCredentials(credentials, chatId, provider);
+    return { ...notificationOptions(settings), ...(provider === "dingtalk" && { keyword: dingTalkKeyword(settings.keyword) }) };
   } catch {
-    // Keep other channels and the option to replace or remove an unreadable webhook available.
-    return null;
+    return { ...notificationOptions({}), ...(provider === "dingtalk" && { keyword: null }) };
   }
 }
 
@@ -34,17 +35,17 @@ async function overview(request: Request, chatId: string, fresh = false) {
   const device = chatId.startsWith("-");
   const sqlite = d1();
   let rows: { id: string | number; provider: string; target_ids: string[]; min_change_pct: string | number;
-    last_status: string | null; last_status_at: string | null; ding_credentials: string }[] = [];
+    last_status: string | null; last_status_at: string | null; credentials: string }[] = [];
   if (!fresh && sqlite) {
     const channels = await sqlite.query(st`SELECT CAST(id AS TEXT) AS id,provider,target_id,min_change_pct,last_status,last_status_at,credentials
       FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,notification_channels.id`);
     const grouped = new Map<string,{id:string;provider:string;target_ids:string[];min_change_pct:number;
-      last_status:string|null;last_status_at:string|null;ding_credentials:string}>();
+      last_status:string|null;last_status_at:string|null;credentials:string}>();
     for (const c of channels) {
       const group = grouped.get(c.provider);
       if (!group) {
         grouped.set(c.provider,{ id:c.id,provider:c.provider,target_ids:[c.target_id],min_change_pct:Number(c.min_change_pct),
-          last_status:c.last_status,last_status_at:c.last_status_at,ding_credentials:c.credentials });
+          last_status:c.last_status,last_status_at:c.last_status_at,credentials:c.credentials });
         continue;
       }
       group.target_ids.push(c.target_id);
@@ -58,13 +59,13 @@ async function overview(request: Request, chatId: string, fresh = false) {
   } else if (!fresh) rows = await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
       min(min_change_pct) AS min_change_pct, (array_agg(last_status ORDER BY last_status_at DESC NULLS LAST))[1] AS last_status,
       max(last_status_at) AS last_status_at,
-      (array_agg(credentials ORDER BY id) FILTER (WHERE provider='dingtalk'))[1] AS ding_credentials
+      (array_agg(credentials ORDER BY id))[1] AS credentials
     FROM notification_channels WHERE chat_id=${chatId}::bigint GROUP BY provider ORDER BY provider` as typeof rows;
   return json({ signedIn: !device,
     ...(device && { loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) }),
     channels: rows.map(row => ({
       id: String(row.id), provider: row.provider, targetId: row.target_ids[0], targetIds: row.target_ids, minChangePct: Number(row.min_change_pct),
-      ...(row.provider === "dingtalk" && { keyword: savedDingTalkKeyword(row.ding_credentials, chatId) }),
+      ...savedOptions(row.credentials, chatId, row.provider as NotificationProvider),
       lastStatus: row.last_status, lastStatusAt: row.last_status_at,
     })) }, 200, device ? [notificationCookie(request, "device", notificationDevice(chatId), deviceLifetimeSeconds)] : []);
 }
@@ -87,37 +88,45 @@ export async function GET(request: Request) {
 }
 
 async function saveChannel(request: Request, chatId: string, input: Record<string, unknown>) {
-  const { targetIds = [input.targetId], minChangePct = 5 } = input;
+  const { targetIds = [input.targetId], notifyLifecycle, notifyPositionChange } = input;
+  if ([notifyLifecycle, notifyPositionChange].some(flag => flag != null && typeof flag !== "boolean") ||
+      (notifyLifecycle === false && notifyPositionChange === false)) return json({ error: "invalid_input" }, 400);
   if (!Array.isArray(targetIds) || !targetIds.length || targetIds.length > subscriptionTargetIds.length ||
       new Set(targetIds).size !== targetIds.length || !targetIds.every(id => typeof id === "string" &&
-        (targetIds.length === 1 ? targetById(id) : targetById(id)?.kind === "trader")) || typeof minChangePct !== "number" ||
-      !Number.isInteger(minChangePct) || minChangePct < 1 || minChangePct > 100) return json({ error: "invalid_input" }, 400);
+        (targetIds.length === 1 ? targetById(id) : targetById(id)?.kind === "trader"))) return json({ error: "invalid_input" }, 400);
   const provider = input.provider as NotificationProvider;
   if (!notificationProviders.includes(provider)) return json({ error: "invalid_destination" }, 400);
   const keyword = dingTalkKeyword(input.keyword);
   if (!keyword || (input.keyword !== undefined && provider !== "dingtalk")) return json({ error: "invalid_keyword" }, 400);
-  const address = provider === "pushplus" ? input.token : input.url;
+  const address = provider === "pushplus" ? input.token : input.url ?? input.webhook;
   const sqlite = d1(), sql = sqlite ? null : db();
   let existing;
   if (address === "" && !input.secret && typeof input.id === "string") {
-    [existing] = await (sqlite ? sqlite.query(st`SELECT credentials,credential_hash FROM notification_channels
+    [existing] = await (sqlite ? sqlite.query(st`SELECT credentials,credential_hash,min_change_pct FROM notification_channels
       WHERE chat_id=${chatId} AND provider=${provider} AND CAST(id AS TEXT)=${input.id}`) :
-      sql!`SELECT credentials,credential_hash FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`);
+      sql!`SELECT credentials,credential_hash,min_change_pct FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`);
     if (!existing) return json({ error: "channel_not_found" }, 404);
   }
-  let credentials: string, credentialHash: string;
-  if (existing && input.keyword === undefined) {
-    credentials = existing.credentials;
-    credentialHash = existing.credential_hash;
-  } else {
-    const stored = existing && decryptCredentials(existing.credentials, chatId, provider);
-    const settings = parseNotificationCredentials(provider, stored?.url ?? address, stored?.secret ?? input.secret);
-    if (!settings) return json({ error: "invalid_destination" }, 400);
-    // Omit the default so existing subscriptions keep their credential hash and cooldown.
-    if (keyword !== defaultDingTalkKeyword) settings.keyword = keyword;
-    credentials = encryptCredentials(settings, chatId, provider);
-    credentialHash = hashCredentials(settings, chatId, provider);
+  const minChangePct = input.minChangePct ?? input.thresholdPct ?? input.threshold ?? Number(existing?.min_change_pct ?? 10);
+  if (typeof minChangePct !== "number" || !Number.isInteger(minChangePct) || minChangePct < 1 || minChangePct > 100) {
+    return json({ error: "invalid_input" }, 400);
   }
+  const stored = existing ? decryptCredentials(existing.credentials, chatId, provider) : undefined;
+  const settings = stored ?? parseNotificationCredentials(provider, address, input.secret);
+  if (!settings) return json({ error: "invalid_destination" }, 400);
+  if (provider === "dingtalk" && input.keyword !== undefined) {
+    if (keyword === defaultDingTalkKeyword) delete settings.keyword;
+    else settings.keyword = keyword;
+  }
+  // Store only opt-outs in the existing encrypted settings. Unchanged legacy subscriptions retain their revision.
+  for (const key of ["notifyLifecycle", "notifyPositionChange"] as const) {
+    if (input[key] === false) settings[key] = false;
+    else if (input[key] === true) delete settings[key];
+  }
+  const flags = notificationOptions(settings);
+  if (!flags.notifyLifecycle && !flags.notifyPositionChange) return json({ error: "invalid_input" }, 400);
+  const credentialHash = hashCredentials(settings, chatId, provider);
+  const credentials = credentialHash === existing?.credential_hash ? existing.credentials : encryptCredentials(settings, chatId, provider);
   await prepareChannels();
   // Serialize edits, keeping the queue and cooldown for each unchanged trader.
   let saved;
@@ -132,8 +141,8 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
         last_status=NULL,last_status_at=NULL,lease=NULL,lease_until=NULL
         FROM json_each(${targets}) item WHERE chat_id=${chatId} AND provider=${provider} AND target_id=item.value->>0
           AND (credential_hash<>${credentialHash} OR CAST(min_change_pct AS REAL)<>${minChangePct})`,
-      st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct,revision)
-        SELECT ${chatId},${provider},${credentials},${credentialHash},value->>0,${String(minChangePct)},value->>1
+      st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct,revision,cooldown_minutes)
+        SELECT ${chatId},${provider},${credentials},${credentialHash},value->>0,${String(minChangePct)},value->>1,2
         FROM json_each(${targets}) WHERE true ON CONFLICT(chat_id,provider,target_id) DO NOTHING
         RETURNING CAST(id AS TEXT) AS id,target_id,1 AS inserted`,
     ]);
@@ -143,8 +152,8 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
       ON CONFLICT(chat_id) DO UPDATE SET chat_id=EXCLUDED.chat_id`,
     sql!`DELETE FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider}
       AND target_id <> ALL(${targetIds}::text[])`,
-    sql!`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct)
-      SELECT ${chatId}::bigint,${provider},${credentials},${credentialHash},target,${minChangePct} FROM unnest(${targetIds}::text[]) AS target
+    sql!`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct,cooldown_minutes)
+      SELECT ${chatId}::bigint,${provider},${credentials},${credentialHash},target,${minChangePct},2 FROM unnest(${targetIds}::text[]) AS target
       ON CONFLICT(chat_id,provider,target_id) DO UPDATE SET credentials=EXCLUDED.credentials,credential_hash=EXCLUDED.credential_hash,
         min_change_pct=EXCLUDED.min_change_pct,created_at=now(),revision=gen_random_uuid(),
         last_notified_at=NULL,last_status=NULL,last_status_at=NULL,lease=NULL,lease_until=NULL

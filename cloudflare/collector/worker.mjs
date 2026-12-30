@@ -70,14 +70,34 @@ export class Collector extends WorkerEntrypoint {
         }
         return report.ok ? "fresh" : "incomplete";
       }
+      const started = Date.now();
       const profile = profiles.find(p => p.key === job);
       const previous = await traderProgress(profile);
       if (!previous) throw Error("No committed baseline");
       // Preserve the monitor and hold the lease until both reads finish, including on failure.
-      const [primary] = await Promise.allSettled([collectTrader(profile, previous), supplement(profile, slot)]);
+      const dispatch = d1() ? () => this.ctx.waitUntil(this.env.PRIVATE_API.positions(job)
+        .catch(() => console.warn("Position dispatch deferred", job))) : undefined;
+      const [primary] = await Promise.allSettled([collectTrader(profile, previous, dispatch), supplement(profile, slot)]);
       if (primary.status === "rejected") throw primary.reason;
       const result = primary.value;
       if (!result.saved) return "conflict";
+      const interval = Number(this.env.FAST_POSITION_SECONDS ?? 30);
+      const fast = this.env.FAST_POSITION_ACCOUNTS?.split(",").some(key => key.trim() === job);
+      if (!retry && dispatch && fast && profile.okxCode && [20,30].includes(interval)) {
+        // Reuse the minute lease. Each extra sample needs a fresh request cache, not another history refresh.
+        for (let offset = interval; offset < 50; offset += interval) {
+          const delay = started + offset * 1000 - Date.now();
+          if (delay < 0) continue;
+          await scheduler.wait(delay);
+          const [active] = await d1().query(st`SELECT job FROM cf_jobs WHERE job=${job} AND slot=${slot}
+            AND owner='cloudflare' AND leased_until>strftime('%Y-%m-%dT%H:%M:%f000Z','now','+9 seconds')
+            AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1`);
+          if (!active) break;
+          const prior = await traderProgress(profile);
+          if (!prior) break;
+          await scope.run(new Map(), () => collectTrader(profile, prior, dispatch, true));
+        }
+      }
       if (hasHistory(profile) && result.history !== "fresh") return "history_delayed";
       return result.current;
     }, retry)));

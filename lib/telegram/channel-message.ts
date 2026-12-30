@@ -29,9 +29,9 @@ export function positionMessage(events: Alert[], snapshot: Snapshot) {
   const event = opening ?? events[0];
   const side = event.side === "long" ? "多" : "空";
   const action = reverse ? "反向开" + side + "仓" : opening ? "新开" + side + "仓" : event.action;
-  const { subject, fields } = positionAlertContent(event);
+  const { subject, fields, heading } = positionAlertContent(event);
   const estimated = snapshot.source === binanceReplaySource || snapshot.estimated;
-  const title = `${side === "多" ? "🟢" : "🔴"} ${subject} | ${action} ${assetOf(event.symbol)}${estimated ? "（推算）" : ""}`;
+  const title = (heading || `${side === "多" ? "🟢" : "🔴"} ${subject} | ${action} ${assetOf(event.symbol)}`) + (estimated ? "（推算）" : "");
   const marginEstimated = estimated || event.position?.snapshot?.marginEstimated;
   const lines = fields.filter(([name]) => !["观察时间", "开仓时间"].includes(name))
     .map(([name, value]) => `${name}${marginEstimated && name.endsWith("保证金") ? "（估算）" : ""} ${value}`);

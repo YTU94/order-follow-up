@@ -5,37 +5,45 @@ import { enqueueD1 } from "./d1-enqueue.ts";
 import { profiles, type Profile } from "../catalog.ts";
 import { traderSlug } from "../topics.ts";
 import { readTraderPositions } from "../trader-archive.ts";
-import { followExitEvents, observationEvents, quantities, telegramEvents, type Observation } from "./events.ts";
+import { samplePositions, type Diff, type Sample } from "./observations.ts";
+import { followExitEvents, telegramEvents } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
 import { allTradersTarget, subscriptionTargetIds, targetById, telegramTargetIds } from "./targets.ts";
 
-async function observe(profile: Profile, webhooks: boolean, follows: boolean) {
-  const reading = await readTraderPositions(profile, "current");
-  if (!reading.snapshot || reading.state === "stale") return;
+export async function observe(profile: Profile, webhooks: boolean, follows: boolean, diff?: Diff) {
+  const reading = diff ? { snapshot: diff.after, state: "fresh" } : await readTraderPositions(profile, "current");
+  if (!reading.snapshot || reading.state !== "fresh") return;
   const { updatedAt, source } = reading.snapshot;
-  const maxAge = 10 * 60_000;
-  if (Date.now() - Date.parse(updatedAt) > maxAge) return;
-  const holdings = quantities(reading.snapshot);
-  if (!holdings) return;
+  if (Date.now() - Date.parse(updatedAt) > (diff ? 30 : 10) * 60_000) return;
   const sqlite = d1();
   const [prior] = await (sqlite ? sqlite.query(st`SELECT observed_at,source,holdings FROM telegram_observations WHERE account=${profile.key}`) :
     db()`SELECT observed_at,source,holdings FROM telegram_observations WHERE account=${profile.key}`);
-  const prev: Observation | undefined = prior && { at: new Date(prior.observed_at).toISOString(), source: prior.source,
-    holdings: sqlite ? d1Json(prior.holdings) : prior.holdings };
-  if (prev && Date.parse(prev.at)>=Date.parse(updatedAt)) return;
-  const events = observationEvents(profile,prev,{at:updatedAt,source,holdings});
+  const saved = prior && d1Json(prior.holdings);
+  let prev: Sample | undefined = prior && { at: new Date(prior.observed_at).toISOString(), source: prior.source,
+    ...(Array.isArray(saved) ? { holdings: saved, unknown: [] } : saved) };
+  if (prev && Date.parse(prev.at) >= Date.parse(updatedAt)) return;
+  if (diff && (!prev || Date.parse(prev.at) < Date.parse(diff.before.updatedAt))) {
+    prev = samplePositions(profile, diff.before, prev)?.next;
+  }
+  const sample = samplePositions(profile, reading.snapshot, prev);
+  if (!sample) return;
+  const { events, next } = sample;
+  if (sqlite && !diff && prev && prev.source === source && !events.length &&
+      !next.unknown.length && !prev.unknown.length && Date.parse(updatedAt) - Date.parse(prev.at) < 180000) return;
+  const holdings = next.unknown.length || next.waiting ? next : next.holdings;
   const exits = follows ? followExitEvents(events) : [];
   if (sqlite) {
     const at = d1Timestamp(updatedAt), expected = prior?.observed_at ?? null;
-    const [, , enqueued] = await sqlite.batch([
-      ...enqueueD1(telegramEvents(events),webhooks ? events : [],exits,{account:profile.key,at:expected}),
+    const results = await sqlite.batch([
+      ...(events.length ? enqueueD1(telegramEvents(events),webhooks ? events : [],exits,{account:profile.key,at:expected}) : []),
       st`INSERT INTO telegram_observations(account,observed_at,source,holdings)
         SELECT ${profile.key},${at},${source},${marketJson(holdings)}
         WHERE (SELECT observed_at FROM telegram_observations WHERE account=${profile.key}) IS ${expected}
         ON CONFLICT(account) DO UPDATE SET observed_at=excluded.observed_at,source=excluded.source,holdings=excluded.holdings
         WHERE telegram_observations.observed_at<excluded.observed_at`,
     ]);
-    return enqueued.meta.changes > 0;
+    if (diff && !results.at(-1)!.meta.changes) throw Error("Concurrent observation");
+    return !!results[2]?.meta.changes;
   }
   // Advance the baseline and enqueue deliveries together. A competing worker must match the same prior snapshot.
   const [updated] = await db()`WITH advanced AS (

@@ -1,3 +1,4 @@
+import { cooldownSeconds } from "../notifications/policy.ts";
 import { siteName } from "../site-config.ts";
 import { number } from "../numbers.ts";
 import { telegramConversion } from "../analytics/server.ts";
@@ -21,14 +22,14 @@ type Command = typeof telegramCommands[number]["command"] | "sub" | "unsub" | "t
 export function parseAction(input: string, callback: boolean) {
   const text = input.trim().replace(/^(\/[a-z_]+)@([a-z0-9_]+)(?=\s|$)/i,
     (full, command, username) => !callback && username.toLowerCase() === process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.toLowerCase() ? command : full);
-  const match = callback ? /^(unsub|threshold)_([a-z0-9_]+?)(?:_(10|20))?$/.exec(text) : /^\/start\s+sub_([a-z0-9_]+)$/.exec(text);
+  const match = callback ? /^(unsub|threshold)_([a-z0-9_]+?)(?:_(5|10|20))?$/.exec(text) : /^\/start\s+sub_([a-z0-9_]+)$/.exec(text);
   const target = match && targetById(match[callback ? 2 : 1]);
   if (target && (!callback || (match[1] === "threshold") === Boolean(match[3]))) {
-    return { cmd: (callback ? match[1] : "sub") as Command, target, threshold: Number(match[3] ?? 5) };
+    return { cmd: (callback ? match[1] : "sub") as Command, target, threshold: Number(match[3] ?? 10) };
   }
   const command = callback ? undefined : telegramCommands.find(({ command }) => text === "/" + command);
   const cmd: Command = command?.command ?? "help";
-  return { cmd, target: undefined, threshold: 5 };
+  return { cmd, target: undefined, threshold: 10 };
 }
 export async function processUpdate(update: Update) {
   if (!Number.isSafeInteger(update.update_id)) return {};
@@ -85,7 +86,7 @@ export async function processUpdate(update: Update) {
         WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})
         ON CONFLICT(chat_id) DO UPDATE SET username=excluded.username,is_active=1,updated_at=excluded.updated_at`,
     ];
-    if (cmd === "sub") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id) SELECT ${id},${targetId}
+    if (cmd === "sub") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) SELECT ${id},${targetId},'10',2
       WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId}) ON CONFLICT DO NOTHING RETURNING target_id`);
     if (mode || cmd === "sub") {
       const nextMode = mode ?? "selected";
@@ -113,7 +114,7 @@ export async function processUpdate(update: Update) {
         SELECT ${id}::bigint, ${username} WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})
         ON CONFLICT(chat_id) DO UPDATE SET username=EXCLUDED.username,is_active=true,updated_at=now()`,
     ];
-    if (cmd === "sub") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id) SELECT ${id}::bigint,${targetId}
+    if (cmd === "sub") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) SELECT ${id}::bigint,${targetId},10,2
       WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id}) ON CONFLICT DO NOTHING RETURNING target_id`);
     if (mode || cmd === "sub") {
       const nextMode = mode ?? "selected";
@@ -157,15 +158,15 @@ export async function processUpdate(update: Update) {
     text = [status, subscriptions].filter(Boolean).join("\n");
     if (rows.length) keyboard = rows.map(r => {
       const name = targetById(r.target_id)?.name ?? r.target_id;
-      return [{ text: `${name} · ${number.format(Number(r.min_change_pct))}% / ${r.cooldown_minutes} 分钟`, url: targetLink(r.target_id) }, { text: "退订", callback_data: "unsub_" + r.target_id }];
+      return [{ text: `${name} · ${number.format(Number(r.min_change_pct))}% / ${cooldownSeconds()} 秒`, url: targetLink(r.target_id) }, { text: "退订", callback_data: "unsub_" + r.target_id }];
     });
   }
   if (cmd === "sub" && target && row) {
     text = activeMode === "all"
       ? `已保存「${target.name}」订阅。当前正在接收全量异动。发送 /list 可管理订阅。`
-      : `已订阅「${target.name}」。仓位数量变动 ≥ ${number.format(Number(row.min_change_pct))}% 时通知，同一订阅冷却 ${row.cooldown_minutes} 分钟。发送 /list 可管理订阅。`;
+      : `已订阅「${target.name}」。头仓、清仓和反手即时推送。单标的加减仓累计 ≥ ${number.format(Number(row.min_change_pct))}% 时通知，独立冷却 ${cooldownSeconds()} 秒，大幅变动可突破冷却。发送 /list 可管理订阅。`;
     keyboard = [[{ text: "查看持仓详情页", url: targetLink(targetId) }],
-      [10,20].map(n => ({ text: `调整阈值至 ${n}%`, callback_data: `threshold_${targetId}_${n}` })),
+      [5,10,20].map(n => ({ text: `调整阈值至 ${n}%`, callback_data: `threshold_${targetId}_${n}` })),
       [{ text: "取消订阅", callback_data: "unsub_" + targetId }]];
   }
   return { reply: { method: "sendMessage", chat_id: id, text, reply_markup: { inline_keyboard: keyboard } } };

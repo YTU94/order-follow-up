@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { processUpdate, type Update } from "../../../../lib/telegram/webhook";
+import { processUpdate, type Update } from "../../../../lib/telegram/webhook.ts";
 
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;

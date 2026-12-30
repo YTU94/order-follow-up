@@ -14,7 +14,8 @@ import * as positions from "../../app/api/position-follows/route.ts";
 import * as requests from "../../app/api/trader-requests/route.ts";
 import * as webhook from "../../app/api/telegram/webhook/route.ts";
 import { db } from "../../lib/db.ts";
-import { d1, d1Client, statement as st } from "../../lib/d1.ts";
+import { profiles } from "../../lib/catalog.ts";
+import { d1, d1Client, d1Json, statement as st } from "../../lib/d1.ts";
 import { archiveReader } from "../../lib/d1-public.ts";
 import { readTraderArchiveProgress } from "../../lib/trader-archive.ts";
 import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
@@ -22,7 +23,7 @@ import { notificationKey } from "../../lib/notifications/credentials.ts";
 import { deliverWebhooks, webhookBatchSize } from "../../lib/notifications/delivery.ts";
 import { deliverAlerts, deliverFollowExits } from "../../lib/telegram/notifier.ts";
 import { channelSettings, channelTick } from "../../lib/telegram/channel.ts";
-import { pollSubscribers } from "../../lib/telegram/poller.ts";
+import { observe, pollSubscribers } from "../../lib/telegram/poller.ts";
 import { readArchiveReport } from "../../lib/production-health.ts";
 import { validRole } from "../collector/jobs.mjs";
 import { useDatabase, writesEnabled } from "../database/runtime.mjs";
@@ -103,6 +104,54 @@ export class Sender extends WorkerEntrypoint {
   }
 }
 
+async function dispatch(sender, telegram, webhooks, exits) {
+  let sent = 0;
+  const deadline = Date.now() + 24000;
+  for (let i = 0; i < 6; i++) {
+    const results = await Promise.allSettled([
+      telegram ? sender.deliver("telegram") : null, webhooks ? sender.deliver("webhook") : null,
+      exits ? sender.deliver("exit") : null,
+    ]);
+    const [alerts, hooks, follows] = results.map(result => result.status === "fulfilled" ? result.value : null);
+    sent += (alerts?.sent ?? 0) + (follows?.sent ?? 0) + (hooks?.sent ?? 0);
+    if (results.some(result => result.status === "rejected")) throw Error("Position delivery incomplete");
+    telegram = !!alerts?.drain;
+    webhooks = hooks?.claimed === webhookBatchSize;
+    exits = follows?.claimed === 12;
+    if ((!telegram && !webhooks && !exits) || Date.now() >= deadline) break;
+    await scheduler.wait(1000);
+  }
+  return { sent };
+}
+
+async function flushDiffs(env, sender) {
+  const sql = d1();
+  const rows = await sql.query(st`SELECT feed_key,packet FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
+    AND EXISTS (SELECT 1 FROM cf_jobs WHERE job='telegram' AND owner='cloudflare')
+    AND EXISTS (SELECT 1 FROM d1_cutover WHERE id=1 AND accepting_writes=1)
+    ORDER BY collected_at LIMIT 20`);
+  if (!rows.length) return;
+  const diffs = rows.map(row => d1Json(row.packet));
+  const [channel, subscribers] = await Promise.allSettled([
+    (async () => {
+      const settings = channelSettings(env);
+      if (!settings) return true;
+      return channelTick(settings, Date.now(), Date.now(), diffs);
+    })(),
+    (async () => {
+      let exits = false;
+      for (const diff of diffs) {
+        const profile = profiles.find(p => p.key === diff.account);
+        if (profile) exits = await observe(profile,true,true,diff) || exits;
+      }
+      return dispatch(sender,true,true,exits);
+    })(),
+  ]);
+  if (channel.status === "rejected" || subscribers.status === "rejected") throw Error("Position dispatch incomplete");
+  if (channel.value !== false) await sql.query(st`DELETE FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
+    AND feed_key IN (SELECT value FROM json_each(${JSON.stringify(rows.map(row => row.feed_key))}))`);
+}
+
 export default class PrivateApi extends WorkerEntrypoint {
   async scheduled(controller) {
     try {
@@ -177,6 +226,13 @@ export default class PrivateApi extends WorkerEntrypoint {
     });
   }
 
+  async positions(account) {
+    if (!ready(this.env) || this.env.DATABASE_BACKEND !== "d1" || !profiles.some(p => p.key === account)) {
+      throw Error("Invalid position dispatch");
+    }
+    return useDatabase(this.env, () => flushDiffs(this.env, this.ctx.exports.Sender));
+  }
+
   async poll(slot) {
     if (!ready(this.env)) throw Error("Private service not ready");
     return useDatabase(this.env,async()=>{
@@ -186,24 +242,9 @@ export default class PrivateApi extends WorkerEntrypoint {
         AND slot=${slot} AND leased_until>now()`);
       if (!lease) throw Error("Subscription lease expired");
       const sender = this.ctx.exports.Sender;
-      const result = await pollSubscribers(async (telegram, webhooks, exits) => {
-        let sent = 0;
-        const deadline = Date.now() + 45000;
-        for (let i = 0; i < 6; i++) {
-          const [alerts, hooks, follows] = await Promise.all([
-            telegram ? sender.deliver("telegram") : null, webhooks ? sender.deliver("webhook") : null,
-            exits ? sender.deliver("exit") : null,
-          ]);
-          sent += (alerts?.sent ?? 0) + (follows?.sent ?? 0) + (hooks?.sent ?? 0);
-          telegram = Boolean(alerts?.drain);
-          webhooks = hooks?.claimed === webhookBatchSize;
-          exits = follows?.claimed === 12;
-          if ((!telegram && !webhooks && !exits) || Date.now() >= deadline) break;
-          await scheduler.wait(2000);
-        }
-        return { sent };
-    });
-    return result.active ? "active" : "idle";
+      if (sqlite) await flushDiffs(this.env,sender).catch(() => console.warn("Position dispatch deferred"));
+      const result = await pollSubscribers((...channels) => dispatch(sender,...channels));
+      return result.active ? "active" : "idle";
     });
   }
 
@@ -221,6 +262,10 @@ export default class PrivateApi extends WorkerEntrypoint {
           st`DELETE FROM telegram_updates WHERE created_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-7 days')`,
           st`DELETE FROM telegram_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND (finished OR due_at<>'infinity')`,
           st`DELETE FROM notification_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND (finished OR due_at<>'infinity')`,
+          st`DELETE FROM telegram_observations WHERE
+            (source='rate' AND observed_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-1 day'))
+            OR (source='notification' AND account NOT IN (
+              SELECT 'bot/'||id FROM trader_subscriptions UNION ALL SELECT 'hook/'||id||'/'||revision FROM notification_channels))`,
           st`DELETE FROM notification_logins WHERE expires_at<strftime('%Y-%m-%dT%H:%M:%f000Z')`,
           st`DELETE FROM follow_exit_deliveries WHERE occurred_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 days') AND status<>'unknown'`,
           st`DELETE FROM tg_bind_tokens WHERE expires_at<strftime('%Y-%m-%dT%H:%M:%f000Z')`,

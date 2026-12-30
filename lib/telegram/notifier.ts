@@ -1,10 +1,9 @@
 import { db } from "../db.ts";
-import { d1, d1Json, d1Timestamp, statement as st, type D1 } from "../d1.ts";
-import { deliverWebhooks } from "../notifications/delivery.ts";
+import { d1, d1Json, statement as st } from "../d1.ts";
+import { deliverPositions, deliverWebhooks, webhookBatchSize } from "../notifications/delivery.ts";
 import { enqueueD1 } from "./d1-enqueue.ts";
 import { followExitEvents, messageFor, prepareEvent, telegramEvents, type Alert, type PositionEvent } from "./events.ts";
 import { prepareTelegramNotifications } from "./notification-mode.ts";
-import { allTradersTarget, telegramTargetIds } from "./targets.ts";
 import { telegramPost, type TelegramResult as Result } from "./api.ts";
 
 type Sender = (chat: string, event: Alert) => Promise<Result>;
@@ -13,113 +12,18 @@ async function sendMessage(chat: string, event: Alert, followExit: boolean): Pro
 }
 const sendAlert: Sender = (chat, event) => sendMessage(chat, event, false);
 const sendFollowExit: Sender = (chat, event) => sendMessage(chat, event, true);
-const alertBatchSize = 12;
-
-async function claimD1(sqlite: D1, lease: string) {
-  const now = d1Timestamp(new Date().toISOString());
-  const selection = st`FROM trader_subscriptions s JOIN telegram_subscribers u ON u.chat_id=s.chat_id AND u.is_active
-    JOIN telegram_deliveries d ON d.id=(SELECT id FROM telegram_deliveries WHERE subscription_id=s.id AND NOT finished
-      AND due_at<=${now} AND occurred_at>=strftime('%Y-%m-%dT%H:%M:%f000Z',${now},'-30 minutes')
-      AND occurred_at>=u.notifications_since AND abs(event->>'changePct')>=CAST(s.min_change_pct AS REAL)
-      AND (s.cooldown_minutes=0 OR s.last_notified_at IS NULL OR unixepoch(occurred_at,'subsec')>=unixepoch(s.last_notified_at,'subsec')+60*s.cooldown_minutes)
-      ORDER BY CASE WHEN s.target_id=${allTradersTarget} THEN occurred_at END,occurred_at DESC,id LIMIT 1)`;
-  const eligible = st`s.target_id IN (SELECT value FROM json_each(${JSON.stringify(telegramTargetIds)}))
-    AND (s.lease_until IS NULL OR s.lease_until<${now}) AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
-    AND (s.target_id<>${allTradersTarget} OR s.last_notified_at IS NULL OR s.last_notified_at<=strftime('%Y-%m-%dT%H:%M:%f000Z',${now},'-1 second'))`;
-  const [, claimed] = await sqlite.batch([
-    { text: `WITH candidates AS MATERIALIZED (SELECT s.id ${selection.text} WHERE ${eligible.text} ORDER BY d.id LIMIT ?)
-        UPDATE trader_subscriptions SET lease=?,lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z',?,'+90 seconds') WHERE id IN (SELECT id FROM candidates)`,
-      params: [...selection.params,...eligible.params,alertBatchSize,lease,now] },
-    { text: `SELECT CAST(s.id AS TEXT) AS id,s.chat_id,s.target_id,CAST(d.id AS TEXT) AS delivery,d.event ${selection.text}
-        WHERE s.lease=? ORDER BY d.id`, params: [...selection.params,lease] },
-  ]);
-  return claimed.results;
-}
 
 export async function deliverAlerts(send: Sender = sendAlert) {
   await prepareTelegramNotifications();
-  const lease = crypto.randomUUID();
-  const sqlite = d1();
-  const claimed = sqlite ? await claimD1(sqlite,lease) : await db()`
-    WITH candidates AS (
-      SELECT s.id, d.id AS delivery FROM trader_subscriptions s
-      JOIN telegram_subscribers u ON u.chat_id=s.chat_id AND u.is_active
-      CROSS JOIN LATERAL (
-        SELECT d.id FROM telegram_deliveries d WHERE d.subscription_id=s.id AND NOT d.finished
-          AND d.due_at<=now() AND d.occurred_at >= now()-interval '30 minutes'
-          AND d.occurred_at>=u.notifications_since
-          AND abs((d.event->>'changePct')::numeric)>=s.min_change_pct
-          AND (s.cooldown_minutes=0 OR s.last_notified_at IS NULL OR
-            d.occurred_at>=s.last_notified_at+make_interval(mins=>s.cooldown_minutes))
-        ORDER BY CASE WHEN s.target_id=${allTradersTarget} THEN d.occurred_at END,d.occurred_at DESC,d.id LIMIT 1
-      ) d WHERE s.target_id=ANY(${telegramTargetIds}::text[]) AND (s.lease_until IS NULL OR s.lease_until<now())
-        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
-        AND (s.target_id<>${allTradersTarget} OR s.last_notified_at IS NULL OR s.last_notified_at<=now()-interval '1 second')
-      ORDER BY d.id LIMIT ${alertBatchSize} FOR UPDATE OF s SKIP LOCKED
-    ), reserved AS (
-      UPDATE trader_subscriptions s SET lease=${lease},lease_until=now()+interval '90 seconds'
-      FROM candidates c WHERE s.id=c.id RETURNING s.id,s.chat_id,s.target_id,c.delivery
-    ) SELECT r.*,d.event FROM reserved r JOIN telegram_deliveries d ON d.id=r.delivery`;
-  if (claimed.length && send === sendAlert && !process.env.TELEGRAM_BOT_TOKEN) {
-    throw new Error("Telegram token not configured");
-  }
-  let sent = 0;
-  // Keep a batch below Telegram's broadcast rate; a failed chat never blocks another subscriber.
-  for (let i = 0; i < claimed.length; i += 4) {
-    const batch = claimed.slice(i, i + 4);
-    // Park the attempt before sending. Only a confirmed rejection can make it eligible again.
-    const started = sqlite ? await sqlite.query(st`UPDATE telegram_deliveries AS d SET due_at='infinity'
-      WHERE NOT finished AND due_at<=strftime('%Y-%m-%dT%H:%M:%f000Z') AND id IN (
-        SELECT CAST(value AS INTEGER) FROM json_each(${JSON.stringify(batch.map(row=>row.delivery))})) AND EXISTS (
-        SELECT 1 FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id) WHERE s.id=d.subscription_id
-          AND s.lease=${lease} AND s.lease_until>strftime('%Y-%m-%dT%H:%M:%f000Z') AND u.is_active
-          AND d.occurred_at>=u.notifications_since AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END)
-      RETURNING CAST(id AS TEXT) AS id`) : await db()`UPDATE telegram_deliveries d SET due_at='infinity'
-      FROM trader_subscriptions s JOIN telegram_subscribers u USING(chat_id)
-      WHERE d.subscription_id=s.id AND d.id=ANY(${batch.map(row => row.delivery)}::bigint[])
-        AND s.lease=${lease} AND s.lease_until>now() AND NOT d.finished AND d.due_at<=now()
-        AND u.is_active AND d.occurred_at>=u.notifications_since
-        AND u.notification_mode=CASE WHEN s.target_id=${allTradersTarget} THEN 'all' ELSE 'selected' END
-      RETURNING d.id`;
-    const startedIds = new Set(started.map(row => row.id));
-    const outcomes = await Promise.allSettled(batch.filter(row => startedIds.has(row.delivery)).map(async row => {
-      const result = await send(String(row.chat_id), (sqlite ? d1Json(row.event) : row.event) as Alert).catch(() => undefined);
-      const delivered = result?.ok === true;
-      const rejected = result?.ok === false && Number.isInteger(result.error_code);
-      const blocked = rejected && result.error_code === 403;
-      const terminal = delivered || blocked || (rejected && result.error_code === 400);
-      const retry = Math.max(15, Math.min(86400, Number(result?.parameters?.retry_after) || 60));
-      if (!delivered && !rejected) console.warn("Telegram delivery outcome unknown", { delivery: row.delivery });
-      try {
-        if (sqlite) await sqlite.batch([
-          st`UPDATE telegram_subscribers SET is_active=0,updated_at=strftime('%Y-%m-%dT%H:%M:%f000Z') WHERE chat_id=${row.chat_id} AND ${blocked}`,
-          st`UPDATE telegram_deliveries SET finished=${terminal},due_at=CASE WHEN ${rejected && !terminal}
-            THEN strftime('%Y-%m-%dT%H:%M:%f000Z','now',${`+${retry} seconds`}) ELSE due_at END
-            WHERE id=CAST(${row.delivery} AS INTEGER) AND EXISTS (SELECT 1 FROM trader_subscriptions WHERE id=CAST(${row.id} AS INTEGER) AND lease=${lease})`,
-          st`UPDATE trader_subscriptions SET last_notified_at=CASE WHEN ${delivered} THEN strftime('%Y-%m-%dT%H:%M:%f000Z') ELSE last_notified_at END,
-            lease=NULL,lease_until=NULL WHERE id=CAST(${row.id} AS INTEGER) AND lease=${lease}`,
-        ]);
-        else {
-          const sql = db();
-          await sql.transaction([
-            sql`UPDATE telegram_subscribers SET is_active=false, updated_at=now() WHERE chat_id=${row.chat_id} AND ${blocked}`,
-            sql`UPDATE telegram_deliveries SET finished=${terminal},
-                due_at=CASE WHEN ${rejected && !terminal} THEN now()+make_interval(secs=>${retry}::int) ELSE due_at END
-                WHERE id=${row.delivery} AND EXISTS (SELECT 1 FROM trader_subscriptions WHERE id=${row.id} AND lease=${lease})`,
-            sql`UPDATE trader_subscriptions SET last_notified_at=CASE WHEN ${delivered} THEN now() ELSE last_notified_at END,
-                lease=NULL,lease_until=NULL WHERE id=${row.id} AND lease=${lease}`,
-          ]);
-        }
-      } catch (error) {
-        console.warn("Could not save Telegram delivery result", { delivery: row.delivery });
-        throw error;
-      }
-      if (delivered) sent++;
-    }));
-    const failed = outcomes.find(outcome => outcome.status === "rejected");
-    if (failed) throw failed.reason;
-  }
-  return { claimed: claimed.length, sent, drain: claimed.length === alertBatchSize || claimed.some(row => row.target_id === allTradersTarget) };
+  if (send === sendAlert && !process.env.TELEGRAM_BOT_TOKEN) throw Error("Telegram token not configured");
+  const result = await deliverPositions(true, async ({ row, event }) => {
+    const response = await send(String(row.chat_id),event);
+    if (response.ok) return { status: "sent" };
+    if (!Number.isInteger(response.error_code)) return { status: "unknown" };
+    if (response.error_code === 403 || response.error_code === 400) return { status: "rejected", blocked: response.error_code === 403 };
+    return { status: "rejected", retryAfter: Math.max(15, Math.min(86400, Number(response.parameters?.retry_after) || 60)) };
+  });
+  return { ...result, drain: result.claimed === webhookBatchSize };
 }
 
 const exitBatchSize = 12;

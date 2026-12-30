@@ -79,7 +79,7 @@ test("DingTalk renders observed position fields and labels the pre-close snapsho
   }
   assert.deepEqual(messages[0], { msgtype: "markdown", markdown: {
     title: "【DT】Eth孙满仓 · 币安 · 开仓 · SKHYNIXUSDT",
-    text: ["### 🆕 开仓提醒", "", "**Eth孙满仓 · 币安** 【DT】", "",
+    text: ["### 🆕【新开头仓】Eth孙满仓 · 币安 | 开空 SKHYNIX", "", "**Eth孙满仓 · 币安** 【DT】", "",
       "- **合约** SKHYNIXUSDT · 15x", "- **方向** 做空 🟥", "- **持仓量** 0 → 17.02 SKHYNIX（+100%）",
       "- **开仓均价** 872.37 USDT", "- **标记价** 872.62 USDT", "- **保证金** 990.13 USDT",
       "- **浮动盈亏** -4.21 USDT（-0.43%）", "- **观察时间** 2026/12/22 20:38:20（北京时间）", "",

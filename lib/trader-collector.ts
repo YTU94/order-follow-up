@@ -90,7 +90,7 @@ function retainedCurrent(incoming: Reading, previous: Reading): Reading {
 }
 
 function signature(positions: Position[]) {
-  return positions.map(row => JSON.stringify([row.instrument, row.side, row.unit, row.quantity, row.entry, row.leverage, row.openedAt, row.sizeEvidence])).sort().join("\n");
+  return positions.map(row => JSON.stringify([row.instrument, row.side, row.unit, row.quantity, row.entry, row.leverage, row.openedAt, row.sizeEvidence, row.corrected])).sort().join("\n");
 }
 
 function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous: Reading) {
@@ -98,14 +98,19 @@ function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous:
   if (!next) return;
   if (current.state === "stale" && next.replay) return;
   const last = previous.snapshot;
-  if (!last || last.source !== next.source || next.updatedAt.slice(0, 10) !== last.updatedAt.slice(0, 10) ||
-    signature(next.positions) !== signature(last.positions)) batch.snapshots.push(next);
+  const changed = !last || last.source !== next.source || signature(next.positions) !== signature(last.positions) ||
+    JSON.stringify(next.replay?.settled) !== JSON.stringify(last.replay?.settled);
+  if (changed || next.updatedAt.slice(0, 10) !== last.updatedAt.slice(0, 10)) batch.snapshots.push(next);
+  if (!changed) return;
 
   if (current.state !== "fresh" || previous.state !== "fresh" || last?.source !== next.source) return;
   const at = Date.parse(next.updatedAt), before = Date.parse(last.updatedAt);
   if (at <= before || at - before > traderCheckMaxAge) return;
   const oldHoldings = quantities(last), newHoldings = quantities(next);
-  if (!oldHoldings || !newHoldings) return;
+  if (!oldHoldings || !newHoldings) {
+    if (!last.nextCursor && !next.nextCursor) return { before: last, after: next };
+    return;
+  }
   const changes = compareHoldings({ id: last.updatedAt, at: before, holdings: oldHoldings },
     { id: next.updatedAt, at, holdings: newHoldings });
   for (const row of changes) {
@@ -113,6 +118,7 @@ function saveCurrent(profile: Profile, batch: Batch, current: Reading, previous:
     const change = { ...row, id: "observed:" + row.id, source: next.source, observed: true };
     addEvent(batch, { source: next.source, id: change.id, at, kind: change.kind, change });
   }
+  if (changes.length) return { before: last, after: next };
 }
 
 async function readHistory(profile: Profile, batch: Batch, cursor?: string) {
@@ -164,17 +170,35 @@ async function collectHistory(profile: Profile, batch: Batch, previous: TraderAr
   return history;
 }
 
-export async function collectTrader(profile: Profile, previous?: TraderArchiveProgress) {
+export async function collectTrader(profile: Profile, previous?: TraderArchiveProgress, onDiff?: () => void, fast = false) {
   const batch: Batch = { snapshots: [], events: new Map() };
   const baseline = previous ?? await seedFromArchive(profile, batch);
-  const [incoming, history] = await Promise.all([
-    collectPositions(profile, "current"),
-    hasHistory(profile) ? collectHistory(profile, batch, baseline.history) : undefined,
-  ]);
-  const current = retainedCurrent(incoming, baseline.current);
-  saveCurrent(profile, batch, current, baseline.current);
-  const progress = { current, history, checkedAt: new Date().toISOString() };
-  const wrote = await saveTraderArchive(profile, previous, progress, batch.snapshots, [...batch.events.values()]);
+  const historyBatch: Batch = { snapshots: [], events: new Map() };
+  const historyTask = !fast && hasHistory(profile) ? collectHistory(profile, historyBatch, baseline.history) : undefined;
+  const current = retainedCurrent(await collectPositions(profile, "current"), baseline.current);
+  const prior = baseline.current.snapshot;
+  if (fast && (current.state !== "fresh" || !prior || current.snapshot.source !== prior.source ||
+      signature(current.snapshot.positions) === signature(prior.positions))) {
+    return { saved: false, unchanged: true, current: current.state, history: baseline.history?.state };
+  }
+  const diff = saveCurrent(profile, batch, current, baseline.current);
+  const checkedAt = new Date().toISOString();
+  const commit = (history: TraderArchiveProgress["history"], changes: Batch, pending?: typeof diff) =>
+    saveTraderArchive(profile, previous, { current, history, checkedAt }, changes.snapshots, [...changes.events.values()], pending);
+  // Do not hold a real-time change behind backfill pages.
+  if (diff && onDiff) {
+    const wrote = await commit(baseline.history, batch, diff);
+    if (wrote.saved) onDiff();
+    const history = await historyTask ?? baseline.history;
+    if (!wrote.saved || !historyTask || history === baseline.history) return { ...wrote, current: current.state, history: history?.state };
+    previous = { current, history: baseline.history, checkedAt };
+    const saved = await commit(history, historyBatch);
+    return { ...saved, current: current.state, history: history?.state, backfilled: history?.ready };
+  }
+  const history = await historyTask ?? baseline.history;
+  batch.snapshots.push(...historyBatch.snapshots);
+  for (const event of historyBatch.events.values()) addEvent(batch, event);
+  const wrote = await commit(history, batch);
   return { ...wrote, current: current.state, history: history?.state, backfilled: history?.ready };
 }
 

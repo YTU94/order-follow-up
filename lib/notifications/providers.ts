@@ -1,5 +1,5 @@
 import { feishuKeyword, siteName } from "../site-config.ts";
-import { percentagePoints } from "../numbers.ts";
+import type { NotificationOptions } from "./policy.ts";
 import { createHmac } from "node:crypto";
 import { positionAlertContent, positionDetailsLabel, type Alert } from "../telegram/events.ts";
 import { appLink } from "../telegram/targets.ts";
@@ -7,7 +7,8 @@ import { dingTalkKeyword } from "./dingtalk.ts";
 
 export const notificationProviders = ["discord", "bark", "feishu", "dingtalk", "pushplus"] as const;
 export type NotificationProvider = typeof notificationProviders[number];
-export type NotificationCredentials = { url: string; secret?: string; token?: string; keyword?: string };
+export type NotificationCredentials = NotificationOptions & { url: string; secret?: string; token?: string; keyword?: string };
+type WebhookItem = { event: Alert; keyword?: string };
 type DeliveryStatus = "sent" | "rejected" | "unknown";
 export type WebhookResult = { status: DeliveryStatus; retryAfter?: number; reason?: "keyword_mismatch" };
 
@@ -46,7 +47,7 @@ export function parseNotificationCredentials(provider: unknown, input: unknown, 
 }
 
 async function sendWebhook(provider: NotificationProvider, credentials: NotificationCredentials,
-  message: { title: string; body: string; link: string; event?: Alert }): Promise<WebhookResult> {
+  message: { title: string; body: string; link: string; events?: WebhookItem[] }): Promise<WebhookResult> {
   // Revalidate persisted destinations in the sender to keep every outbound request within the provider allowlist.
   const config = parseNotificationCredentials(provider, provider === "pushplus" ? credentials.token : credentials.url, credentials.secret);
   if (!config) return { status: "rejected" };
@@ -68,15 +69,19 @@ async function sendWebhook(provider: NotificationProvider, credentials: Notifica
       const sign = createHmac("sha256", config.secret).update(`${timestamp}\n${config.secret}`).digest("base64");
       destination += `&timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`;
     }
-    const { event } = message;
-    const alert = event && positionAlertContent(event);
+    const event = message.events?.[0].event;
     const tag = `【${keyword}】`;
-    const title = tag + (event && alert ? `${alert.subject} · ${event.action} · ${event.symbol}` : message.title);
-    const heading = alert ? `${alert.icon} ${alert.title}` : title;
-    const body = alert ? [`**${markdownText(alert.subject)}** ${markdownText(tag)}`,
-      alert.fields.map(([label, value]) => `- **${label}** ${markdownText(value)}`).join("\n")] : [markdownText(message.body)];
-    const link = message.link.replaceAll("(", "%28").replaceAll(")", "%29");
-    const text = [`### ${markdownText(heading)}`, ...body, `[${alert ? positionDetailsLabel : "打开通知设置"}](${link})`].join("\n\n");
+    const title = tag + (event ? `${positionAlertContent(event).subject} · ${event.action} · ${event.symbol}` : message.title);
+    const link = (url: string) => url.replaceAll("(", "%28").replaceAll(")", "%29");
+    if (message.events?.some(item => !dingTalkKeyword(item.keyword))) return { status: "rejected" };
+    const text = message.events ? message.events.map(({event: item, keyword}) => {
+      const alert = positionAlertContent(item);
+      return [`### ${markdownText(alert.heading || alert.icon + " " + alert.title)}`,
+        `**${markdownText(alert.subject)}** 【${markdownText(dingTalkKeyword(keyword)!)}】`,
+        alert.fields.map(([label, value]) => `- **${label}** ${markdownText(value)}`).join("\n"),
+        `[${positionDetailsLabel}](${link(appLink(item.detailUrl))})`].join("\n\n");
+    }).join("\n\n---\n\n") :
+      `### ${markdownText(title)}\n\n${markdownText(message.body)}\n\n[打开通知设置](${link(message.link)})`;
     payload = { msgtype: "markdown", markdown: { title, text } };
   } else if (provider === "pushplus") {
     payload = { token: config.token, channel: "wechat", template: "txt", title: message.title, content: `${message.body}\n${message.link}` };
@@ -117,12 +122,11 @@ export function sendWebhookTest(provider: NotificationProvider, credentials: Not
   });
 }
 
-export function sendPositionWebhook(provider: NotificationProvider, credentials: NotificationCredentials, event: Alert) {
-  const percentage = percentagePoints.format(event.changePct);
-  const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium", hour12: false });
+export function sendPositionWebhook(provider: NotificationProvider, credentials: NotificationCredentials, event: Alert, more: WebhookItem[] = []) {
+  const { heading, fields, subject } = positionAlertContent(event);
   return sendWebhook(provider, credentials, {
-    title: `${siteName} · ${event.action} · ${event.symbol}`,
-    body: `${event.targetName} · 仓位数量变动 ${percentage}%\n${event.summary}\n${time.format(new Date(event.at))}（北京时间）`,
-    link: appLink(event.detailUrl), event,
+    title: heading || `${subject} · ${event.action} · ${event.symbol}`,
+    body: fields.map(([label, value]) => `${label} ${value}`).join("\n"),
+    link: appLink(event.detailUrl), events: [{event, keyword: credentials.keyword}, ...more],
   });
 }

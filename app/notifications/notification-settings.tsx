@@ -21,7 +21,7 @@ const providers = {
   bark: { name: ["Bark", "Bark"], example: "https://api.day.app/…" },
 } as const satisfies Record<Provider, { name: readonly [string, string]; example: string }>;
 const services = Object.keys(providers) as Provider[];
-type Channel = { id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
+type Channel = { notifyLifecycle?: boolean; notifyPositionChange?: boolean; id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
   lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
 type Session = { signedIn: boolean; channels: Channel[]; loginPending?: boolean };
 type Feedback = { text: readonly [string, string]; success?: boolean };
@@ -66,7 +66,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const [provider, setProvider] = useState<Provider>("feishu");
   const [keyword, setKeyword] = useState(defaultDingTalkKeyword);
   const [targetIds, setTargetIds] = useState([initial ?? "aoying"]);
-  const [threshold, setThreshold] = useState("5");
+  const [threshold, setThreshold] = useState("10");
+  const [notifyLifecycle, setLifecycle] = useState(true);
+  const [notifyPositionChange, setPositionChange] = useState(true);
   const [confirmRemoval, setConfirmRemoval] = useState<string>();
   const urlInput = useRef<HTMLInputElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
@@ -110,7 +112,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     } else {
       setTargetIds(saved ?? [initial ?? "aoying"]);
     }
-    setThreshold(String(channel?.minChangePct ?? 5));
+    setThreshold(String(channel?.minChangePct ?? 10));
+    setLifecycle(channel?.notifyLifecycle !== false);
+    setPositionChange(channel?.notifyPositionChange !== false);
     setConfirmRemoval(undefined);
   }
 
@@ -166,7 +170,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     const result = await request<Session>(path, { action: "save", provider, id: existing?.id, targetIds,
       ...(provider === "pushplus" ? { token: url } : { url }),
       ...(provider === "dingtalk" && { keyword }),
-      minChangePct: Number(threshold), ...(secret && { secret }) });
+      notifyLifecycle, notifyPositionChange, minChangePct: notifyPositionChange ? Number(threshold) : existing?.minChangePct ?? 10, ...(secret && { secret }) });
     if (!result) return;
     edit(provider, result);
     setSession(result);
@@ -291,14 +295,22 @@ export default function NotificationSettings({ targets, initial }: { targets: re
                   {t(target.name)}
                 </label>)}
               </div>
-              <label>{say("仓位数量变动（%）", "Position size change (%)")}
+              <div className="notification-full notification-events" role="group" aria-label={say("通知事件", "Alert types")}>
+                <label><input type="checkbox" checked={notifyLifecycle} onChange={event => setLifecycle(event.currentTarget.checked)} />
+                  {say("头仓 / 清仓 / 反手即时推（推荐，0 冷却、小单必推）", "Instant opens, closes and reversals (recommended, no cooldown or minimum size)")}</label>
+                <label><input type="checkbox" checked={notifyPositionChange} onChange={event => setPositionChange(event.currentTarget.checked)} />
+                  {say("同标的加减仓变动通知", "Size increases and decreases per instrument")}</label>
+                {!notifyLifecycle && !notifyPositionChange && <span role="alert">{say("请至少选择一种通知。", "Choose at least one alert type.")}</span>}
+              </div>
+              {notifyPositionChange && <label className="notification-full">{say("单标的持仓变动阈值（%）", "Position change per instrument (%)")}
                 <input type="number" name="threshold" min={1} max={100} step={1} required value={threshold}
-                  onChange={event => setThreshold(event.currentTarget.value)} />
-              </label>
+                  aria-describedby="threshold-hint" onChange={event => setThreshold(event.currentTarget.value)} />
+                <span id="threshold-hint" className="notification-hint">{say("按该标的相对上次通知的数量增减幅度计算，不影响头仓必推。", "Measured from the quantity in the last alert for this instrument. Opening alerts ignore this threshold.")}</span>
+              </label>}
             </fieldset>
             <div className="notification-save">
-              <p>{say("达到变动阈值时发通知，每个监控对象独立冷却 15 分钟。", "Alerts trigger at the threshold with a 15-minute cooldown per target.")}</p>
-              <button type="submit" className="button notification-primary" disabled={pending || !session || !targetIds.length}>{say("保存订阅", "Save subscription")}</button>
+              <p>{say("头仓/清仓/反手 0 冷却即时推送；同标的加减仓独立冷却 2 分钟（大幅加减仓自动突破冷却）。", "Opens, closes and reversals are instant. Size changes have a 2-minute cooldown per instrument and side. Large changes bypass it.")}</p>
+              <button type="submit" className="button notification-primary" disabled={pending || !session || !targetIds.length || (!notifyLifecycle && !notifyPositionChange)}>{say("保存订阅", "Save subscription")}</button>
             </div>
           </form>
         </section>
@@ -324,7 +336,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
             const names = channel.targetIds.map(id => t(targets.find(item => item.slug === id)?.name ?? id));
             return <li key={channel.id}>
               <h3>{providerName(channel.provider)}</h3>
-              <p>{names.join(say("、", ", "))} <span aria-hidden="true">·</span> {say("变动", "Change")} ≥ {number.format(channel.minChangePct)}%</p>
+              <p>{names.join(say("、", ", "))}
+                {channel.notifyLifecycle !== false && say(" · 头仓 / 清仓 / 反手", " · Opens / closes / reversals")}
+                {channel.notifyPositionChange !== false && <> {say("· 加减仓", "· Size change")} ≥ {number.format(channel.minChangePct)}%</>}</p>
               {channel.lastStatus && <p>
                 {say("上次通知", "Last notification")} <strong>{deliveryLabels[channel.lastStatus][language === "en" ? 1 : 0]}</strong>
                 {channel.lastStatusAt && <time dateTime={channel.lastStatusAt}>{timeText(channel.lastStatusAt, language)}</time>}

@@ -57,7 +57,7 @@ function fixture(t, options = {}) {
 test("opt-in, channel id, daily Beijing schedule and dry-run", () => {
   for (const change of [{ TG_CHANNEL_ENABLED: "false" }, { TG_CHANNEL_ENABLED: undefined }, { TG_CHANNEL_ID: "12345" },
     { TG_CHANNEL_ID: "" }, { TELEGRAM_BOT_TOKEN: "" }]) assert.equal(channelSettings({ ...env, ...change }), undefined);
-  assert.equal(channelSettings({ ...env, TG_CHANNEL_ENABLED: true, TG_CHANNEL_ID: String(id) }).cooldown, 300000);
+  assert.equal(channelSettings({ ...env, TG_CHANNEL_ENABLED: true, TG_CHANNEL_ID: String(id) }).cooldown, 120000);
   assert.equal(reportDue("0 9,21 * * *", start), false);
   assert.equal(reportDue("0 9,21 * * *", start + 60000), true);
   assert.equal(reportDue("0 9,21 * * *", start + 721 * 60000), true);
@@ -114,30 +114,26 @@ test("a channel without posting permission waits and establishes a silent baseli
 test("D1 lease, exact threshold, cooling net change, reversal and no repeated polls", async t => {
   const { tick, calls, db } = fixture(t);
   await tick(0, 100);
-  await tick(1, 120);
-  assert.equal(calls.length, 0);
-  await Promise.all([tick(2, 150), tick(2, 150)]);
+  await Promise.all([tick(1, 120), tick(1, 120)]);
   assert.equal(calls.length, 1);
   assert.match(calls[0].text, /加仓 BTC/);
   assert.equal(calls[0].chat_id, id);
   assert.deepEqual(calls[0].reply_markup.inline_keyboard.flat().map(b => b.url),
     ["https://example.com/trader/aoying", "https://t.me/example_bot?start=from_channel"]);
-  await tick(3, 20);
-  await tick(4, 100);
-  await tick(6, 110);
+  await tick(2, 150);
   assert.equal(calls.length, 1);
-  await tick(7, 110);
-  assert.match(calls[1].text, /150 → 110/);
-  await tick(8, 0);
-  await tick(9, 110);
-  await tick(12, 110);
-  assert.equal(calls.length, 2);
-  await tick(13, 55, { side: "short" });
-  assert.match(calls[2].text, /反向开空仓/);
-  await tick(18, 0);
+  await tick(3, 150);
+  assert.match(calls[1].text, /120 → 150/);
+  await tick(4, 20);
+  assert.match(calls[2].text, /🔥【减仓确认】/);
+  await tick(5, 0);
   assert.match(calls[3].text, /平仓前标记价/);
-  await tick(19, 0);
-  assert.equal(calls.length, 4);
+  await tick(6, 110);
+  assert.match(calls[4].text, /新开头仓/);
+  await tick(7, 55, { side: "short" });
+  assert.match(calls[5].text, /反向开空仓/);
+  await tick(8, 55, { side: "short" });
+  assert.equal(calls.length, 6);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM telegram_deliveries").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM site_watch_feed WHERE feed_key LIKE 'job/telegram-channel/%'").get().n, 0);
 });
@@ -148,7 +144,7 @@ test("small changes accumulate in a cooling window and the write gate stops disp
   await tick(1, 100);
   for (let minute = 2; minute <= 6; minute++) await tick(minute, 100 + (minute - 1) * 5);
   assert.equal(calls.length, 2);
-  assert.match(calls[1].text, /100 → 125/);
+  assert.match(calls[1].text, /100 → 120/);
   db.exec("UPDATE d1_cutover SET accepting_writes=0");
   await tick(11, 0);
   assert.equal(calls.length, 2);
@@ -169,7 +165,7 @@ test("unknown, stale and source changes do not become trades, replay is explicit
   await tick(7, 0);
   await tick(8, 0, replay);
   await tick(9, 1, replay);
-  assert.match(calls[0].text, /新开多仓 BTC（推算）/);
+  assert.match(calls[0].text, /新开头仓.*开多 BTC（推算）/);
 });
 
 test("consensus forms, changes and dissolves only with stable coverage", async t => {

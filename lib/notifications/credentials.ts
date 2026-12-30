@@ -59,5 +59,7 @@ function openCredentials(ciphertext: string, chatId: string, provider: Notificat
   const decipher = createDecipheriv("aes-256-gcm", keyFor("credentials", key), bytes.subarray(0, 12));
   decipher.setAAD(Buffer.from(identity(chatId, provider)));
   decipher.setAuthTag(bytes.subarray(12, 28));
-  return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
+  const saved = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
+  if (provider === "dingtalk" && !saved.url && saved.webhook) saved.url = saved.webhook;
+  return saved;
 }

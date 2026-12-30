@@ -102,20 +102,20 @@ if (process.argv.includes("--db")) {
     assert.match((await command("/start")).reply.text,/欢迎/);
     await sql`INSERT INTO trader_subscriptions(chat_id,target_id) VALUES (${chat},'road10m')`;
     assert.match((await command("/list")).reply.text,/没有订阅/);
-    assert.match((await command("/start sub_aoying")).reply.text,/5%/);
+    assert.match((await command("/start sub_aoying")).reply.text,/10%/);
     assert.equal((await callback("threshold_aoying_10")).reply.method,"answerCallbackQuery");
     assert.match((await command("/start sub_aoying")).reply.text,/10%/);
     assert.match((await command("/list")).reply.reply_markup.inline_keyboard[0][0].text,/10%/);
     const enqueue=async(pct,id)=>{
-      const e=prepareEvent({...changes[0],changePct:pct,eventId:id,at:new Date().toISOString()});
+      const e=prepareEvent({...changes[0],changePct:pct,eventId:id,at:new Date().toISOString(),
+        position:{...changes[0].position,before:100,after:100+pct}});
       await db()`SELECT telegram_enqueue(${JSON.stringify([e])}::jsonb)`;
     };
     const accepted=[];
     const sender=async(chat,event)=>{accepted.push(event.eventKey);return {ok:true};};
     await enqueue(9,"under");await deliverAlerts(sender);assert.deepEqual(accepted,[]);
     await enqueue(-10,"edge");await Promise.all([deliverAlerts(sender),deliverAlerts(sender)]);assert.deepEqual(accepted,["edge"]);
-    await enqueue(90,"cooldown");await deliverAlerts(sender);assert.deepEqual(accepted,["edge"]);
-    await db()`UPDATE trader_subscriptions SET last_notified_at=now()-interval '16 minutes' WHERE chat_id=${chat}`;
+    await enqueue(5,"cooldown");await deliverAlerts(sender);assert.deepEqual(accepted,["edge"]);
     await enqueue(40,"blocked");await deliverAlerts(async()=>({ok:false,error_code:403}));
     assert.equal((await db()`SELECT is_active FROM telegram_subscribers WHERE chat_id=${chat}`)[0].is_active,false);
     await command("/start");
@@ -170,7 +170,7 @@ if (process.argv.includes("--db")) {
     assert.equal(firstMode.notification_mode, "all");
 
     const enqueueAll = (id, pct = 1) => {
-      const events = changes.map(e => prepareEvent({ ...e, changePct: pct, eventId: id, at: new Date().toISOString() }));
+      const events = changes.map(e => prepareEvent({ ...e, position: undefined, changePct: pct, eventId: id, at: new Date().toISOString() }));
       return sql`SELECT telegram_enqueue(${JSON.stringify(telegramEvents(events))}::jsonb) AS queued`;
     };
     // Postgres stores microseconds; keep the fixture's event time after the mode switch.
@@ -178,11 +178,8 @@ if (process.argv.includes("--db")) {
     assert.equal(Number((await enqueueAll("all-small"))[0].queued), 1);
     assert.equal(Number((await enqueueAll("all-small"))[0].queued), 0);
     assert.equal(Number((await enqueueAll("all-large", 25))[0].queued), 1);
-    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1, drain: true });
-    assert.equal(accepted.at(-1), "all-small");
-    await sql`UPDATE trader_subscriptions SET last_notified_at=now()-interval '2 seconds' WHERE target_id=${allTradersTarget}`;
-    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 1, drain: true });
-    assert.equal(accepted.at(-1), "all-large");
+    assert.deepEqual(await deliverAlerts(sender), { claimed: 1, sent: 2, drain: false });
+    assert.deepEqual(accepted.slice(-2), ["all-small","all-large"]);
     assert.equal(Number((await enqueueAll("before-mute"))[0].queued), 1);
 
     const [followUser] = await sql`INSERT INTO users(tg_chat_id,recovery_digest) VALUES(${chat},repeat('a',64)) RETURNING id`;
@@ -213,7 +210,7 @@ if (process.argv.includes("--db")) {
       INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id)
       VALUES(${chat},'discord',${credentials},repeat('a',64),'aoying') RETURNING id, revision
     ) INSERT INTO notification_deliveries(channel_id,revision,event_key,event,occurred_at)
-      SELECT id,revision,'unknown','{}',now() FROM channel`;
+      SELECT id,revision,'unknown','{"action":"开仓","changePct":100}',now() FROM channel`;
     const unknown = async () => ({status:"unknown"});
     assert.equal((await deliverWebhooks(unknown)).claimed, 1);
     assert.equal((await deliverWebhooks(unknown)).claimed, 0);
