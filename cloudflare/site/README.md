@@ -17,7 +17,7 @@
 
 ## 重点操作日志
 
-访客允许匿名统计后，每次点击通过 `sendBeacon` 发送一次同源 JSON 到 `POST /api/telemetry`。网页 Worker 直接校验并输出结构化日志，不访问私有服务或 D1。请求体上限 1024 字节，每个 Cloudflare 节点按来源 IP 每分钟限 60 次。非法、超限和正常 POST 均返回 204。拒绝、撤回或排除设备后停止发送。
+默认记录切换交易员、交易所链接和复制邀请码的匿名点击，其他操作需要先允许统计。拒绝、撤回或排除设备后停止发送。每次点击优先通过 `sendBeacon` 发送同源 JSON 到 `POST /api/telemetry`，浏览器无法排队时改用 `fetch` 的 `keepalive`。网页 Worker 直接校验并输出结构化日志，不访问私有服务或 D1。请求体上限 1024 字节，每个 Cloudflare 节点按来源 IP 每分钟限 60 次。非法、超限和正常 POST 均返回 204。
 
 在网页 Worker 的 Observability → Query Builder 中筛选 `logType = ux_event`，选择 Count 并按 `event` 分组。可进一步按 `trader`、`symbol`、`exchange`、`location`、`path` 或 `lang` 拆分。只统计点击次数，无法据此计算独立访客、实际成交或订阅成功率。网页 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) 采样率为 100%，Traces 保留 10%，查询参数继续脱敏。
 
@@ -26,7 +26,7 @@
 | `switch_trader` | 关注账户、公开动态。采用公开交易员 slug，切换具体账户时附交易所 |
 | `consensus_drilldown`、`copy_consensus_summary` | 打开标的明细、复制共识摘要，按标的区分 |
 | `generate_report` | 共识卡片、共识弹窗、账户持仓或收益、单仓和仓位变动。只附入口对应的交易员和标的 |
-| `cta_exchange_click`、`copy_ref_code` | 仓位行、页脚交易所链接及复制邀请码。无标的时省略币种，不记录邀请码或外链 |
+| `cta_exchange_click`、`copy_ref_code` | 仓位行 `position_row` 带交易所、交易员 slug 和标的，注册卡片 `register_card` 带交易所和当前交易员。无标的时省略币种，不记录邀请码或外链 |
 | `tg_subscribe_click` | 首屏 `hero`、空仓 `empty_position`（携带交易员 slug）、共识 `consensus_card`、侧栏和手机更多菜单 `sidebar`、通知页频道和机器人、数据来源页官方频道。站内通知设置不计入频道点击 |
 
 ## 功能巡检

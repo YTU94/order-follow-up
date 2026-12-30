@@ -119,9 +119,10 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
     { event: "generate_report", location: "consensus_modal", symbol: "ETH" },
     { event: "generate_report", location: "account_positions", trader: "sky" },
     { event: "generate_report", location: "position_row", trader: "shuangfantian", symbol: "1000PEPE" },
-    { event: "cta_exchange_click", location: "position_row", symbol: "BTC", exchange: "binance" },
-    { event: "cta_exchange_click", location: "footer", exchange: "okx" },
-    { event: "copy_ref_code", exchange: "binance" },
+    { event: "cta_exchange_click", location: "position_row", trader: "sky", symbol: "BTC", exchange: "binance" },
+    { event: "cta_exchange_click", location: "position_row", trader: "aoying", symbol: "ZEC", exchange: "okx" },
+    { event: "cta_exchange_click", location: "register_card", trader: "sky", exchange: "okx" },
+    { event: "copy_ref_code", location: "register_card", trader: "sky", exchange: "binance" },
     { event: "tg_subscribe_click", location: "hero", lang: "en", path: "/" },
     { event: "tg_subscribe_click", location: "empty_position", trader: "shuangfantian" },
     { event: "tg_subscribe_click", location: "consensus_card" },
@@ -141,7 +142,11 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
     { event: "generate_report", location: "position_row" }, { event: "tg_subscribe_click", location: "private" },
     { event: "tg_subscribe_click", location: "empty_position" },
     { event: "tg_subscribe_click", location: "sidebar", trader: "sky" },
-    { event: "copy_ref_code", exchange: "other" }]) await post(JSON.stringify({ ...page, ...invalid }));
+    { event: "cta_exchange_click", location: "position_row", symbol: "BTC", exchange: "binance" },
+    { event: "cta_exchange_click", location: "position_row", trader: "sky", exchange: "binance" },
+    { event: "cta_exchange_click", location: "register_card", trader: "sky", exchange: "okx", href: "https://example.org" },
+    { event: "copy_ref_code", location: "register_card", trader: "sky", exchange: "binance", code: "BN9678" },
+    { event: "copy_ref_code", location: "register_card", trader: "sky", exchange: "other" }]) await post(JSON.stringify({ ...page, ...invalid }));
   for (const invalid of [{ path: "/?secret=1" }, { path: "/admin" },
     { lang: "fr" }, { symbol: ["ETH"] }, { symbol: "BTC\n" }, { symbol: "A".repeat(49) },
     { symbol: null }, { symbol: undefined }, { exchange: "okx" }, { logType: "override" }, { userId: "secret" }])

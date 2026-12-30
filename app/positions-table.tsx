@@ -141,7 +141,7 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
                 at: history && row.closedAt ? row.closedAt : snapshot.updatedAt, href: reportHref(profile.key, row.instrument, history ? "history" : "current"),
                 tone: row.pnl === null || row.pnl === 0 ? undefined : row.pnl > 0 ? "gain" : "loss",
               }} />
-              {!history && <ExchangeLink row className="report-trigger exchange-trade"
+              {!history && <ExchangeLink row trader={traderSlug(profile)} className="report-trigger exchange-trade"
                 exchange={profile.platform === "OKX" ? "okx" : "binance"} instrument={row.instrument} />}
               {target && <Link prefetch={false} className="follow-trigger" data-account={profile.key} data-eligible={canFollow && (Number(row.price)>0 || Number(row.entry)>0)} href={myFollowsHref(profile.key, target.ref)}>{t("我跟了")}</Link>}
             </div>

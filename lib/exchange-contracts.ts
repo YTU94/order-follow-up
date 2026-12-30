@@ -3,7 +3,7 @@ import { exchangeRegistrationHref } from "./site.ts";
 
 export const referralCodes = {
   okx: process.env.NEXT_PUBLIC_OKX_REFERRAL_CODE || "XZZ7533Z",
-  binance: process.env.NEXT_PUBLIC_BINANCE_REFERRAL_CODE || "48781663",
+  binance: process.env.NEXT_PUBLIC_BINANCE_REFERRAL_CODE || "BN9678",
 };
 
 export function exchangeContract(symbol: string) {

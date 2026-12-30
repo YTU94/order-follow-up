@@ -28,10 +28,11 @@ function valid(data: Record<string, unknown>) {
       return (location === "position_row" || location === "change_row") &&
         trader !== undefined && symbol !== undefined && only("location", "trader", "symbol");
     case "cta_exchange_click":
-      return exchange !== undefined && (location === "footer" || (location === "position_row" && symbol !== undefined)) &&
-        only("location", "exchange", "symbol");
+      return exchange !== undefined && trader !== undefined &&
+        (location === "register_card" || (location === "position_row" && symbol !== undefined)) &&
+        only("location", "exchange", "trader", "symbol");
     case "copy_ref_code":
-      return exchange !== undefined && only("exchange");
+      return exchange !== undefined && trader !== undefined && location === "register_card" && only("exchange", "trader", "location");
     case "tg_subscribe_click":
       if (location === "empty_position") return trader !== undefined && only("location", "trader");
       return typeof location === "string" && ["hero", "hero_alerts", "consensus_card", "sidebar", "notifications_channel", "notifications_bot", "sources"].includes(location) &&

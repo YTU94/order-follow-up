@@ -14,8 +14,8 @@ type Action =
   | { event: "switch_trader"; trader: string; exchange?: FollowPlatform }
   | { event: "consensus_drilldown" | "copy_consensus_summary"; symbol: string }
   | ({ event: "generate_report" } & ReportContext)
-  | { event: "cta_exchange_click"; exchange: FollowPlatform; location: "position_row" | "footer"; symbol?: string }
-  | { event: "copy_ref_code"; exchange: FollowPlatform }
+  | { event: "cta_exchange_click"; exchange: FollowPlatform; location: "position_row" | "register_card"; trader: string; symbol?: string }
+  | { event: "copy_ref_code"; exchange: FollowPlatform; location: "register_card"; trader: string }
   | { event: "tg_subscribe_click"; location: "empty_position"; trader: string }
   | { event: "tg_subscribe_click"; location: "hero" | "consensus_card" | "sidebar" | "notifications_channel" | "notifications_bot" | "sources" };
 type EventRow = Fields & {name:string;page:string;at:number;id:string};
@@ -29,7 +29,7 @@ export function choice() {
 }
 export function setActive(allowed:boolean) {
   active = allowed;
-  if (!allowed) {
+  if (!allowed || choice() !== "accept") {
     queue.length=0;
     clearTimeout(timer);
     timer=0;
@@ -78,10 +78,17 @@ export function record(name:string,page:string,fields:Fields={}) {
 }
 
 export function trackEvent(action: Action) {
-  if (!active || document.hidden || choice() !== "accept") return;
+  if (!active || document.hidden) return;
+  const preference = choice();
+  const anonymous = action.event === "switch_trader" || action.event === "cta_exchange_click" || action.event === "copy_ref_code";
+  if (preference !== "accept" && !(preference === "" && anonymous)) return;
   try {
     const lang = document.documentElement.lang === "en" ? "en" : "zh";
-    const body = JSON.stringify({ ...action, path: location.pathname, lang });
-    navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
+    const url = "/api/telemetry";
+    const body = new Blob([JSON.stringify({ ...action, path: location.pathname, lang })], { type: "application/json" });
+    try {
+      if (navigator.sendBeacon?.(url, body)) return;
+    } catch { /* Fall back when the browser rejects the beacon. */ }
+    void fetch(url, { method: "POST", body, keepalive: true }).catch(() => {});
   } catch { /* Analytics must never interrupt the action. */ }
 }

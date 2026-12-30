@@ -153,6 +153,6 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
     {data ? <Details data={data} /> : <p role="status">{t(error || "正在读取持仓过程…")} {error && <button className="button" type="button"
       onClick={() => { setError(""); setAttempt(n => n + 1); }}>{t("重试")}</button>}</p>}
     {data && process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <RelatedStatements url={url} account={profile.key}/>}
-    {data && !row.closedAt && <ExchangeFooter exchange={profile.platform === "OKX" ? "okx" : "binance"} />}
+    {data && !row.closedAt && <ExchangeFooter account={profile.key} exchange={profile.platform === "OKX" ? "okx" : "binance"} />}
   </dialog>;
 }
