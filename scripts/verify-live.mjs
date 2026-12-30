@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { legacyHost } from '../lib/canonical.ts';
+import { checkLegacy } from './seo-check-and-submit.mjs';
 import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
 import { profiles, channels, usesBinanceHistory } from '../lib/catalog.ts';
 import { topics, topicPath } from '../lib/topics.ts';
@@ -11,15 +13,16 @@ const summary = { positions: {}, history: {}, activity: {} };
 const get = (path) => fetch(new URL(path, base), { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
 if (base.origin !== siteUrl && !["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)) {
   for (const path of ["/", "/trader/shuangfantian?asset=BTC&asset=ETH", "/sitemap.xml"]) {
-    const response = await get(path);
-    assert.equal(response.status, 301, path);
-    assert.equal(response.headers.get("location"), siteUrl + path);
-    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+    checkLegacy(await get(path), path);
   }
   const robots = await get("/robots.txt");
-  assert.equal(robots.status, 200);
-  assert.equal((await robots.text()).trim(), "User-agent: *\nDisallow: /");
-  console.log(base.origin, "301, noindex and robots.txt verified");
+  if (base.hostname === legacyHost) {
+    checkLegacy(robots, "/robots.txt");
+  } else {
+    assert.equal(robots.status, 200);
+    assert.equal((await robots.text()).trim(), "User-agent: *\nDisallow: /");
+  }
+  console.log(base.origin, "clean 301 and robots.txt verified");
   process.exit(0);
 }
 function checkMetadata(html, path) {

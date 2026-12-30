@@ -122,7 +122,7 @@ node --test cloudflare/pages/check.mjs
 node scripts/verify-live.mjs https://aywatch.pages.dev
 ```
 
-同样使用 `node scripts/verify-live.mjs https://aoying-position-watch.vercel.app` 核对旧 Vercel 入口，主站仍运行 `node scripts/verify-live.mjs site d1`。
+使用 `npm run seo:verify` 核对旧 Vercel 生产入口的 301。目标必须是[正式站](https://linyi798.xyz)上的相同路径和查询参数，响应中不得出现 `X-Robots-Tag`。旧生产域的 `/robots.txt` 同样跳转到[主站抓取规则](https://linyi798.xyz/robots.txt)，其他部署继续使用本地禁爬文件。主站仍运行 `node scripts/verify-live.mjs site d1`。
 
 ## 历史交接记录
 

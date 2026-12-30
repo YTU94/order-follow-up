@@ -27,13 +27,19 @@ test("IndexNow only serves the configured public file on the canonical host", as
 
 test("alternate hosts redirect before rendering, including static overviews and legacy URLs", async () => {
   for (const alternate of ["aoying-position-watch.vercel.app", "branch.vercel.app:443", "other.workers.dev", "linyi798.xyz.example"]) {
-    for (const path of ["/trader/shuangfantian", "/?account=sky&symbol=A%2BB&symbol=C", "/sitemap.xml", "//other.test/x"]) {
+    for (const path of ["/", "/trader/shuangfantian", "/trader/shuangfantian?symbol=A%2BB&symbol=C", "/?account=sky", "/sitemap.xml", "//other.test/x"]) {
       const response = await worker.fetch(new Request(host + path, { headers: { Host: alternate } }), {});
       assert.equal(response.status, 301);
       assert.equal(response.headers.get("Location"), "https://linyi798.xyz" + path);
-      assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow");
+      assert.equal(response.headers.has("X-Robots-Tag"), false);
     }
     const robots = await worker.fetch(new Request("https://" + alternate + "/robots.txt"), {});
+    if (alternate === "aoying-position-watch.vercel.app") {
+      assert.equal(robots.status, 301);
+      assert.equal(robots.headers.get("Location"), siteUrl + "/robots.txt");
+      assert.equal(robots.headers.has("X-Robots-Tag"), false);
+      continue;
+    }
     assert.equal(robots.status, 200);
     assert.equal(robots.headers.get("X-Robots-Tag"), "noindex, nofollow");
     assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
@@ -41,6 +47,14 @@ test("alternate hosts redirect before rendering, including static overviews and 
   for (const local of ["localhost", "127.0.0.1", "[::1]"]) {
     assert.equal((await worker.fetch(new Request("http://" + local + ":3000/"), {})).status, 503);
   }
+});
+
+test("Vercel branch previews remain excluded from indexing", async () => {
+  const base = "https://aoying-position-watch-git-feature-team.vercel.app";
+  const response = await worker.fetch(new Request(base + "/"), {});
+  assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  const robots = await worker.fetch(new Request(base + "/robots.txt"), {});
+  assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
 });
 
 test("public HTTP pages redirect to their HTTPS equivalent without losing account selection", async () => {

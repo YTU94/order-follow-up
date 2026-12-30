@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DOMParser } from "@xmldom/xmldom";
 import html from "next/dist/compiled/node-html-parser/index.js";
-import { siteUrl } from "../lib/canonical.ts";
+import { legacyHost, siteUrl } from "../lib/canonical.ts";
 import { indexNowKey } from "../lib/indexnow.ts";
 import { topics, topicPath } from "../lib/topics.ts";
 
@@ -64,13 +64,10 @@ export function checkPage(source, url, robotsHeader, env = {}) {
 }
 
 export function checkLegacy(response, path) {
-  const blocked = noindex.test(response.headers.get("x-robots-tag"));
-  if (response.status === 301) {
-    check(response.headers.get("location") === siteUrl + path, "301 目标或查询参数错误");
-    return blocked ? "301 → 主域，noindex" : "⚠️ 301 → 主域，缺少 noindex";
-  }
-  check(response.ok && blocked, `HTTP ${response.status}，缺少有效 301 或 noindex`);
-  return `⚠️ HTTP ${response.status}，仅有 noindex`;
+  check(response.status === 301, `HTTP ${response.status}，旧域应返回 301`);
+  check(response.headers.get("location") === siteUrl + path, "301 目标或查询参数错误");
+  check(!response.headers.has("x-robots-tag"), "旧域 301 不应包含 X-Robots-Tag");
+  return "301 → 主域，路径和查询参数完整，无 X-Robots-Tag";
 }
 
 export function indexNowPayload(key, urlList) {
@@ -178,7 +175,7 @@ async function submitGsc(env, property) {
 export async function run(args, env = process.env) {
   const { values: flags } = parseArgs({ args, options: {
     "dry-run": { type: "boolean" }, "add-dns-txt": { type: "boolean" }, "submit-gsc": { type: "boolean" },
-    indexnow: { type: "boolean" }, "legacy-host": { type: "string", default: "aoying-position-watch.vercel.app" },
+    indexnow: { type: "boolean" }, "legacy-host": { type: "string", default: legacyHost },
   } });
   const legacy = flags["legacy-host"];
   check(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(legacy) && legacy.toLowerCase() !== host, "--legacy-host 只接受旧主机名");
@@ -188,8 +185,7 @@ export async function run(args, env = process.env) {
   let failures = 0;
   async function report(label, task) {
     try {
-      const message = await task();
-      console.log(message.startsWith("⚠️") ? "" : "✅", label, message);
+      console.log("✅", label, await task());
     } catch (error) {
       failures++;
       console.log("❌", label, error.message);
@@ -216,7 +212,9 @@ export async function run(args, env = process.env) {
       return "200，canonical、抓取标签、标题、描述正常";
     })));
   }
-  for (const path of ["/", "/trader/shuangfantian?asset=BTC&asset=ETH"]) {
+  const redirects = ["/", "/trader/shuangfantian?asset=BTC&asset=ETH"];
+  if (legacy.toLowerCase() === legacyHost) redirects.push("/robots.txt");
+  for (const path of redirects) {
     const url = "https://" + legacy + path;
     await report(url, async () => checkLegacy(await request(url), path));
   }

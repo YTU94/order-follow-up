@@ -6,11 +6,22 @@
   "buildCommand": "",
   "outputDirectory": "vercel-redirect",
   "routes": [
-    { "src": "/robots\\.txt", "headers": { "X-Robots-Tag": "noindex, nofollow" }, "continue": true },
+    {
+      "src": "/robots\\.txt",
+      "has": [{ "type": "host", "value": "aoying-position-watch.vercel.app" }],
+      "status": 301,
+      "headers": { "Location": "https://linyi798.xyz/robots.txt" }
+    },
+    {
+      "src": "/(.*)",
+      "has": [{ "type": "host", "value": ".*-git-[^.]+\\.vercel\\.app" }],
+      "headers": { "X-Robots-Tag": "noindex, nofollow" },
+      "continue": true
+    },
     {
       "src": "/(?!robots\\.txt$)(.*)",
       "status": 301,
-      "headers": { "Location": "https://linyi798.xyz/$1", "X-Robots-Tag": "noindex, nofollow" }
+      "headers": { "Location": "https://linyi798.xyz/$1" }
     }
   ]
 }

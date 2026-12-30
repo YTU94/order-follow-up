@@ -84,7 +84,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 - [网页](cloudflare/site/README.md#发布与采集交接)随 PR 合并自动发布。私有服务、采集器与 Pages 独立发布。Telegram 回调、订阅投递、两路 X 和每日归档已在 Cloudflare 运行。
 - 2026 年 12 月 25 日 16:42:50（北京时间），最后一个币安任务完成交接。Cloudflare 调度四户补采（熬鹰、btc星辰、鎏渊、Eth孙满仓）和两个回放主任务（爽翻天、Sky株式会社）。申请查名已使用独立读取端。实时归属见 [D1 查询](cloudflare/site/README.md#交接与回退)。
-- 2026 年 12 月 28 日，旧 Vercel 项目 `aoying-position-watch` 已暂停，旧站访问 D1 的 HTTP 中继、SQL 授权清单及两端专用密钥已移除。根目录 `vercel.json` 继续禁止 Git 自动部署。旧项目后续只使用静态跳转和禁止抓取规则，不再部署 Next.js 或恢复数据访问。
+- 2026 年 12 月 28 日，旧 Vercel 项目 `aoying-position-watch` 暂停，旧站访问 D1 的 HTTP 中继、SQL 授权清单及两端专用密钥已移除。现仅恢复静态跳转，旧生产域含 `/robots.txt` 在内的请求均以 301 跳转至[正式站](https://linyi798.xyz)，预览分支继续禁爬。根目录 `vercel.json` 继续禁止 Git 自动部署，不再部署 Next.js 或恢复数据访问。
 - 回退时分别选择[已验证的 Cloudflare 版本](cloudflare/site/README.md#交接与回退)和独立币安读取端版本。不要恢复旧中继、旧队列或将任务转回旧站。保留现用通知、ALTCHA、跟单、Telegram 和币安读取凭据。
 
 ## 生产健康检查
