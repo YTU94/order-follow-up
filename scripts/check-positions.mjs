@@ -374,13 +374,14 @@ assert.equal(resolveSection(["history", "extra"]), null);
 assert.equal(resolveSection(["activity", "mute", "extra"]), null);
 assert.equal(hasHistory({ ...primary, key: "unarchived" }), false);
 assert.equal(exchangeRegistrationHref("okx", "XZZ7533Z"), "https://www.okx.com/join/XZZ7533Z");
-assert.equal(exchangeRegistrationHref("binance", "48781663"), "https://accounts.binance.com/en/register?ref=48781663");
+assert.equal(exchangeRegistrationHref("binance", "BN9678"), "https://www.binance.com/join?ref=BN9678");
 assert.equal(exchangeRegistrationHref("okx", "../register"), undefined);
 assert.equal(exchangeRegistrationHref("binance"), undefined);
-const { buildExchangeTradeUrl } = await import("../lib/exchange-contracts.ts");
-for (const symbol of ["ANT", "BTC", "ethusdt", "1000PEPEUSDT", "BTCUSDC"]) {
+const { buildExchangeTradeUrl, referralCodes } = await import("../lib/exchange-contracts.ts");
+assert.equal(referralCodes.binance, process.env.NEXT_PUBLIC_BINANCE_REFERRAL_CODE || "BN9678");
+for (const symbol of ["ANT", "BTC", "ethusdt", "ZECUSDT", "1000PEPEUSDT", "BTCUSDC"]) {
   const pair = /USD[TC]$/i.test(symbol) ? symbol.toUpperCase() : symbol + "USDT";
-  assert.equal(buildExchangeTradeUrl("binance", symbol, "48781663"), `https://www.binance.com/en/futures/${pair}?ref=48781663`);
+  assert.equal(buildExchangeTradeUrl("binance", symbol, "BN9678"), `https://www.binance.com/en/futures/${pair}?ref=BN9678`);
 }
 for (const symbol of ["ETH", "ethusdt", "ETH-USDT-SWAP"]) {
   assert.equal(buildExchangeTradeUrl("okx", symbol, "XZZ7533Z"), "https://www.okx.com/trade-swap/eth-usdt-swap?channelid=XZZ7533Z");

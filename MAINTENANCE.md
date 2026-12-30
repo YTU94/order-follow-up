@@ -20,7 +20,7 @@
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
 | Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
 | 公开链接 | `SITE_URL` 只含协议和主机，生产环境使用 HTTPS。`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` 填 Bot 用户名，省略 `@`。 |
-| 可选邀请入口 | `NEXT_PUBLIC_BINANCE_REFERRAL_CODE`、`NEXT_PUBLIC_OKX_REFERRAL_CODE` 分别控制两个平台的邀请链接。 |
+| 可选邀请入口 | `NEXT_PUBLIC_BINANCE_REFERRAL_CODE`、`NEXT_PUBLIC_OKX_REFERRAL_CODE` 分别控制两个平台的邀请链接。币安默认使用 `BN9678`。核对注册卡片的 `https://www.binance.com/join?ref=BN9678`、仓位行对应合约的 `ref` 和复制的代码三者一致。 |
 
 ### 公开站点配置
 
@@ -189,7 +189,7 @@ node --env-file=.env.local scripts/register-telegram.mjs --check
 
 ## 统计范围与保留期限
 
-- Cloudflare Web Analytics 采用手动加载，不开启自动注入。自定义事件只记录已同意统计的浏览器，排除已识别的机器人、预取和已登记测试设备。匿名 Cookie 有效期 90 天，使用 `PRODUCT_ANALYTICS_SECRET` 或 `CRON_SECRET` 派生标识，轮换后旧标识失效。
+- 默认仅记录切换交易员、交易所链接和复制邀请码的匿名点击。拒绝、撤回或排除设备后停止上报。其他事件、匿名 Cookie 和手动加载的 Cloudflare Web Analytics 需要访客先允许统计。排除已识别的机器人和预取。匿名 Cookie 有效期 90 天，使用 `PRODUCT_ANALYTICS_SECRET` 或 `CRON_SECRET` 派生标识，轮换后旧标识失效。
 - 每天清理 90 天前的事件、公开发言及 90 天不活跃的访客。撤回同意会清空浏览器待发队列并删除对应标识在 D1 的行为明细。
 - 通过 D1 只读查询执行 [product-metrics.sql](scripts/product-metrics.sql)。自然日按北京时间计算，D1、D7 只统计完整观察日，30 分钟不活跃后重新分会话。访客按浏览器去重。订阅只统计新增记录。
 - [七类重点操作](cloudflare/site/README.md#重点操作日志)单独记录在网页 Worker 日志，事件不携带访客或会话标识，无法按浏览器删除。新版网页停止向 D1 上报账户切换、交易所点击和 TG 链接点击，TG 深链不再附带网页归因 ID。旧版切换、推广和 TG 归因报表仅供历史查询。

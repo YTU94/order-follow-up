@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { device, parseEvents, identify, preference } from "../lib/analytics/server.ts";
-import { choiceKey, setActive, trackEvent } from "../lib/analytics/client.ts";
+import { choiceKey, setActive, trackEvent, usageHeaders } from "../lib/analytics/client.ts";
 
-test("UX beacons require active consent on every click and omit query, fragment and identifiers", async t => {
+function telemetryBrowser(t) {
   const sendBeacon = t.mock.fn(() => true);
+  const fallback = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
   const storage = new Map();
   for (const [key, value] of Object.entries({
     navigator: { sendBeacon }, location: new URL("https://example.test/history?account=sky#private"),
@@ -15,20 +16,57 @@ test("UX beacons require active consent on every click and omit query, fragment 
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
   }
-  const action = { event: "copy_ref_code", exchange: "okx" };
   setActive(true);
-  for (const value of ["", "reject", "exclude", "accept", "reject"]) {
+  t.after(() => setActive(false));
+  return { sendBeacon, fallback, storage };
+}
+
+test("exchange actions and trader switches share the anonymous default and honor opt-outs on each click", async t => {
+  const { sendBeacon, fallback, storage } = telemetryBrowser(t);
+  const actions = [
+    { event: "switch_trader", trader: "aoying", exchange: "okx" },
+    { event: "cta_exchange_click", exchange: "binance", trader: "sky", symbol: "BTC", location: "position_row" },
+    { event: "cta_exchange_click", exchange: "okx", trader: "aoying", location: "register_card" },
+    { event: "copy_ref_code", exchange: "binance", trader: "sky", location: "register_card" },
+  ];
+  assert.deepEqual(usageHeaders(), {});
+  const other = { event: "consensus_drilldown", symbol: "BTC" };
+  for (const value of ["", "reject", "exclude", "accept", "reject", "unknown"]) {
     storage.set(choiceKey, value);
+    for (const action of [...actions, other]) trackEvent(action);
+  }
+  storage.set(choiceKey, "accept");
+  document.hidden = true;
+  trackEvent(actions[1]);
+  document.hidden = false;
+  setActive(false);
+  trackEvent(actions[1]);
+  const expected = [...actions, ...actions, other];
+  assert.equal(sendBeacon.mock.callCount(), expected.length);
+  assert.equal(fallback.mock.callCount(), 0);
+  for (const [index, call] of sendBeacon.mock.calls.entries()) {
+    const [url, body] = call.arguments;
+    assert.equal(url, "/api/telemetry");
+    assert.equal(body.type, "application/json");
+    assert.deepEqual(JSON.parse(await body.text()), { ...expected[index], path: "/history", lang: "en" });
+  }
+});
+
+test("a refused, missing or throwing beacon falls back once to a keepalive POST", async t => {
+  const { fallback } = telemetryBrowser(t);
+  const action = { event: "cta_exchange_click", trader: "aoying", exchange: "okx", symbol: "ZEC", location: "position_row" };
+  for (const send of [() => false, undefined, () => { throw Error("unavailable"); }]) {
+    navigator.sendBeacon = send;
     trackEvent(action);
   }
-  setActive(false);
-  storage.set(choiceKey, "accept");
-  trackEvent(action);
-  assert.equal(sendBeacon.mock.callCount(), 1);
-  const [url, body] = sendBeacon.mock.calls[0].arguments;
-  assert.equal(url, "/api/telemetry");
-  assert.equal(body.type, "application/json");
-  assert.deepEqual(JSON.parse(await body.text()), { ...action, path: "/history", lang: "en" });
+  assert.equal(fallback.mock.callCount(), 3);
+  for (const { arguments: [url, init] } of fallback.mock.calls) {
+    assert.equal(url, "/api/telemetry");
+    assert.equal(init.method, "POST");
+    assert.equal(init.keepalive, true);
+    assert.equal(init.body.type, "application/json");
+    assert.deepEqual(JSON.parse(await init.body.text()), { ...action, path: "/history", lang: "en" });
+  }
 });
 
 test("analytics only accepts bounded client actions, never claimed successes or raw fields",()=>{

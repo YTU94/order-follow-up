@@ -100,18 +100,21 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     if (document.getElementById("cf-analytics")) location.reload();
   }
   useEffect(()=>{
-    if (!enabled || navigator.webdriver || /bot|spider|crawl|headless|preview|lighthouse|playwright/i.test(navigator.userAgent)) return;
+    if (!enabled || navigator.webdriver || /bot|spider|crawl|headless|preview|lighthouse|playwright/i.test(navigator.userAgent)) {
+      setActive(false);
+      return;
+    }
     function restore() {
       const value=choice();
-      setActive(value==="accept");
+      setActive(value === "" || value === "accept");
       setMode(value);
       if (value !== "accept") stopBeacon();
     }
     function expire() {
+      if (choice() !== "accept") return;
       setActive(false);
-      try{localStorage.removeItem(choiceKey);}catch{}
-      setMode("");
-      stopBeacon();
+      try { localStorage.removeItem(choiceKey); } catch { setMode("reject"); stopBeacon(); return; }
+      restore();
     }
     function hide() {if(document.hidden)flush();}
     restore();
@@ -159,7 +162,7 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
     </aside>}
     {open && <aside className="usage-panel" data-open id="privacy-settings">
         <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
-        <p>{en ? "Allow anonymous cookies, usage statistics and Cloudflare traffic and performance metrics? You can withdraw and erase this browser’s 90-day usage history at any time. Cloudflare also receives anonymous button clicks without a visitor ID. Past clicks cannot be erased by browser. Declining does not affect features." : "是否允许匿名 Cookie、使用统计和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的记录。匿名按钮点击另记入 Cloudflare 日志，不含访客标识，无法按浏览器删除。拒绝不影响功能。"}</p>
+        <p>{en ? "By default, we log trader switches, exchange link clicks and referral code copies without a visitor ID. Decline to stop these logs. Past clicks cannot be erased by browser. Allow anonymous cookies, other usage statistics and Cloudflare traffic and performance metrics? You can withdraw and erase this browser’s 90-day usage history at any time. Declining does not affect features." : "默认匿名记录切换交易员、点击交易所链接和复制邀请码。拒绝后停止记录。点击日志不含访客标识，无法按浏览器删除。是否允许匿名 Cookie、其他使用统计和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
         <div>
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}

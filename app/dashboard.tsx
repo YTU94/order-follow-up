@@ -486,7 +486,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
               <span><strong>@{post.handle}</strong><small>{t(post.name)}</small></span><span className="x-mark" aria-hidden="true">X</span>
             </Link>)}
           </section>
-          <ExchangeReferrals />
+          <ExchangeReferrals trader={traderSlug(selected)} />
         </aside>
       </div>
     </>}

@@ -217,6 +217,6 @@ export function SimulatedFollowEditor({ trader, target, referencePrice, stale, w
       <summary>{t("高级版 · 核验真实持仓")}</summary>
       {advanced && <VerifiedFollowForm trader={trader} target={target} />}
     </details>
-    <ExchangeFooter exchange={target.platform} instrument={target.instrument} />
+    <ExchangeFooter account={trader} exchange={target.platform} instrument={target.instrument} />
   </div>;
 }
