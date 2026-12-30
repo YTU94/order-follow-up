@@ -1,20 +1,22 @@
 import { createHash } from "node:crypto";
-import { profiles, type Profile } from "../catalog.ts";
+import { profiles, usesBinanceHistory, type Profile } from "../catalog.ts";
+import { tradeBookKey, type Period } from "../copy-trades.ts";
 import { summarizePositions } from "../consensus.ts";
 import { marketJson } from "../market-storage.ts";
-import type { Snapshot } from "../model.ts";
+import { assetOf, type Position, type Snapshot } from "../model.ts";
 import { assess, cooldownSeconds, lifecycle, notified, positionKey, type Anchors } from "../notifications/policy.ts";
-import { d1, d1Json, statement as st } from "../d1.ts";
+import { d1, d1Json, d1Timestamp, statement as st } from "../d1.ts";
 import { savedCloses, type SavedPositions } from "../saved-positions.ts";
 import { sampleMaxAge, traderCheckMaxAge, readTraderArchiveProgress } from "../trader-archive.ts";
 import { traderSlug } from "../topics.ts";
 import { telegramPost } from "./api.ts";
 import type { Alert } from "./events.ts";
 import { samplePositions, type Diff, type Sample } from "./observations.ts";
-import { consensusMessage, dailyMessage, positionMessage, sendChannelMessage, validChannelId,
-  type ChannelMessage, type Counts } from "./channel-message.ts";
+import { syncBoard, type BoardState } from "./channel-board.ts";
+import { consensusMessage, consensusSignal, dailyMessage, positionMessage, positionSize, sendChannelMessage, validChannelId,
+  type CardSnapshot, type ChannelMessage, type Counts, type PositionContext } from "./channel-message.ts";
 
-type Settings = { id: string; token: string; cooldown: number; threshold: number; cron: string };
+type Settings = { id: string; token: string; cooldown: number; threshold: number; cron: string; board: boolean };
 type Env = Record<string, string | undefined>;
 export function channelSettings(env: Env): Settings | undefined {
   const id = env.TG_CHANNEL_ID?.trim(), token = env.TELEGRAM_BOT_TOKEN;
@@ -24,7 +26,8 @@ export function channelSettings(env: Env): Settings | undefined {
   if (!Number.isSafeInteger(cooldown) || cooldown < 0 || cooldown > 86400 || !Number.isFinite(threshold) || threshold < 0) {
     throw Error("Invalid channel settings");
   }
-  return { id, token, cooldown: cooldown * 1000, threshold, cron: env.TG_CHANNEL_DAILY_REPORT_CRON?.trim() || "0 9 * * *" };
+  return { id, token, cooldown: cooldown * 1000, threshold, board: String(env.TG_PINNED_BOARD_ENABLED) !== "false",
+    cron: env.TG_CHANNEL_DAILY_REPORT_CRON?.trim() || "0 9 * * *" };
 }
 
 export function reportDue(cron: string, time: number) {
@@ -38,12 +41,14 @@ export function reportDue(cron: string, time: number) {
 }
 
 type Progress = Awaited<ReturnType<typeof readTraderArchiveProgress>>;
-type Pending = { key: string; message: ChannelMessage; since: number; attempts: number; event?: Alert; due?: number; counts?: Counts };
+type Pending = { key: string; since: number; attempts: number; due?: number; counts?: Counts } &
+  ({ event: Alert; card?: CardSnapshot } | { event?: never; message: ChannelMessage });
 type State = {
   access?: string;
   lastPushAt?: string;
   lastError?: string;
-  accounts: Record<string, Sample>;
+  board?: BoardState;
+  accounts: Record<string, Sample & { stale?: boolean }>;
   anchors?: Anchors;
   coverage?: string;
   consensus: Record<string, Counts>;
@@ -75,8 +80,9 @@ function advancePositions(state: State, settings: Settings, profile: Profile, sn
     const { alert, due } = assess(event, state.anchors ??= {}, settings.threshold, settings.cooldown, {}, now);
     if (!alert && !due) continue;
     const item = alert ?? assess(event, state.anchors, settings.threshold, 0).alert!;
+    const { source, estimated, performance, closed30d } = snapshot;
     state.pending[lifecycle(event) ? "position:" + key : scope] = {
-      key, message: positionMessage([item], snapshot), event: item, since: now, attempts: 0, due,
+      key, card: { source, estimated, performance, closed30d }, event: item, since: now, attempts: 0, due,
     };
   }
 }
@@ -104,6 +110,7 @@ function advanceChannel(state: State, settings: Settings, progress: Progress, no
     if (item.event) pending[scope] = item;
   }
 
+  for (const [account, sample] of Object.entries(state.accounts)) sample.stale = !saved[account];
   const { current } = summarizePositions(saved, now, yesterday);
   const coverage = JSON.stringify(current.accounts.filter(a => a.state === "fresh").map(a => [a.key, a.source]));
   const counts: State["consensus"] = Object.fromEntries(current.instruments.filter(row => row.kind !== "flat")
@@ -131,6 +138,66 @@ function advanceChannel(state: State, settings: Settings, progress: Progress, no
   }
   for (const [key, until] of Object.entries(state.sent)) if (until <= now) delete state.sent[key];
   state.pending = pending;
+  return { current, saved };
+}
+
+// The immediate RPC already holds the last minute's observations plus all incoming diffs.
+function instantSummary(accounts: State["accounts"], now: number) {
+  const saved: SavedPositions = {};
+  for (const [key, sample] of Object.entries(accounts)) {
+    if (sample.stale) continue;
+    saved[key] = { state: "fresh", updatedAt: sample.at, checkedAt: sample.at, source: sample.source as Snapshot["source"],
+      positions: sample.holdings.map(({ metrics, ...row }) => ({
+        entry: null, price: null, leverage: null, margin: null, currency: "", pnl: null, openedAt: null, closedAt: null,
+        ...metrics, ...row,
+      })) };
+  }
+  return { current: summarizePositions(saved, now).current, saved };
+}
+
+function positionContext({ current, saved }: ReturnType<typeof advanceChannel>, symbol: string): PositionContext | undefined {
+  const asset = assetOf(symbol);
+  const row = current.instruments.find(item => item.instrument === asset);
+  if (!row || row.kind === "flat") return;
+  const { long, short, both } = row;
+  const sizes = { long: 0, short: 0 };
+  if (long && short) {
+    for (const account of current.accounts) {
+      if (account.state !== "fresh") continue;
+      for (const p of saved[account.key]?.positions ?? []) {
+        if (p.side && !p.closedAt && p.quantity !== 0 && assetOf(p.instrument) === asset) {
+          sizes[p.side] += positionSize(p, p.quantity, p.unit, asset) ?? 0;
+        }
+      }
+    }
+  }
+  return { long, short, both, longSize: sizes.long, shortSize: sizes.short };
+}
+
+async function settlementFor(event: Alert) {
+  const previous = event.position?.snapshot;
+  if (event.action !== "平仓" || !previous || !event.traderId || !event.side) return;
+  const profile = profiles.find(p => p.key === event.traderId);
+  if (profile?.platform === "币安" && profile.source === "leader" && !usesBinanceHistory(profile)) {
+    if (!previous.openedAt) return;
+    const [book] = await d1()!.query(st`SELECT packet->'$.snapshot.periods' AS periods FROM watch_feed
+      WHERE feed_key=${tradeBookKey(profile.key)} AND packet->>'state'='fresh'`);
+    const periods: Period[] = d1Json(book?.periods) ?? [];
+    const matches = periods.filter(p => p.instrument === event.symbol && p.side === event.side &&
+      p.openedAt === previous.openedAt && p.closedAt && p.closedAt >= Date.parse(previous.at) && p.closedAt <= Date.parse(event.at));
+    if (matches.length === 1) return { currency: previous.currency, pnl: matches[0].pnl ?? null, roi: matches[0].roi ?? null };
+    return;
+  }
+  // Public settlement signals lack an opening time. Require matching size and entry within this observation interval.
+  const rows = await d1()!.query(st`SELECT event->'close' AS position FROM position_events
+    WHERE account_key=${event.traderId} AND source_event_id IS NOT NULL AND kind='close'
+      AND event_at BETWEEN ${d1Timestamp(previous.at)} AND ${d1Timestamp(event.at)}
+      AND source IN ('币安仓位历史','OKX 公开接口','公开平仓信号')
+      AND event->>'$.close.instrument'=${event.symbol} AND event->>'$.close.side'=${event.side}
+      AND (event->>'$.close.openedAt'=${previous.openedAt ?? null} OR
+        (source='公开平仓信号' AND event->>'$.close.quantity'=${event.position!.before} AND event->>'$.close.entry'=${previous.entry ?? null}))
+      LIMIT 2`);
+  if (rows.length === 1) return d1Json(rows[0].position) as Position;
 }
 
 export function channelKey(id: string) {
@@ -172,6 +239,7 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
     await save(true);
     return;
   }
+  const priorAccounts = { ...state.accounts };
   const changes: Diff[] = diffs ?? (await sql.query(st`SELECT packet FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
     ORDER BY collected_at LIMIT 20`)).map(item => d1Json(item.packet));
   for (const diff of changes) {
@@ -180,21 +248,39 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
     const prev = state.accounts[profile.key];
     if (!prev || Date.parse(prev.at) < Date.parse(diff.before.updatedAt)) {
       const prior = samplePositions(profile,diff.before,prev);
-      if (prior) state.accounts[profile.key] = prior.next;
+      if (prior) {
+        state.accounts[profile.key] = prior.next;
+        priorAccounts[profile.key] ??= prior.next;
+      }
     }
     advancePositions(state,settings,profile,diff.after,now);
   }
+  let summary: ReturnType<typeof advanceChannel> | undefined;
   if (!diffs) {
     const progress = await readTraderArchiveProgress();
     const yesterday = reportDue(settings.cron, scheduledTime) ? (await savedCloses(now).catch(() => {
       console.warn({ event: "tg_channel_closing_read_failed" });
       return { yesterday: {} };
     })).yesterday : undefined;
-    advanceChannel(state, settings, progress, now, yesterday);
+    summary = advanceChannel(state, settings, progress, now, yesterday);
+  }
+  // Save the pre-batch signal through cooldowns and retries so an ongoing consensus doesn't ring again.
+  let prior;
+  for (const item of Object.values(state.pending)) {
+    if (!item.event || !item.card || item.since !== now || lifecycle(item.event)) continue;
+    prior ??= instantSummary(priorAccounts, now);
+    item.card.priorSignal = consensusSignal(positionContext(prior, item.event.symbol));
   }
   const ready = Object.entries(state.pending).filter(([scope,item]) =>
     !state.cooldown[scope] && (item.due ?? 0) <= now && now - item.since <= ttl);
-  if (!ready.length || (state.retryAt ?? 0) > now) return !!await save(true);
+  const finish = async () => {
+    if (settings.board && !diffs && summary && (state.retryAt ?? 0) <= now) {
+      await syncBoard(state.board ??= {}, settings, summary.current, scheduledTime);
+    }
+    return !!await save(true);
+  };
+  if (!ready.length || (state.retryAt ?? 0) > now) return finish();
+  const latest = summary ?? instantSummary(state.accounts, now);
 
   // Reserve before the network call. Only a confirmed rejection is safe to retry.
   for (const [scope,item] of ready) {
@@ -204,7 +290,15 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
   }
   state.lastError = "delivery_unconfirmed";
   if (!await save(false)) return false;
-  const results = await Promise.allSettled(ready.map(([,item]) => sendChannelMessage(settings.token, settings.id, item.message)));
+  const results = await Promise.allSettled(ready.map(async ([,item]) => {
+    if (!item.event) return sendChannelMessage(settings.token, settings.id, item.message);
+    const settlement = await settlementFor(item.event).catch(() => {
+      console.warn({ event: "tg_channel_settlement_unavailable" });
+    });
+    const message = positionMessage([item.event], item.card ?? { source: "公开监测快照" },
+      positionContext(latest, item.event.symbol), settlement || undefined);
+    return sendChannelMessage(settings.token, settings.id, message);
+  }));
   delete state.lastError;
   for (const [index, [scope,item]] of ready.entries()) {
     const outcome = results[index];
@@ -227,5 +321,5 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
       }
     }
   }
-  return !!await save(true);
+  return finish();
 }

@@ -185,3 +185,31 @@ test("provider application errors, rate limits and uncertain sends are distingui
   assert.deepEqual(await sendWebhookTest("discord", { url: discord }), { status: "unknown" });
   assert.deepEqual(await sendWebhookTest("discord", { url: discord }), { status: "unknown" });
 });
+
+test("the same alert preserves all five webhook payloads and both required keywords", async t => {
+  const event = { targetName: "熬鹰", action: "加仓", symbol: "BTCUSDT", changePct: 25,
+    summary: "持仓变化", detailUrl: "/trader/aoying", at: "2026-12-14T00:00:00.000Z" };
+  const link = "https://positions.example.com/trader/aoying";
+  const title = "熬鹰 · 加仓 · BTCUSDT";
+  const body = "合约 BTCUSDT\n数量变动 +25%\n详情 持仓变化\n事件时间 2026/12/14 08:00:00（北京时间）";
+  const content = [title, body, link].join("\n");
+  const token = "ab12".repeat(8);
+  const payloads = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    payloads.push(JSON.parse(init.body));
+    return Response.json({ok:true});
+  });
+  for (const [provider, url] of Object.entries({ dingtalk:ding, feishu, pushplus:"", discord, bark })) {
+    await sendPositionWebhook(provider, { url, token }, event);
+  }
+  assert.deepEqual(payloads, [
+    {msgtype:"markdown",markdown:{title:"【DT】" + title,text:[
+      "### ➕ 加仓提醒", "", "**熬鹰** 【DT】", "", "- **合约** BTCUSDT", "- **数量变动** +25%",
+      "- **详情** 持仓变化", "- **事件时间** 2026/12/14 08:00:00（北京时间）", "", "[查看完整持仓与图表](" + link + ")",
+    ].join("\n")}},
+    {msg_type:"text",content:{text:content + "\n持仓观察"}},
+    {token,channel:"wechat",template:"txt",title,content:body + "\n" + link},
+    {content,allowed_mentions:{parse:[]},flags:4},
+    {device_key:"nysrshcqielvoxsa",title,body,url:link,group:siteName},
+  ]);
+});

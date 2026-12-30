@@ -22,6 +22,7 @@
   "vars": {
     "PRIVATE_MODE": "production",
     "TG_CHANNEL_ENABLED": "true",
+    "TG_PINNED_BOARD_ENABLED": "true",
     "TG_CHANNEL_ID": "@poswatch_live",
     "DATABASE_BACKEND": "d1",
     "NEXT_PUBLIC_TELEGRAM_BOT_USERNAME": "positionWatchUp_bot"

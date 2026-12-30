@@ -21,7 +21,7 @@
 | 模拟跟单逃顶提醒 | 在「我的跟单」绑定 Telegram，给进行中的记录开启提醒 | 同一交易员账户、合约和方向减仓至少 50% 或平仓时触发，按钮回到「我的跟单」。 |
 | 内联查询 | 在允许内联 Bot 的会话输入 `@positionWatchUp_bot 熬鹰` 或 `@positionWatchUp_bot BTC`，选择查询结果 | 将带采样时间和网站入口的公开持仓卡片发到该会话。 |
 
-## 异动消息
+## 私聊异动消息
 
 消息按账户、动作、仓位明细、观察时间排列。开仓、加仓、减仓、平仓各有动作标题。方向同时显示文字与颜色标记。卡片用 Telegram HTML 加粗标题和字段名，底部用原生按钮打开网站。 [Telegram Bot API](https://core.telegram.org/bots/api#formatting-options)
 
@@ -74,18 +74,32 @@
 
 ## 频道配置与验收
 
-在通知渠道 `/notifications` 可以分别进入异动频道、讨论组和私聊 Bot。频道消息有两个按钮。仓位消息回到账户概览，共识消息回到多空共识。「定制专属提醒」在私聊打开交易员和标的选择器，用户选择后沿用现有订阅流程。
+在通知渠道 `/notifications` 可以分别进入异动频道、讨论组和私聊 Bot。以下规则只作用于频道。私聊和各 Webhook 保留各自的模板、订阅、阈值、冷却和关键词。
+
+### 频道异动卡片与提醒
+
+- 「仓位与历史」打开 `/trader/{slug}#BTC` 并筛选对应标的。OKX 账户保留 `?platform=okx`。「定制提醒」打开 `/notifications?trader={slug}`，只预勾选交易员，用户保存后生效。旧的 `?target=` 仍可用，合法值优先。
+- 卡片保留交易所原始数量单位，OKX 的「张」不换算为币数。规模优先用 USD、USDT 或 USDC 保证金，缺失时仅在数量单位与标的一致时使用仓位价值。平仓采用归零前规模。有唯一匹配的已结算记录时展示已实现盈亏。监测快照中的浮盈亏只标为平仓前数据。
+- 频道先沿用原有推送门槛与冷却，再决定是否静音。开仓、反手、清仓、规模达到 5 万美元，或本次新形成至少两位同向共识、分歧中任一方合计达到 5 万美元时响铃。其余加减仓静音，已形成的共识不会让每笔小幅调整反复响铃。客户端是否实际出声取决于订阅者的通知设置。
+- 小于 5000 美元按小仓显示。无可靠美元规模时显示常规标签。异动和看板的共识沿用网页统计，跨平台按交易员去重，双向单列，推算、过期和不完整快照不参与。看板覆盖数包含可用的空仓账户，分母为全部监控账户。看多和看空仅表示多人同向，不使用网站的历史评分。
+
+### 置顶共识看板
+
+私有 Worker 的分钟任务每 15 分钟检查一次，复用频道租约、快照和 `watch_feed` 的同一行。在 `packet.board` 记录 `tg_pinned_consensus_message_id`、`tg_pinned_consensus_hash`、检查时间、更新时间和错误状态。首条静音发送并置顶，后续只在前六项、覆盖数或模板变化时原地更新，最迟 30 分钟刷新一次时间。没有可用快照时保留旧时间并报告异常。即时投递不会触发看板。
+
+在 `/admin` 的「Telegram 频道」核对看板状态和最近更新时间。若出现 `pin_403` 或 `pin_400`，检查 Bot 的频道编辑权限及 `tg_pinned_board_failed` 日志。已发送的看板保留消息 ID，恢复权限后再试置顶。管理员删除看板后，下次编辑返回消息不存在时自动重建。关闭开关会停止更新并保留已有消息。
 
 ### 发布顺序
 
-1. 在 Telegram 将 Bot 加为频道管理员并授予发布消息权限。在频道设置的「讨论」中关联已有交流群，核对发帖与评论权限。仅填写网站链接不会自动绑定讨论组。
-2. 私有 Worker 复用 `TELEGRAM_BOT_TOKEN`、`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`、`SITE_URL` 和 D1。网站合并后由 Workers Builds 发布，私有 Worker 使用 [独立配置](cloudflare/private/wrangler.jsonc) 单独发布。保留原有密钥、D1 和服务绑定，不改采集任务归属。
-3. 先用独立测试 Bot 和测试频道验证。核对两条模拟消息、按钮、讨论组评论，以及私聊定制入口。再配置正式频道并启用。未配置或关闭时，定时任务直接返回。回退时将私有 Worker 开关改回 `false`，网页构建显式设置空值 `TG_CHANNEL_URL=` 后恢复原 Bot 订阅入口。
+1. 在 Telegram 将 Bot 加为频道管理员并授予发布消息和[编辑频道消息](https://core.telegram.org/bots/api#pinchatmessage)权限。在频道设置的「讨论」中关联已有交流群，核对发帖与评论权限。仅填写网站链接不会自动绑定讨论组。
+2. 私有 Worker 复用 `TELEGRAM_BOT_TOKEN`、`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`、`SITE_URL` 和 D1。网站合并后由 Workers Builds 发布，私有 Worker 使用 [独立配置](cloudflare/private/wrangler.jsonc) 单独发布。保留原有密钥、D1 和服务绑定，不改采集任务归属。本次无需数据库迁移或重发 Collector。只回退看板可将 `TG_PINNED_BOARD_ENABLED` 设为 `false` 并重新发布私有 Worker。
+3. 先用独立测试 Bot 和测试频道验证。核对两条模拟消息、按钮、讨论组评论，以及交易员预选。验证看板时，在隔离环境启用测试频道的定时任务，确认第二轮不重复发帖。再配置正式频道并启用。未配置或关闭时，定时任务直接返回。回退时将私有 Worker 开关改回 `false`，网页构建显式设置空值 `TG_CHANNEL_URL=` 后恢复原 Bot 订阅入口。
 4. `TG_CHANNEL_URL` 的默认值见[站点配置](lib/site-config.ts)，与私有 Worker 的 `TG_CHANNEL_ID=@poswatch_live` 对应。网页构建可用 `TG_CHANNEL_URL` 和 `TG_GROUP_URL` 分别指定公开频道和讨论组的 `https://t.me/用户名`。链接将在构建时写入客户端。不要放入私人邀请、查询参数、数字 ID 或令牌。显式置空的链接不可点击。私有 Worker 的变量不会自动传给网站。
 
 | 私有 Worker 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `TG_CHANNEL_ENABLED` | `false` | 设为字符串 `true` 才启用。使用 Wrangler 发布时核对配置文件中的显式开关。 |
+| `TG_PINNED_BOARD_ENABLED` | `true` | 频道启用且配置有效时生效。设为 `false` 单独停用置顶看板。 |
 | `TG_CHANNEL_ID` | 空 | `@channel_username` 或 `-100…` 数字 ID。每次发送前用 `getChat` 核对目标是频道，拒发到群与私聊。 |
 | `NOTIFICATION_COOLDOWN_SECONDS` | `120` | 同标的同方向加减仓冷却秒数。0 关闭冷却。 |
 | `TG_CHANNEL_COOLDOWN_SECONDS` | 同上 | 单独覆盖频道的加减仓冷却。 |
@@ -101,7 +115,7 @@ node scripts/telegram-channel.mjs --dry-run
 node --env-file=.env.local scripts/telegram-channel.mjs --send --channel @your_test_channel
 ```
 
-默认预览只在本机打印两条消息和按钮 JSON。实发必须显式指定频道，不能复用已配置的正式频道。模拟日报只发文字，避免混用真实排名。实发脚本与生产定时开关相互独立。
+频道测试打印三条完整异动 HTML 样例、按钮和静音参数。预览脚本默认只在本机打印一条异动和一条日报。实发必须显式指定频道，不能复用已配置的正式频道。模拟日报只发文字，避免混用真实排名。实发脚本与生产定时开关相互独立。
 
 ### 播报口径与故障处理
 

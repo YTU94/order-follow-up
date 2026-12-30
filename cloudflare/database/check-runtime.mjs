@@ -493,7 +493,8 @@ test("admin health reads only keyed feeds, the job list and the write gate, and 
     await client.query(st`INSERT INTO watch_feed(feed_key,packet)
       VALUES (${"job/trader-position-archive/"+profiles[i].key},${JSON.stringify(packet)})`);
   }
-  const state = {access:"ready",lastPushAt:checked,lastError:"telegram_429",pending:{private:"not public"}};
+  const state = {access:"ready",lastPushAt:checked,lastError:"telegram_429",pending:{private:"not public"},
+    board:{updatedAt:checked,error:"pin_403",tg_pinned_consensus_message_id:1234}};
   await client.query(st`INSERT INTO watch_feed(feed_key,packet,collected_at)
     VALUES (${channelKey(env.TG_CHANNEL_ID)},${JSON.stringify(state)},${checked})`);
   await client.query(st`UPDATE cf_jobs SET leased_until=${dbTime(-5000)} WHERE job='telegram'`);
@@ -517,7 +518,8 @@ test("admin health reads only keyed feeds, the job list and the write gate, and 
   assert.equal(health.accounts[3].lagSeconds,601);
   assert.equal(health.jobs.find(j=>j.job==="telegram").stuck,true);
   assert.equal(health.d1_cutover.accepting_writes,true);
-  assert.deepEqual(health.telegram,{channelEnabled:true,channelId:"@test_channel",lastPushAt:checked,lastError:"telegram_429"});
+  assert.deepEqual(health.telegram,{channelEnabled:true,channelId:"@test_channel",lastPushAt:checked,lastError:"telegram_429",
+    boardUpdatedAt:checked,boardStatus:"pin_403"});
   assert.doesNotMatch(JSON.stringify(health),/private|not public|positions"/);
   clock+=29999;
   assert.equal(await adminHealth(sql,env,false),health);
