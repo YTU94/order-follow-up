@@ -89,6 +89,8 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 ## 生产健康检查
 
+熬鹰币安的历史来自公开平仓信号。若消息同步离线，采集器仅在完整读取信号页，且同一组合的币安成交簿能逐项核对可见时段的交易和全平记录时，才按成交簿采样时间确认历史有效。连续加减仓允许同方向、数量衔接的信号合并核对。历史记录保留原始时间和来源。成交簿过期、范围不足、出现未匹配成交或平仓时，历史保持 `stale`。检查时对照 `historyCheckedAt`、补采 `bookAt` 和信号源时间，不能用当前仓位采样代替历史检查。
+
 新增账户按[交易员接入流程](TRADER_ONBOARDING.md)核对两次独立采样、字段覆盖和日归档。
 
 [独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安采集、交易员持仓与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `traders`、`archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。

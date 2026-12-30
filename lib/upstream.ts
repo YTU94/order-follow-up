@@ -12,7 +12,7 @@ import { storeStatements } from "./statement-archive.ts";
 import { readStored, storedFeed } from "./archive.ts";
 import { lastSettlement, binanceClosed30d, binanceHistory, binanceHistoryCursor, binanceHistoryPage, binanceHistoryPageSize, binancePerformance, binancePositions, binanceReconstructedPositions, binanceVisibility } from "./binance.ts";
 import { cache } from "react";
-import { binanceArchivePage, binanceChanges, closedSignalsHistory, reportsPage, signalPage } from "./position-changes.ts";
+import { binanceArchivePage, binanceChanges, closedSignalsHistory, confirmsSignalHistory, reportsPage, signalPage } from "./position-changes.ts";
 import { usesBinanceHistory, xChannel, type ActivitySource, type Profile } from "./catalog.ts";
 import { binanceReplaySource, type ActivityReading, type ChangesPage, type Feed, type Performance, type Reading, type PositionChange, type Snapshot } from "./model.ts";
 import { okxPaths, positionsFromOkx } from "./okx.ts";
@@ -153,9 +153,11 @@ export function copyTradeFeed(profile: Profile, load?: (last?: TradeBook) => Pro
   return storedFeed<BookReading>(tradeBookKey(profile.key), 110, async previous => {
     try {
       if (!/^\d{1,19}$/.test(id) || (!load && !(await visibility(id)).publicProfile)) return { state: "unsupported", snapshot: null };
-      const last = previous?.snapshot?.baseline && previous.snapshot.baseline.portfolio !== id ? undefined : previous?.snapshot;
+      const previousId = previous?.snapshot?.baseline?.portfolio ?? previous?.snapshot?.portfolioId;
+      const last = previousId && previousId !== id ? undefined : previous?.snapshot;
       const initialized = last?.baseline?.portfolio === id;
       const save = async (snapshot: TradeBook): Promise<BookReading> => {
+        if (profile.source === "native") snapshot.portfolioId = id;
         if (fullHistory) {
           const archive = initialized || !snapshot.periods.some(p => !p.closedAt)
             ? [] : await archivedOpenPeriods(profile.key, id);
@@ -311,13 +313,17 @@ export async function refreshBinancePublic(profile: Profile, owns: () => Promise
   return { book: packet.state, performance: packet.state === "fresh" && Boolean(packet.snapshot?.performance) };
 }
 
+function monitoredBook(key: string) {
+  return readStored<BookReading>(tradeBookKey(key), packet => {
+    const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
+    return age >= 0 && age < traderCheckMaxAge;
+  });
+}
+
 async function monitoredBinance(profile: Profile): Promise<Reading> {
   const [packet, book] = await Promise.all([
     readStored<ExchangePacket>(exchangeKey(profile)),
-    readStored<BookReading>(tradeBookKey(profile.key), packet => {
-      const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
-      return age >= 0 && age < traderCheckMaxAge;
-    }),
+    monitoredBook(profile.key),
   ]);
   const age = Date.now() - (packet.snapshot?.checkedAt ?? 0);
   const exchange = age >= 0 && age <= 90_000 ? packet.snapshot : null;
@@ -499,7 +505,15 @@ async function binancePage(offset: number, size: number, origin = original) {
 export async function collectBinanceArchive(cursor?: string) {
   const offset = Number(cursor?.slice("signals:".length) ?? 0);
   const page = await binancePage(offset, 100).catch(() => binancePage(offset, 100, "https://qwer22.com/api/ao-ying/"));
-  return binanceArchivePage(page, offset);
+  const archive = binanceArchivePage(page, offset);
+  if (offset || page.status !== "ok" || page.syncOnline !== false || page.positionHasMore ||
+      archive.holdings.length + archive.leverage.length + archive.signals.changes.length !== page.positions.length ||
+      page.positionTotal !== page.positions.length || page.binanceAccount?.source !== "aoying-binance" ||
+      !page.binanceAccount.portfolioId || !databaseAvailable()) return archive;
+  const book = await monitoredBook("aoying-binance");
+  if (book.state !== "fresh" || book.snapshot.portfolioId !== page.binanceAccount.portfolioId ||
+      !confirmsSignalHistory(archive.signals, book.snapshot)) return archive;
+  return { ...archive, state: "fresh" as const, verifiedAt: new Date(book.snapshot.checkedAt).toISOString() };
 }
 
 async function binanceChangeFeed(cursor?: string) {

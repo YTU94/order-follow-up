@@ -9,7 +9,7 @@ export type Period = Pick<Position, "instrument" | "side" | "openedAt" | "closed
   maximum?: number | null; openedAt: number; closedVolume: number | null; updatedAt?: number | null; entry?: number | null; leverage?: number | null;
   id?: string; price?: number | null; pnl?: number | null; roi?: number | null;
 };
-export type TradeBook = { baseline?: Baseline; trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number;
+export type TradeBook = { portfolioId?: string; baseline?: Baseline; trades: CopyTrade[]; periods: Period[]; checkedAt: number; fullAt: number;
   orderTotal?: number; periodTotal?: number; completePeriods?: boolean; closed30d?: Snapshot["closed30d"] };
 export type BookReading = { state: "fresh" | "stale"; snapshot: TradeBook } | { state: "unavailable" | "unsupported"; snapshot: null };
 
