@@ -8,7 +8,7 @@ import { assess, cooldownSeconds, lifecycle, notified, positionKey, type Anchors
 import { sendPositionWebhook, type NotificationCredentials, type WebhookResult } from "./providers.ts";
 
 export const webhookBatchSize = 12;
-type Outcome = WebhookResult & { blocked?: boolean };
+type Outcome = WebhookResult & { blocked?: boolean; acceptedAt?: string };
 type Attempt = { row: Row; event: Alert; credentials?: NotificationCredentials; result?: Outcome; due?: number };
 type Send = (attempt: Attempt, more: Attempt[]) => Promise<Outcome>;
 
@@ -116,7 +116,7 @@ async function settle(telegram: boolean, lease: string, attempts: Attempt[], anc
   const blocked = results.some(r => r.blocked);
   const status = results.find(r => r.status !== "sent")?.status ?? results[0]?.status ?? null;
   const updates = JSON.stringify(attempts.map(({ row, result, due }) => ({
-    id: row.delivery, deferred: !!due, finished: !due && !result?.retryAfter && result?.status !== "unknown",
+    id: row.delivery, acceptedAt: result?.acceptedAt, deferred: !!due, finished: !due && !result?.retryAfter && result?.status !== "unknown",
     due: result?.status === "unknown" ? "infinity" : due || result?.retryAfter ? d1Timestamp(new Date(due ?? Date.now() + result!.retryAfter! * 1000).toISOString()) : null,
   })));
   const sqlite = d1();
@@ -126,7 +126,8 @@ async function settle(telegram: boolean, lease: string, attempts: Attempt[], anc
     const owned = `EXISTS (SELECT 1 FROM ${table} WHERE id=CAST(? AS INTEGER) AND lease=?)`;
     await sqlite.batch([
       parameterized(`UPDATE ${deliveries} SET finished=item.value->>'finished',
-        event=CASE WHEN item.value->>'deferred' THEN json_set(event,'$.deferred',1) ELSE event END,due_at=coalesce(item.value->>'due',due_at)
+        event=CASE WHEN item.value->>'acceptedAt' IS NOT NULL THEN json_set(event,'$.acceptedAt',item.value->>'acceptedAt')
+          WHEN item.value->>'deferred' THEN json_set(event,'$.deferred',1) ELSE event END,due_at=coalesce(item.value->>'due',due_at)
         FROM json_each(?) item WHERE ${deliveries}.id=CAST(item.value->>'id' AS INTEGER) AND ${owned}`,updates,row.id,lease),
       parameterized(`INSERT INTO telegram_observations(account,source,observed_at,holdings)
         SELECT ?,'notification',strftime('%Y-%m-%dT%H:%M:%f000Z'),? WHERE ${owned}
@@ -224,6 +225,9 @@ export async function deliverPositions(telegram: boolean, send: Send) {
     try {
       const limited = first.row.provider === "dingtalk" && !await reserveRobot(first.credentials!.url).catch(() => false);
       result = limited ? { status: "rejected", retryAfter: 60 } : await send(first, more);
+      if (first.row.provider === "dingtalk" && result.status === "sent") {
+        result = { ...result, acceptedAt: new Date().toISOString() };
+      }
     } catch {
       result = { status: "unknown" };
     }

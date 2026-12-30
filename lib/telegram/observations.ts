@@ -4,7 +4,7 @@ import { traderCheckMaxAge } from "../trader-archive.ts";
 import { aggregateHoldings, observationEvents, type Alert, type Observation } from "./events.ts";
 
 export type Sample = Observation & { unknown: string[]; waiting?: Record<string, Observation> };
-export type Diff = { account: string; before: Snapshot; after: Snapshot };
+export type Diff = { account: string; before: Snapshot; after: Snapshot; detectedAt?: string };
 
 function bySymbol(sample: Observation, symbol: string): Observation {
   return { at: sample.at, source: sample.source, account: sample.account, holdings: sample.holdings.filter(row => row.instrument === symbol) };

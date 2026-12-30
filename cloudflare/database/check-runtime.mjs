@@ -426,6 +426,23 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
     for (const job of ["telegram","btc7875"]) assert.equal(rows.includes(job), slot === 1);
     for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
   }
+  await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner) VALUES ('consensus','cloudflare'),('aoying-okx','cloudflare')`);
+  const calls = [], extra = Promise.withResolvers();
+  const ctx = {exports:{Collector:{async execute(job, slot, retry, primaryDone) {
+    if (job === "aoying-okx") {
+      calls.push("primary");
+      await primaryDone();
+      await extra.promise;
+      calls.push("extra");
+    } else if (job === "consensus") {
+      calls.push("consensus");
+      extra.resolve();
+    }
+  }}}};
+  await worker.scheduled({cron:"* * * * *", scheduledTime:60000},
+    {...env, FAST_POSITION_ACCOUNTS:"aoying-okx", FAST_POSITION_SECONDS:"20"}, ctx);
+  assert.deepEqual(calls,["primary","consensus","extra"]);
+  await client.query(st`DELETE FROM cf_jobs WHERE job IN ('consensus','aoying-okx')`);
 });
 
 test("Worker polls send one Telegram and one webhook alert for a committed position change", async () => withD1(client, async () => {
@@ -755,7 +772,10 @@ test("an OKX commit immediately dispatches through the private binding and an un
     env:{COLLECTOR_MODE:"production",DATABASE_BACKEND:"d1",D1_COLLECTOR:collectorDatabase(binding),PRIVATE_API:api},
     ctx:{waitUntil:promise => pending.push(promise)},
   });
+  const requests = [];
+  let elapsed;
   t.mock.method(globalThis,"fetch",async (url,init) => {
+    if (url.includes("public-current-subpositions") && elapsed !== undefined) requests.push(elapsed);
     if (url.includes("public-current-subpositions")) return Response.json({code:"0", data:[
       {instId:"ZEC-USDT-SWAP",subPosId:"1",posSide:"long",subPos:"0.01",ccy:"USDT",margin:"5",openAvgPx:"10",lever:"5"},
     ]});
@@ -771,13 +791,40 @@ test("an OKX commit immediately dispatches through the private binding and an un
   assert.equal(pending.length,1);
   await Promise.all(pending);
   assert.ok(messages.some(m => m.markdown?.text.includes("【DT】") && m.markdown.text.includes("新开头仓")));
+  const [receipt] = await client.query(st`SELECT d.event->>'detectedAt' AS detected, d.event->>'acceptedAt' AS accepted,
+    d.occurred_at AS sampled FROM notification_deliveries d JOIN notification_channels c ON c.id=d.channel_id
+    WHERE c.chat_id=${chat} AND d.finished AND c.provider='dingtalk'`);
+  assert.ok(Date.parse(receipt.detected) >= Date.parse(receipt.sampled));
+  assert.ok(Date.parse(receipt.accepted) >= Date.parse(receipt.detected));
   for (const id of [chat,"-1001234567890"]) assert.ok(messages.some(m => String(m.chat_id)===id && m.text.includes("新开头仓")));
   assert.equal((await client.query(st`SELECT feed_key FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'`)).length,0);
   const count=messages.length;
   await api.positions(key);
   assert.equal(messages.length,count);
   const prior=await withD1(client,()=>traderProgress(profile));
-  const readOnly = {query: client.query, batch: () => assert.fail("stable fast sample wrote D1")};
+  const readOnly = {query: () => assert.fail("stable sample queried D1"), batch: () => assert.fail("stable fast sample wrote D1")};
   const extra=await withD1(readOnly,()=>collectTrader(profile,prior,()=>assert.fail("duplicate dispatch"),true));
   assert.ok(extra.unchanged);
+  const delays = [], clock = Date.now();
+  elapsed = 0;
+  t.mock.method(Date, "now", () => clock + elapsed);
+  const originalScheduler = globalThis.scheduler;
+  globalThis.scheduler = {wait: async delay => { delays.push(delay); elapsed += delay; }};
+  t.after(() => { if (originalScheduler) globalThis.scheduler = originalScheduler; else delete globalThis.scheduler; });
+  await client.query(st`UPDATE cf_jobs SET slot=-1 WHERE job=${key}`);
+  const store = collector.env.D1_COLLECTOR;
+  const writes = [];
+  collector.env.D1_COLLECTOR = {
+    query: stmt => {
+      if (!stmt.text.trim().startsWith("SELECT")) writes.push([elapsed,stmt.text.trim().split(/\s+/)[1]]);
+      return store.query(stmt);
+    },
+    batch: list => { writes.push([elapsed,"batch"]); return store.batch(list); },
+  };
+  Object.assign(collector.env,JSON.parse(readFileSync(new URL("../collector/wrangler.jsonc",import.meta.url),"utf8")).vars);
+  assert.equal(await collector.execute(key,Math.round(clock/60000)),"fresh");
+  assert.deepEqual(delays,[20000,20000]);
+  assert.deepEqual(requests,[0,20000,40000]);
+  assert.deepEqual(writes,[[0,"cf_jobs"],[0,"batch"],[40000,"cf_jobs"]]);
+  assert.equal(pending.length,1);
 });
