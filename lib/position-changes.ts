@@ -1,4 +1,6 @@
-import { decimal, isoTime, timeMs, type ChangesPage, type Holding, type Position, type PositionChange, type Reading, type Snapshot, type State } from "./model.ts";
+import { decimal, isoTime, timeMs, type ChangesPage, type CopyTrade, type Holding, type Position, type PositionChange, type Reading, type Snapshot, type State } from "./model.ts";
+import type { Period, TradeBook } from "./copy-trades.ts";
+import { matchWindowMs } from "./position-lifecycle.ts";
 
 export type HoldingsReport = { id: string; at: number; holdings: Holding[] };
 
@@ -65,7 +67,11 @@ function parseBinanceReport(raw: unknown): (HoldingsReport & { snapshot: Snapsho
 }
 
 type SourceRow = { id?: unknown; type?: unknown; text?: unknown };
-type ReportsPage = { positions: SourceRow[]; positionHasMore?: boolean; status: string; lastSyncAt: string; syncOnline?: boolean };
+type ReportsPage = {
+  positions: SourceRow[]; positionHasMore?: boolean; positionTotal?: number;
+  status: string; lastSyncAt: string; syncOnline?: boolean;
+  binanceAccount?: { source?: string; portfolioId?: string };
+};
 
 export function reportsPage(raw: unknown): ReportsPage {
   const data = raw as ReportsPage | null;
@@ -140,6 +146,46 @@ export function binanceArchivePage(data: ReportsPage, offset: number) {
       return report ? [report.snapshot] : [];
     }),
   };
+}
+
+// An offline message relay can only be corroborated over the entire visible signal window.
+export function confirmsSignalHistory(signals: ChangesPage, book: TradeBook) {
+  const rows = [...signals.changes].sort((a, b) => b.at - a.at);
+  if (signals.incomplete || !rows.length || !book.completePeriods || !book.trades.length) return false;
+  const start = rows.at(-1)!.at - matchWindowMs;
+  if (!Number.isSafeInteger(book.orderTotal) || book.orderTotal! < book.trades.length) return false;
+  if (book.trades.length !== book.orderTotal && book.trades.at(-1)!.at >= start) return false;
+  const orders = book.trades.filter(t => t.at >= start);
+  const closes = book.periods.filter(p => p.closedAt && p.closedAt >= start);
+  const used = new Set<CopyTrade | Period>();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.at > book.checkedAt || row.kind === "leverage") return false;
+    // A relay can report part of an order before Binance publishes its final execution.
+    let first = row;
+    while (row.kind === "add" || row.kind === "reduce") {
+      const older = rows[i + 1];
+      if (!older || older.kind !== row.kind || older.instrument !== row.instrument || older.side !== row.side ||
+          older.unit !== row.unit || older.after !== first.before || row.at - older.at > 2 * matchWindowMs) break;
+      first = older;
+      i++;
+    }
+    const fills = orders.filter(t => t.at <= row.at && t.at >= first.at - matchWindowMs &&
+      t.instrument === row.instrument && t.side === row.side && t.unit === row.unit && t.increase === (row.after > row.before));
+    if (!fills.length || fills.some(t => used.has(t))) return false;
+    // The relay rounds both endpoints to two decimals, including multi-order changes.
+    const quantity = fills.reduce((sum, t) => sum + t.quantity, 0);
+    const delta = Math.abs(row.after - first.before);
+    if (!Number.isFinite(quantity) || Math.abs(quantity - delta) >= Math.min(0.01, delta * 0.01)) return false;
+    for (const t of fills) used.add(t);
+    if (row.kind === "close") {
+      const settled = closes.filter(p => p.instrument === row.instrument && p.side === row.side &&
+        p.closedAt! <= row.at && row.at - p.closedAt! <= matchWindowMs);
+      if (settled.length !== 1 || used.has(settled[0])) return false;
+      used.add(settled[0]);
+    }
+  }
+  return used.size === orders.length + closes.length;
 }
 
 export function closedSignalsPage(data: ReportsPage, offset: number) {

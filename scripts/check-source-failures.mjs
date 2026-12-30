@@ -8,6 +8,8 @@ import { GET as health } from "../app/api/health/route.ts";
 import { traderCheckMaxAge } from "../lib/trader-archive.ts";
 import { positionAgeMs } from "../lib/qwer.ts";
 import { applyFeedPage } from "../lib/feed-page.ts";
+import { collectBinanceArchive } from "../lib/upstream.ts";
+import { withD1 } from "../lib/d1.ts";
 
 const now = Date.UTC(2026, 0, 1);
 const stamp = (age = 0) => new Date(now - age).toISOString();
@@ -118,6 +120,49 @@ test("No trade book or cached changes returns 503, never an empty success", asyn
     assert.equal(response.headers.has("CDN-Cache-Control"), false);
     assert.equal((await response.json()).snapshot, null);
   }
+});
+
+test("offline Aoying relay requires a fresh matching book, complete orders and settlements", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const portfolioId = profiles.find(p => p.key === "aoying-binance").url.split("/").at(-1);
+  const signal = (id, time, action, size) => ({ id, type: "position",
+    text: `熬鹰交易信号\n注意，${action}\n币种：BTCUSDT 永续\n方向：做空\n${size}\n更新时间：2025-12-31 ${time} UTC+8` });
+  const page = { status: "ok", syncOnline: false, lastSyncAt: stamp(3600000), positionHasMore: false,
+    binanceAccount: { source: "aoying-binance", portfolioId }, positionTotal: 3, positions: [
+      signal(3, "19:00:00", "平仓", "平仓数量：5 BTC"),
+      signal(2, "18:02:00", "加仓", "原仓位：3 BTC\n现仓位：5 BTC"),
+      signal(1, "18:00:00", "加仓", "原仓位：2 BTC\n现仓位：3 BTC"),
+    ] };
+  const at = Date.parse("2025-12-31T11:00:00Z");
+  const fill = { instrument: "BTCUSDT", side: "short", unit: "BTC", at: at-5000, increase: false, quantity: 5 };
+  const trades = [fill, { ...fill, at: at-3500000, increase: true, quantity: 2.997 }];
+  const periods = [{ instrument: fill.instrument, side: fill.side, closedAt: fill.at }];
+  const book = { checkedAt: now-60000, orderTotal: 2, portfolioId, trades, periods, completePeriods: true };
+  let relay = page;
+  t.mock.method(globalThis, "fetch", async () => Response.json(relay));
+  const read = (changes = {}, state = "fresh") => withD1({ async query({ params }) {
+    assert.deepEqual(params, ["copy-trades/aoying-binance"]);
+    return [{ packet: { state, snapshot: { ...book, ...changes } }, valid: 0 }];
+  } }, () => collectBinanceArchive());
+  const verified = await read();
+  assert.equal(verified.state, "fresh");
+  assert.equal(verified.verifiedAt, stamp(60000));
+  assert.equal(verified.snapshot.updatedAt, page.lastSyncAt);
+  assert.deepEqual(verified.snapshot.positions.map(p => p.id), ["signal:3"]);
+  assert.equal(verified.signals.changes.length, 3);
+  for (const change of [{ portfolioId: "other" }, { checkedAt: now-traderCheckMaxAge }, { checkedAt: now+1 },
+    { trades: [] }, { orderTotal: 3 }, { completePeriods: false }, { periods: [] }, { periods: [...periods, ...periods] },
+    { orderTotal: 3, trades: [{ ...fill, at: now-90000 }, ...trades] }, { trades: [fill, { ...trades[1], quantity: 2 }] }]) {
+    assert.equal((await read(change)).state, "stale", JSON.stringify(change));
+  }
+  assert.equal((await read({}, "stale")).state, "stale");
+  for (const change of [{ status: "delayed" }, { positionTotal: 4 }, { positionHasMore: true },
+    { positions: [page.positions[0], page.positions[1], { type: "position", text: "熬鹰交易信号\n?" }] }]) {
+    relay = { ...page, ...change };
+    assert.equal((await read()).state, "stale");
+  }
+  relay = { ...page, syncOnline: true };
+  assert.equal((await read({}, "stale")).state, "fresh");
 });
 
 test("collector health identifies each missing or overdue book and independently checks Binance histories", async t => {

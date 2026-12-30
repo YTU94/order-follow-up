@@ -1,7 +1,7 @@
 import type { Profile } from "./catalog.ts";
 import { db } from "./db.ts";
 import { d1, d1Json, statement as st } from "./d1.ts";
-import { timeMs, type ChangesPage, type Position, type Reading, type Snapshot, type Source } from "./model.ts";
+import { timeMs, type ChangesPage, type Position, type Reading, type Snapshot } from "./model.ts";
 import { compareHoldings } from "./position-changes.ts";
 import { hasHistory } from "./site.ts";
 import { quantities } from "./telegram/events.ts";
@@ -129,6 +129,7 @@ async function readHistory(profile: Profile, batch: Batch, cursor?: string) {
   }
   return {
     source: page.snapshot.source, cursor: page.snapshot.nextCursor, updatedAt: page.snapshot.updatedAt,
+    checkedAt: "verifiedAt" in page && typeof page.verifiedAt === "string" ? page.verifiedAt : new Date().toISOString(),
     stale: page.state === "stale", incomplete: "signals" in page && Boolean(page.signals.incomplete),
   };
 }
@@ -142,7 +143,7 @@ async function collectHistory(profile: Profile, batch: Batch, previous: TraderAr
     const head = await readHistory(profile, batch);
     const sameSource = previous?.source === head.source;
     history = {
-      source: head.source, updatedAt: head.updatedAt, checkedAt: new Date().toISOString(), state: head.stale ? "stale" : "fresh",
+      source: head.source, updatedAt: head.updatedAt, checkedAt: head.checkedAt, state: head.stale ? "stale" : "fresh",
       cursor: sameSource ? previous.cursor ?? head.cursor : head.cursor,
       ready: Boolean(sameSource && previous.ready), incomplete: head.incomplete,
     };
