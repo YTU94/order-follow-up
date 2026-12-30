@@ -172,6 +172,12 @@ export function AdminDashboard({ links }: { links: Record<string, string> }) {
             text={tg.channelEnabled ? (en ? "Enabled" : "已启用") : (en ? "Disabled" : "未启用")} />}</h2>
           {tg && <p>{tg.channelId ?? "—"} · {en ? "Last push " : "最近推送 "}{time(tg.lastPushAt)}</p>}
           {tg?.lastError && <p className="admin-issue">{tg.lastError}</p>}
+          {tg?.boardStatus && <p className={["ok", "pending", "disabled"].includes(tg.boardStatus) ? undefined : "admin-issue"}>
+            {en ? "Pinned board" : "置顶看板"} · {tg.boardStatus === "ok" ? (en ? "Active" : "正常") :
+              tg.boardStatus === "disabled" ? (en ? "Disabled" : "未启用") : tg.boardStatus === "pending" ? (en ? "Pending" : "待首次更新") :
+              tg.boardStatus === "overdue" ? (en ? "Overdue" : "更新超时") : tg.boardStatus}
+            {" · "}{en ? "Last update " : "最近更新 "}{time(tg.boardUpdatedAt)}
+          </p>}
           <div className="admin-actions">
             <button className="button" disabled={!!busy} onClick={() => run("dry-run")}>Dry-Run</button>
             <button className="button" disabled={!!busy || !writable} onClick={() => run("send")}>{en ? "Send test" : "发送测试"}</button>

@@ -245,6 +245,14 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
       localStorage.removeItem("pw.watch.last");
     } catch {}
     function openLegacyLink() {
+      if (trader && !initialQuery) {
+        let asset;
+        try { asset = decodeURIComponent(window.location.hash.slice(1)); } catch { return; }
+        if (/^[A-Z0-9_\p{Script=Han}-]{1,48}$/u.test(asset)) {
+          setQuery(asset);
+          return;
+        }
+      }
       if (view === "overview" && window.location.hash === "#changes") {
         window.location.replace(traderHref(selected.key, "changes", initialQuery) + "#changes");
         return;
@@ -264,7 +272,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     openLegacyLink();
     window.addEventListener("hashchange", openLegacyLink);
     return () => window.removeEventListener("hashchange", openLegacyLink);
-  }, [selected.key, view, initialQuery]);
+  }, [selected.key, view, initialQuery, trader]);
 
   const signalHistory = history && selected.key === "aoying-binance";
   const periods = binanceHistory ? [7, 30, 90, 0] : !archivedHistory && (detected || signalHistory) ? [7, 30] : [7, 30, 90];

@@ -26,7 +26,8 @@ async function readHealth(sql: D1, env: AdminEnv, now: number) {
   const [tasks, gate, channel, ...feeds] = await sql.batch([
     st`SELECT job,owner,slot,leased_until,state,finished_at FROM cf_jobs ORDER BY job`,
     st`SELECT accepting_writes FROM d1_cutover WHERE id=1`,
-    st`SELECT collected_at,packet->>'access' AS access,packet->>'lastPushAt' AS pushed,packet->>'lastError' AS error
+    st`SELECT collected_at,packet->>'access' AS access,packet->>'lastPushAt' AS pushed,packet->>'lastError' AS error,
+      packet->>'$.board.updatedAt' AS board_updated,packet->>'$.board.error' AS board_error
       FROM watch_feed WHERE feed_key=${channelId ? channelKey(channelId) : ""}`,
     ...minuteJobs.map(key => st`SELECT packet->>'$.current.state' AS state,packet->>'$.current.snapshot.updatedAt' AS updated,
       packet->'$.current.snapshot.positions' AS positions FROM watch_feed WHERE feed_key=${jobKey(key)}`),
@@ -47,8 +48,12 @@ async function readHealth(sql: D1, env: AdminEnv, now: number) {
       lagSeconds, status, openPositionCount: valid ? positions.filter(p => p.closedAt == null && p.quantity !== 0).length : null, lastError };
   });
   const tg = channel.results[0];
-  let channelEnabled = false;
-  try { channelEnabled = !!channelSettings(env); } catch { /* Keep the rest of the dashboard available. */ }
+  let settings;
+  try { settings = channelSettings(env); } catch { /* Keep the rest of the dashboard available. */ }
+  const channelEnabled = !!settings;
+  const boardUpdatedAt: string | null = tg?.board_updated ?? null;
+  const boardStatus: string = !settings?.board ? "disabled" : tg?.board_error ?? (!boardUpdatedAt ? "pending" :
+    Date.parse(boardUpdatedAt) >= now - 32 * 60000 ? "ok" : "overdue");
   const lastError = !channelEnabled ? (env.TG_CHANNEL_ENABLED === "true" ? "invalid_configuration" : null) :
     !tg ? "missing_baseline" : tg.access !== "ready" ? tg.access || "access_unknown" :
     !(Date.parse(tg.collected_at) >= now - 180000) ? "tick_overdue" : tg.error;
@@ -56,7 +61,7 @@ async function readHealth(sql: D1, env: AdminEnv, now: number) {
     checkedAt: new Date(now).toISOString(), accounts, jobs,
     missingJobs: recurring.filter(key => !jobs.some(row => row.job === key)),
     d1_cutover: { accepting_writes: gate.results[0]?.accepting_writes === 1 },
-    telegram: { channelEnabled, channelId, lastPushAt: tg?.pushed ?? null, lastError },
+    telegram: { channelEnabled, channelId, lastPushAt: tg?.pushed ?? null, lastError, boardUpdatedAt, boardStatus },
   };
 }
 

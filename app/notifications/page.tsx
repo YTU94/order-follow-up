@@ -13,9 +13,10 @@ export const metadata: Metadata = {
 };
 
 export default async function NotificationsPage({ searchParams }: {
-  searchParams: Promise<{ target?: string | string[] }>;
+  searchParams: Promise<{ target?: string | string[]; trader?: string | string[] }>;
 }) {
-  const { target } = await searchParams;
-  const initial = subscriptionTargets.find(item => item.slug === target)?.slug;
+  const { target, trader } = await searchParams;
+  const initial = subscriptionTargets.find(item => item.slug === target)?.slug ??
+    subscriptionTargets.find(item => item.kind === "trader" && item.slug === trader)?.slug;
   return <NotificationSettings key={initial} targets={subscriptionTargets} initial={initial} />;
 }
