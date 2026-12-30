@@ -34,8 +34,9 @@ export async function observe(profile: Profile, webhooks: boolean, follows: bool
   const exits = follows ? followExitEvents(events) : [];
   if (sqlite) {
     const at = d1Timestamp(updatedAt), expected = prior?.observed_at ?? null;
+    const hooks = !webhooks ? [] : diff?.detectedAt ? events.map(e => ({ ...e, detectedAt: diff.detectedAt })) : events;
     const results = await sqlite.batch([
-      ...(events.length ? enqueueD1(telegramEvents(events),webhooks ? events : [],exits,{account:profile.key,at:expected}) : []),
+      ...(events.length ? enqueueD1(telegramEvents(events),hooks,exits,{account:profile.key,at:expected}) : []),
       st`INSERT INTO telegram_observations(account,observed_at,source,holdings)
         SELECT ${profile.key},${at},${source},${marketJson(holdings)}
         WHERE (SELECT observed_at FROM telegram_observations WHERE account=${profile.key}) IS ${expected}

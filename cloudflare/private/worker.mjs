@@ -126,12 +126,12 @@ async function dispatch(sender, telegram, webhooks, exits) {
 
 async function flushDiffs(env, sender) {
   const sql = d1();
-  const rows = await sql.query(st`SELECT feed_key,packet FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
+  const rows = await sql.query(st`SELECT feed_key,packet,collected_at FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
     AND EXISTS (SELECT 1 FROM cf_jobs WHERE job='telegram' AND owner='cloudflare')
     AND EXISTS (SELECT 1 FROM d1_cutover WHERE id=1 AND accepting_writes=1)
     ORDER BY collected_at LIMIT 20`);
   if (!rows.length) return;
-  const diffs = rows.map(row => d1Json(row.packet));
+  const diffs = rows.map(row => ({ ...d1Json(row.packet), detectedAt: row.collected_at }));
   const [channel, subscribers] = await Promise.allSettled([
     (async () => {
       const settings = channelSettings(env);

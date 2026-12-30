@@ -177,9 +177,11 @@ export async function collectTrader(profile: Profile, previous?: TraderArchivePr
   const historyTask = !fast && hasHistory(profile) ? collectHistory(profile, historyBatch, baseline.history) : undefined;
   const current = retainedCurrent(await collectPositions(profile, "current"), baseline.current);
   const prior = baseline.current.snapshot;
-  if (fast && (current.state !== "fresh" || !prior || current.snapshot.source !== prior.source ||
-      signature(current.snapshot.positions) === signature(prior.positions))) {
-    return { saved: false, unchanged: true, current: current.state, history: baseline.history?.state };
+  if (fast) {
+    const comparable = current.state === "fresh" && prior && current.snapshot.source === prior.source;
+    if (!comparable || signature(current.snapshot.positions) === signature(prior.positions)) {
+      return { saved: false, unchanged: !!comparable, current: current.state, history: baseline.history?.state };
+    }
   }
   const diff = saveCurrent(profile, batch, current, baseline.current);
   const checkedAt = new Date().toISOString();

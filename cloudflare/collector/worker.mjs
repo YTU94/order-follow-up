@@ -19,6 +19,11 @@ function enabled(env) {
       env.CF_COLLECTOR_DATABASE_URL === process.env.DATABASE_URL);
 }
 
+function fastInterval(env, job) {
+  const seconds = Number(env.FAST_POSITION_SECONDS ?? 30);
+  return [20, 30].includes(seconds) && env.FAST_POSITION_ACCOUNTS?.split(",").some(key => key.trim() === job) ? seconds : 0;
+}
+
 async function supplement(profile, slot) {
   const owns = () => supplementOwned(profile, slot);
   try {
@@ -36,7 +41,7 @@ export class Collector extends WorkerEntrypoint {
     return this.execute(key, Math.floor(Date.now() / 60000), true);
   }
 
-  async execute(job, slot, retry = false) {
+  async execute(job, slot, retry = false, primaryDone) {
     if (!enabled(this.env)) throw Error("Invalid collector configuration");
     return useDatabase(this.env, () => scope.run(new Map(), () => runJob(d1() ? null : db(), job, slot, async () => {
       if (job === "consensus" && d1()) return trackConsensus(this.env, slot);
@@ -81,9 +86,9 @@ export class Collector extends WorkerEntrypoint {
       if (primary.status === "rejected") throw primary.reason;
       const result = primary.value;
       if (!result.saved) return "conflict";
-      const interval = Number(this.env.FAST_POSITION_SECONDS ?? 30);
-      const fast = this.env.FAST_POSITION_ACCOUNTS?.split(",").some(key => key.trim() === job);
-      if (!retry && dispatch && fast && profile.okxCode && [20,30].includes(interval)) {
+      const interval = fastInterval(this.env, job);
+      if (!retry && dispatch && interval && profile.okxCode) {
+        await primaryDone?.();
         // Reuse the minute lease. Each extra sample needs a fresh request cache, not another history refresh.
         for (let offset = interval; offset < 50; offset += interval) {
           const delay = started + offset * 1000 - Date.now();
@@ -95,7 +100,9 @@ export class Collector extends WorkerEntrypoint {
           if (!active) break;
           const prior = await traderProgress(profile);
           if (!prior) break;
-          await scope.run(new Map(), () => collectTrader(profile, prior, dispatch, true));
+          const sampled = await scope.run(new Map(), () => collectTrader(profile, prior, dispatch, true));
+          console.info({ event: "fast_position_sample", job, started, offset, at: Date.now(),
+            state: sampled.current, unchanged: sampled.unchanged === true, saved: sampled.saved });
         }
       }
       if (hasHistory(profile) && result.history !== "fresh") return "history_delayed";
@@ -137,8 +144,19 @@ export default {
       if (d1()) due.push("consensus");
       return selectJobs(due, initial);
     });
-    const results = await Promise.allSettled(tasks.filter(t => t.job !== "consensus").map(({ job }) => ctx.exports.Collector.execute(job, slot)));
-    if (tasks.some(t => t.job === "consensus")) await ctx.exports.Collector.execute("consensus", slot);
+    // Consensus has a 55s slot deadline. Wait for primary commits, keeping the extra samples alive independently.
+    const consensus = tasks.some(t => t.job === "consensus");
+    const primary = [];
+    const running = tasks.filter(t => t.job !== "consensus").map(({ job }) => {
+      const first = consensus && fastInterval(env, job) ? Promise.withResolvers() : null;
+      const task = ctx.exports.Collector.execute(job, slot, false, first ? () => first.resolve() : undefined);
+      primary.push(first ? Promise.race([task, first.promise]) : task);
+      return task;
+    });
+    if (consensus) {
+      running.push(Promise.allSettled(primary).then(() => ctx.exports.Collector.execute("consensus", slot)));
+    }
+    const results = await Promise.allSettled(running);
     if (results.some(r => r.status === "rejected")) throw Error("Collection incomplete");
   },
 };
