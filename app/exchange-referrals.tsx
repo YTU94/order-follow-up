@@ -8,6 +8,7 @@ import { buildExchangeTradeUrl, exchangeContract, referralCodes } from "../lib/e
 import type { FollowPlatform } from "../lib/position-follow";
 import { exchangeRegistrationHref } from "../lib/site";
 import { useLanguage } from "./language";
+import { SupportButton } from "./support";
 
 const names = { okx: "OKX", binance: "币安" };
 
@@ -83,5 +84,6 @@ export function ExchangeReferrals({ trader }: { trader: string }) {
     </ul>
     <ReferralNote />
     <p className="referral-status" role="status">{copied && (copied.success ? copied.code + " " + t("已复制") : t("复制失败，可手动选中邀请码。"))}</p>
+    <SupportButton source="register_card" />
   </section>;
 }

@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Topic } from "../../lib/topics";
 import { timeText } from "../feed-ui";
 import { useLanguage } from "../language";
+import { SupportButton } from "../support";
 
 const providers = {
   feishu: { name: ["飞书", "Feishu"], example: "https://open.feishu.cn/open-apis/bot/v2/hook/…" },
@@ -24,7 +25,7 @@ const services = Object.keys(providers) as Provider[];
 type Channel = { notifyLifecycle?: boolean; notifyPositionChange?: boolean; id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
   lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
 type Session = { signedIn: boolean; channels: Channel[]; loginPending?: boolean };
-type Feedback = { text: readonly [string, string]; success?: boolean };
+type Feedback = { text: readonly [string, string]; success?: boolean; saved?: boolean };
 
 const errors: Record<string, Feedback["text"]> = {
   invalid_input: ["请核对监控对象、变动阈值和密钥。", "Check the target, threshold and secret."],
@@ -174,7 +175,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     if (!result) return;
     edit(provider, result);
     setSession(result);
-    setFeedback({ text: ["通知设置已保存。", "Notification settings saved."], success: true });
+    setFeedback({ text: ["通知设置已保存。", "Notification settings saved."], success: true, saved: true });
   }
 
   async function remove(id: string) {
@@ -235,7 +236,9 @@ export default function NotificationSettings({ targets, initial }: { targets: re
         </div>)}
       </nav>
       {feedback && <p className={`notification-feedback${feedback.success ? " success" : ""}`}
-        ref={notice} tabIndex={-1} role={feedback.success ? "status" : "alert"}>{say(...feedback.text)}</p>}
+        ref={notice} tabIndex={-1} role={feedback.success ? "status" : "alert"}>{say(...feedback.text)}
+        {feedback.saved && <SupportButton source="notify_toast" />}
+      </p>}
 
       <div className="notification-grid">
         <section className="panel notification-panel" aria-labelledby="notification-editor-title">

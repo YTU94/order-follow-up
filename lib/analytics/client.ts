@@ -1,6 +1,7 @@
 "use client";
 
 import type { FollowPlatform } from "../position-follow.ts";
+import type { SupportMethod } from "../support.ts";
 
 type Fields = {
   account?:string; channel?:string; target?:string; entry?:string;
@@ -10,7 +11,11 @@ export type ReportContext =
   | { location: "consensus_modal"; symbol: string }
   | { location: "account_positions" | "account_performance"; trader: string }
   | { location: "position_row" | "change_row"; trader: string; symbol: string };
+export type SupportSource = "sidebar" | "mobile_menu" | "register_card" | "report_toast" | "notify_toast";
 type Action =
+  | { event: "donate_modal_open"; source: SupportSource }
+  | { event: "donate_method_switch"; method: SupportMethod }
+  | { event: "donate_action"; method: SupportMethod; action: "save_qr" | "copy_id" | "copy_address" | "zoom_qr" }
   | { event: "switch_trader"; trader: string; exchange?: FollowPlatform }
   | { event: "consensus_drilldown" | "copy_consensus_summary"; symbol: string }
   | ({ event: "generate_report" } & ReportContext)

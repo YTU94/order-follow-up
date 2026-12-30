@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { device, parseEvents, identify, preference } from "../lib/analytics/server.ts";
 import { choiceKey, setActive, trackEvent, usageHeaders } from "../lib/analytics/client.ts";
+import { support, supportOptions } from "../lib/support.ts";
+
+test("donation methods honor switches and show only configured USDT networks", () => {
+  const config = structuredClone(support);
+  config.binancePay.enabled = config.okxPay.enabled = true;
+  config.usdtChains = [{ network: "BEP20", address: "" }, { network: "TRC20", address: "   " }];
+  assert.deepEqual(supportOptions(config), { methods: ["binance_pay", "okx_pay"], chains: [] });
+  config.binancePay.enabled = false;
+  config.usdtChains[1].address = " example ";
+  assert.deepEqual(supportOptions(config), { methods: ["okx_pay", "usdt_chain"], chains: [{ network: "TRC20", address: "example" }] });
+  config.okxPay.enabled = false;
+  config.usdtChains = [];
+  assert.deepEqual(supportOptions(config).methods, []);
+});
 
 function telemetryBrowser(t) {
   const sendBeacon = t.mock.fn(() => true);
@@ -50,6 +64,21 @@ test("exchange actions and trader switches share the anonymous default and honor
     assert.equal(body.type, "application/json");
     assert.deepEqual(JSON.parse(await body.text()), { ...expected[index], path: "/history", lang: "en" });
   }
+});
+
+test("donation clicks require consent and never include the page query", async t => {
+  const { sendBeacon, storage } = telemetryBrowser(t);
+  const actions = [
+    { event: "donate_modal_open", source: "register_card" },
+    { event: "donate_method_switch", method: "usdt_chain" },
+    { event: "donate_action", method: "usdt_chain", action: "copy_address" },
+  ];
+  for (const value of ["", "accept", "reject", "exclude"]) {
+    storage.set(choiceKey, value);
+    for (const action of actions) trackEvent(action);
+  }
+  const bodies = await Promise.all(sendBeacon.mock.calls.map(async call => JSON.parse(await call.arguments[1].text())));
+  assert.deepEqual(bodies, actions.map(action => ({ ...action, path: "/history", lang: "en" })));
 });
 
 test("a refused, missing or throwing beacon falls back once to a keepalive POST", async t => {

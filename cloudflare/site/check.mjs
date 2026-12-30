@@ -127,6 +127,12 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
     { event: "tg_subscribe_click", location: "empty_position", trader: "shuangfantian" },
     { event: "tg_subscribe_click", location: "consensus_card" },
     { event: "tg_subscribe_click", location: "sidebar" },
+    ...["sidebar", "mobile_menu", "register_card", "report_toast", "notify_toast"].map(source => ({ event: "donate_modal_open", source })),
+    ...["binance_pay", "okx_pay", "usdt_chain"].map(method => ({ event: "donate_method_switch", method })),
+    { event: "donate_action", method: "binance_pay", action: "save_qr" },
+    { event: "donate_action", method: "okx_pay", action: "zoom_qr" },
+    { event: "donate_action", method: "okx_pay", action: "copy_id" },
+    { event: "donate_action", method: "usdt_chain", action: "copy_address" },
   ];
   for (const action of actions) await post(JSON.stringify({ ...page, ...action }));
   const good = JSON.stringify({ ...page, ...actions[1] });
@@ -139,6 +145,12 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
   await post(good, {}, { TELEMETRY_LIMIT: { limit: async () => ({ success: false }) } });
   for (const body of ["{", "null", "[]", "true", "{}"]) await post(body);
   for (const invalid of [{ event: "view" }, { event: "switch_trader", trader: "unknown" },
+    { event: "donate_modal_open", source: "unknown" },
+    { event: "donate_method_switch", method: "wallet" },
+    { event: "donate_action", method: "usdt_chain", action: "copy_id" },
+    { event: "donate_action", method: "okx_pay", action: "copy_address" },
+    { event: "donate_action", method: "binance_pay", action: "copy_id", payId: "private" },
+    { event: "donate_action", method: "usdt_chain", action: "copy_address", address: "private" },
     { event: "generate_report", location: "position_row" }, { event: "tg_subscribe_click", location: "private" },
     { event: "tg_subscribe_click", location: "empty_position" },
     { event: "tg_subscribe_click", location: "sidebar", trader: "sky" },
