@@ -38,14 +38,16 @@ test("canonical is unique and absolute, metadata is present and pages allow inde
   assert.throws(() => checkPage(page(home), home, null, { BING_SITE_VERIFICATION: key }));
 });
 
-test("legacy redirect preserves repeated parameters, noindex cannot hide wrong targets or errors", () => {
-  const path = "/trader/shuangfantian?a=1&a=2";
-  const response = (status, location, tag) => new Response(null, { status, headers: { location, "X-Robots-Tag": tag } });
-  assert.match(checkLegacy(response(301, siteUrl + path, "noindex, nofollow"), path), /301.*noindex/);
-  assert.match(checkLegacy(response(200, "", "noindex"), path), /noindex/);
-  assert.throws(() => checkLegacy(response(301, home, "noindex"), path));
-  assert.throws(() => checkLegacy(response(503, "", "noindex"), path));
-  assert.throws(() => checkLegacy(response(302, siteUrl + path, ""), path));
+test("migration requires an exact 301 without a robots header", () => {
+  const path = "/trader/shuangfantian?a=1&a=A%2BB";
+  const location = siteUrl + path;
+  assert.match(checkLegacy(Response.redirect(location, 301), path), /301/);
+  assert.throws(() => checkLegacy(Response.redirect(location.split("?")[0], 301), path), /参数/);
+  assert.throws(() => checkLegacy(Response.redirect(location, 302), path), /302/);
+  for (const status of [200, 301, 503]) {
+    const headers = { location, "X-Robots-Tag": "noindex, nofollow" };
+    assert.throws(() => checkLegacy(new Response(null, { status, headers }), path), status === 301 ? /X-Robots-Tag/ : /HTTP/);
+  }
 });
 
 test("IndexNow submits the public key file and same-host URLs only", () => {

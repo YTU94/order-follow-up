@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import vercel from "../vercel.json" with { type: "json" };
+import { canonicalResponse, legacyHost } from "../lib/canonical.ts";
 import { pageMetadata } from "../lib/page-metadata.ts";
 import { profiles, channels, traderProfile } from "../lib/catalog.ts";
 import { dashboardMetadata, defaultProfile, pageHref, positionLabel, traderHref, siteUrl } from "../lib/site.ts";
@@ -9,13 +10,23 @@ import { topics, topicText, topicPath, topicProfiles } from "../lib/topics.ts";
 import { english } from "../lib/english.ts";
 import { tradingStyle } from "../lib/trader-stats.ts";
 
-test("the retired Vercel deployment sets noindex on the redirect itself and serves a local robots file", () => {
+test("only Vercel branch previews add noindex to the static redirect", () => {
   assert.equal(vercel.git.deploymentEnabled, false);
   assert.equal(readFileSync(new URL("../" + vercel.outputDirectory + "/robots.txt", import.meta.url), "utf8").trim(),
     "User-agent: *\nDisallow: /");
-  const redirect = vercel.routes.find(route => route.status === 301);
+  const [robots, preview, redirect] = vercel.routes;
+  assert.deepEqual(robots.has, [{ type: "host", value: legacyHost }]);
+  assert.match("/robots.txt", new RegExp("^" + robots.src + "$"));
+  assert.equal(robots.status, 301);
+  assert.deepEqual(robots.headers, { Location: siteUrl + "/robots.txt" });
+  const branch = new RegExp("^" + preview.has[0].value + "$");
+  assert.equal(preview.has[0].type, "host");
+  assert.equal(branch.test(legacyHost), false);
+  assert.equal(branch.test("aoying-position-watch-git-feature-team.vercel.app"), true);
+  assert.equal(preview.headers["X-Robots-Tag"], "noindex, nofollow");
+  assert.equal(redirect.status, 301);
   const pattern = new RegExp("^" + redirect.src + "$");
-  assert.equal(redirect.headers["X-Robots-Tag"], "noindex, nofollow");
+  assert.equal(new Headers(redirect.headers).has("X-Robots-Tag"), false);
   assert.equal(pattern.test("/robots.txt"), false);
   for (const path of ["/", "/sitemap.xml", "/trader/shuangfantian"]) {
     const url = "https://linyi798.xyz" + path;
@@ -24,6 +35,15 @@ test("the retired Vercel deployment sets noindex on the redirect itself and serv
     assert.equal(meta.alternates.canonical, url);
     assert.equal(meta.openGraph.url, url);
   }
+});
+
+test("a preview environment protects generated deployment URLs without tagging the old production host", () => {
+  const url = new URL("https://aoying-position-watch-abc123-team.vercel.app/");
+  const preview = canonicalResponse(new Request(url), url, true);
+  assert.equal(preview.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  const old = canonicalResponse(new Request(url, { headers: { Host: legacyHost } }), url, true);
+  assert.equal(old.status, 301);
+  assert.equal(old.headers.has("X-Robots-Tag"), false);
 });
 
 test("trader paths identify accounts and share a canonical across exchanges", () => {
