@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import vercel from "../vercel.json" with { type: "json" };
 import { canonicalResponse, legacyHost } from "../lib/canonical.ts";
 import { pageMetadata } from "../lib/page-metadata.ts";
@@ -8,6 +8,8 @@ import { profiles, channels, traderProfile } from "../lib/catalog.ts";
 import { dashboardMetadata, defaultProfile, pageHref, positionLabel, traderHref, siteUrl } from "../lib/site.ts";
 import { topics, topicText, topicPath, topicProfiles } from "../lib/topics.ts";
 import { english } from "../lib/english.ts";
+import { isPage } from "../lib/routes.ts";
+import { checkTranslations } from "./check-i18n.mjs";
 import { tradingStyle } from "../lib/trader-stats.ts";
 
 test("only Vercel branch previews add noindex to the static redirect", () => {
@@ -79,4 +81,26 @@ test("style labels need enough observations and use the duration median", () => 
   assert.deepEqual(tradingStyle({ ...stats, medianMs: 3600000 }, { wins: 7, total: 10 }), ["高胜率", "短线"]);
   assert.deepEqual(tradingStyle(stats, { wins: 6, total: 10 }), ["波段"]);
   assert.deepEqual(tradingStyle({ ...stats, medianMs: 7 * stats.medianMs }), ["长线"]);
+});
+
+test("the site router covers app pages and every published dashboard URL", () => {
+  for (const file of globSync("app/**/page.tsx")) {
+    if (file === "app/admin/page.tsx" || file === "app/[[...section]]/page.tsx") continue;
+    const path = file.slice(3, -"/page.tsx".length).replace(/\[[^/]+\]/g, "sample");
+    assert.ok(isPage(path), file);
+  }
+  for (const path of ["/", "/sources", ...profiles.map(p => pageHref("history", p.key)),
+    ...channels.map(c => pageHref("activity", undefined, c.key)), ...topics.map(topicPath)]) {
+    assert.ok(isPage(new URL(path, siteUrl).pathname), path);
+  }
+  for (const path of ["/admin", "/api/positions", "/_overviews/home.html", "/unknown"]) assert.equal(isPage(path), false);
+});
+
+test("translation checks understand TSX, escaped literals, and skip comments and dynamic keys", () => {
+  const keys = new Set(), errors = [];
+  checkTranslations("sample.tsx", '/* t("comment") */\n<div>{t("数据来源")}{t(`unmapped`)}{t(value)}{t(\'missing\\\'key\')}</div>',
+    keys, error => errors.push(error));
+  assert.deepEqual([...keys], ["数据来源", "unmapped", "missing'key"]);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /2 .*unmapped/);
 });

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 import { testD1 } from "./d1-fixture.mjs";
 import { GET, POST } from "../app/api/follow-account/route.ts";
 import { followAccountId, followSessionCookie } from "../lib/follows/identity.ts";
@@ -92,7 +91,7 @@ testD1("follow access renews a private cookie and upgrades only the original pai
   assert.equal(followAccountId(request(null, issued)), null);
 });
 
-testD1("dual-key host renews old cookies, and either recovery token works with only the new key", async (t, { db, sql, client }) => {
+testD1("dual-key host renews old cookies, and either recovery token works with only the new key", async (t, { sql }) => {
   const { followBackupToken } = await import("../lib/follows/identity.ts");
   const { notificationDevice, notificationDeviceAccount, notificationSession, notificationSessionAccount } = await import("../lib/notifications/auth.ts");
   const { encryptCredentials, decryptCredentials } = await import("../lib/notifications/credentials.ts");

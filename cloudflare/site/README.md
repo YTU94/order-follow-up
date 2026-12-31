@@ -13,7 +13,7 @@
 - 币安公开查询由[独立 Node.js 服务](../../services/binance-reader/)执行，固定签名 POST /api/binance。Collector 负责分页校验、增量合并、仓位推算及归档。Private 使用单独的查询密钥核验交易员，验证码、唯一性、计数和 OKX 仍由 Private 处理。读取失败保留上次快照并标记延迟。
 - 跟单、通知、登录、匿名统计、交易员申请和实盘验证使用 PRIVATE_API。挑战签发与核验在同一服务完成。失败时不向原站重放请求。旧域名的设备 Cookie 不会跨域复制，已有设备订阅仍继续投递，切勿重复创建。跟单请用已有找回方式，Telegram 账户可重新登录。
 - Telegram 回调固定为 `${SITE_URL}/api/telegram/webhook`。订阅轮询、发件箱、归档和清理均由独立的 Cloudflare 服务运行。通过 getWebhookInfo 确认地址、更新类型和积压。更换入口前先验证错误签名返回 401、正确签名空对象返回 400。保留 allowed_updates、max_connections 和待处理更新。
-- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。原有页面浏览、功能曝光和业务转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留撤回接口，历史平台报表留在原平台。
+- Cloudflare Web Analytics 使用手动 JS 片段，仅在正式域名的访客同意后加载。不要启用自动注入。脚本中的站点标识公开可见。原有页面浏览、功能曝光和业务转化经私有 Worker 写入 D1，查询见 [product-metrics.sql](../../scripts/product-metrics.sql)。原域名仅保留静态跳转。
 
 ## 重点操作日志
 
@@ -69,7 +69,7 @@ node scripts/verify-live.mjs site d1
 
 正式权限及顺序见 [D1 正式发布步骤](../database/#正式发布步骤)。`cf_jobs.owner` 仅由管理员修改。新增账户时同步检查目录、D1 视图、任务分配及读写测试。
 
-[私有服务](../private/)仅限服务绑定调用。通过加密绑定提供 `NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` 和 `BN_LOOKUP_KEY`。采集器单独持有 `BN_READER_KEY`。Neon 恢复演练沿用 [reader.sql](reader.sql)、[requests.sql](requests.sql)、[采集器授权脚本](../collector/install.sql)和[私有服务授权脚本](../private/install.sql)。
+[私有服务](../private/)仅限服务绑定调用。通过加密绑定提供 `NOTIFICATION_CREDENTIALS_KEY`、`CRON_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET` 和 `BN_LOOKUP_KEY`。采集器单独持有 `BN_READER_KEY`。Collector 和 Private 可通过 `BN_READER_URL` 覆盖默认的签名读取地址。
 
 2026-12-21，旧站 eb6bf8f 已用原密钥逐条校验并生成新密文和恢复摘要。2391cd5 支持两代密钥并移除了临时迁移任务。确认部署生效、在途请求结束且没有投递租约后，在同一事务按渠道 ID、版本、原密文和摘要核对并交换两组密文与摘要。新密钥验证了全部 3 条通知记录、2 个账户。3 笔跟单的归属和 Telegram 订阅保持不变。旧恢复摘要和备用摘要都有效，不同域名的 Cookie 和浏览器本地存储相互隔离。
 
@@ -79,7 +79,7 @@ node scripts/verify-live.mjs site d1
 
 ## 发布与采集交接
 
-网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`，构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。生产部署命令优先执行 [`sh scripts/deploy-site.sh`](../../scripts/deploy-site.sh)。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。没有该脚本的历史版本沿用 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`，须手工验收。`SITE_URL` 对应的正式域名 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
+网页 Worker `aoying-position-watch` 的 [Workers Builds 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)监听 GitHub 的 `main` 分支。根目录为 `/`，构建命令为 `npm run build:cf`。OpenNext 通过 `buildCommand` 直接调用 `npm run build:next`。构建包含[Worker、D1 回归和打包预检](../../scripts/check-cloudflare.sh)。生产部署命令优先执行 [`sh scripts/deploy-site.sh`](../../scripts/deploy-site.sh)。脚本核对主干与打包 SHA，只部署一次，按部署日志版本重试流量和轮询检查。验收失败可能发生在流量已切换之后，先核对实际版本。没有该脚本的历史版本沿用 `npx wrangler deploy --no-autoconfig --keep-vars -c wrangler.jsonc`，须手工验收。`SITE_URL` 对应的正式域名 在 Cloudflare 绑定到该 Worker。私有服务、分钟采集器和 Pages 独立发布。
 
 | 发布对象 | 触发方式和核对项 |
 | --- | --- |

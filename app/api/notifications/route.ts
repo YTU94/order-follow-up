@@ -1,6 +1,6 @@
 import { logFailure } from "../../../lib/log-failure.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
-import { d1, requireD1, statement as st } from "../../../lib/d1.ts";
+import { requireD1, statement as st } from "../../../lib/d1.ts";
 import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
@@ -22,8 +22,6 @@ function savedOptions(credentials: string, chatId: string, provider: Notificatio
 async function overview(request: Request, chatId: string) {
   const device = chatId.startsWith("-");
   const sqlite = requireD1();
-  let rows: { id: string | number; provider: string; target_ids: string[]; min_change_pct: string | number;
-    last_status: string | null; last_status_at: string | null; credentials: string }[] = [];
   const channels = await sqlite.query(st`SELECT CAST(id AS TEXT) AS id,provider,target_id,min_change_pct,last_status,last_status_at,credentials
       FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,notification_channels.id`);
   const grouped = new Map<string,{id:string;provider:string;target_ids:string[];min_change_pct:number;
@@ -42,10 +40,9 @@ async function overview(request: Request, chatId: string) {
       group.last_status_at = c.last_status_at;
     }
   }
-  rows = [...grouped.values()];
   return json({ signedIn: !device,
     ...(device && { loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) }),
-    channels: rows.map(row => ({
+    channels: [...grouped.values()].map(row => ({
       id: String(row.id), provider: row.provider, targetId: row.target_ids[0], targetIds: row.target_ids, minChangePct: Number(row.min_change_pct),
       ...savedOptions(row.credentials, chatId, row.provider as NotificationProvider),
       lastStatus: row.last_status, lastStatusAt: row.last_status_at,
@@ -58,7 +55,6 @@ export async function GET(request: Request) {
   if (!chatId) return json({ signedIn: false, channels: [],
     loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) });
   try {
-    if (!d1()) throw Error("D1 unavailable");
     return await overview(request, chatId);
   } catch (error) {
     logFailure("notification_read_failed", "/api/notifications", error);
@@ -78,10 +74,9 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
   const keyword = dingTalkKeyword(input.keyword);
   if (!keyword || (input.keyword !== undefined && provider !== "dingtalk")) return json({ error: "invalid_keyword" }, 400);
   const address = provider === "pushplus" ? input.token : input.url ?? input.webhook;
-  const sqlite = requireD1();
   let existing;
   if (chatId && address === "" && !input.secret && typeof input.id === "string") {
-    [existing] = await sqlite.query(st`SELECT credentials,credential_hash,min_change_pct FROM notification_channels
+    [existing] = await requireD1().query(st`SELECT credentials,credential_hash,min_change_pct FROM notification_channels
       WHERE chat_id=${chatId} AND provider=${provider} AND CAST(id AS TEXT)=${input.id}`);
     if (!existing) return json({ error: "channel_not_found" }, 404);
   }
@@ -103,7 +98,8 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
   }
   const flags = notificationOptions(settings);
   if (!flags.notifyLifecycle && !flags.notifyPositionChange) return json({ error: "invalid_input" }, 400);
-  if (!notificationKey() || !d1()) throw Error("Notification service unavailable");
+  if (!notificationKey()) throw Error("Notification service unavailable");
+  const sqlite = requireD1();
   if (!chatId) {
     const [row] = await sqlite.query(st`UPDATE notification_device_sequence SET last_id=last_id-1
       WHERE id=1 RETURNING CAST(last_id AS TEXT) AS id`);
@@ -112,7 +108,6 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
   const credentialHash = hashCredentials(settings, chatId, provider);
   const credentials = credentialHash === existing?.credential_hash ? existing.credentials : encryptCredentials(settings, chatId, provider);
   // Serialize edits, keeping the queue and cooldown for each unchanged trader.
-  let saved;
   const targets = JSON.stringify(targetIds.map(id=>[id,crypto.randomUUID()]));
   const [, , , inserted] = await sqlite.batch([
     st`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}) ON CONFLICT DO NOTHING`,
@@ -128,15 +123,13 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
         FROM json_each(${targets}) WHERE true ON CONFLICT(chat_id,provider,target_id) DO NOTHING
         RETURNING CAST(id AS TEXT) AS id,target_id,1 AS inserted`,
   ]);
-  saved = inserted.results;
-  for (const row of saved) if (row.inserted) conversion(request,"subscribe_success",String(row.id),undefined,row.target_id);
+  for (const row of inserted.results) if (row.inserted) conversion(request,"subscribe_success",String(row.id),undefined,row.target_id);
   return overview(request, chatId);
 }
 
 async function testChannel(chatId: string, id: string) {
   // Reserve a per-account test slot independently of configuration or delivery attempts.
   const sqlite = requireD1();
-  let row;
   const [destination,reserved] = await sqlite.batch([
     st`SELECT provider,credentials FROM notification_channels WHERE chat_id=${chatId} AND id=CAST(${id} AS INTEGER)`,
     st`UPDATE notification_accounts SET next_test_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','+1 minute')
@@ -144,10 +137,9 @@ async function testChannel(chatId: string, id: string) {
           WHERE chat_id=${chatId} AND id=CAST(${id} AS INTEGER)) RETURNING chat_id`,
   ]);
   const channel = destination.results[0];
-  row = channel && { provider:channel.provider,credentials:channel.credentials,allowed:Boolean(reserved.results.length) };
-  if (!row) return json({ error: "channel_not_found" }, 404);
-  if (!row.allowed) return json({ error: "test_rate_limited" }, 429);
-  const { status, reason } = await sendWebhookTest(row.provider, decryptCredentials(row.credentials, chatId, row.provider));
+  if (!channel) return json({ error: "channel_not_found" }, 404);
+  if (!reserved.results.length) return json({ error: "test_rate_limited" }, 429);
+  const { status, reason } = await sendWebhookTest(channel.provider, decryptCredentials(channel.credentials, chatId, channel.provider));
   return json({ status, reason });
 }
 

@@ -40,8 +40,7 @@ export type TraderRequestSummary = {
 export async function listTraderRequests(): Promise<TraderRequestSummary[]> {
   const sqlite = requireD1();
   const query = publicStatement("traderRequests");
-  let rows;
-  rows = await sqlite.query(query);
+  const rows = await sqlite.query(query);
   return rows.map(row => ({
     platform: row.platform,
     traderId: row.trader_id,

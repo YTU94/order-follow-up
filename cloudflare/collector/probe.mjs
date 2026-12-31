@@ -10,7 +10,7 @@ export default {
     const key = Buffer.from(env.PROBE_KEY ?? "");
     const value = Buffer.from(request.headers.get("X-Probe") ?? "");
     if (key.length < 32 || value.length !== key.length || !timingSafeEqual(key, value) ||
-        request.method !== "GET" || env.DATABASE_URL || env.CF_COLLECTOR_DATABASE_URL || env.TELEGRAM_BOT_TOKEN)
+        request.method !== "GET" || env.D1_DB || env.D1_COLLECTOR || env.D1_ARCHIVE || env.TELEGRAM_BOT_TOKEN)
       return new Response(null, { status: 404 });
     const id = new URL(request.url).pathname.slice(1);
     const profile = profiles.find(p => p.key === id);

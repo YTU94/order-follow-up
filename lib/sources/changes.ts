@@ -158,7 +158,7 @@ export function changeFeed(profile: Profile, cursor?: string) {
       let current:Snapshot|undefined;
       const sqlite = d1();
       const book = await (sqlite
-        ? (sqlite.query(publicStatement("positionBook", "job/trader-position-archive/"+profile.key, tradeBookKey(profile.key)))).then(rows => {
+        ? sqlite.query(publicStatement("positionBook", "job/trader-position-archive/"+profile.key, tradeBookKey(profile.key))).then(rows => {
             current=d1Json(rows[0]?.positions);
             return d1Json(rows[0]?.packet) as BookReading | undefined;
           })

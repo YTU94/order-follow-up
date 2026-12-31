@@ -167,7 +167,6 @@ export async function finishFollowBinding(request: Request) {
   const source = followAccountId(request);
   if (!paired || !source) return { status: "expired" } as const;
   const sqlite = requireD1();
-  let row;
   const token = digest(paired[1]), proof = digest(paired[2]);
   const [, result] = await sqlite.batch([
     st`UPDATE tg_bind_tokens SET redeemed_at=strftime('%Y-%m-%dT%H:%M:%f000Z')
@@ -177,7 +176,7 @@ export async function finishFollowBinding(request: Request) {
         FROM tg_bind_tokens b LEFT JOIN users u ON u.id=b.bound_user_id AND u.merged_into IS NULL
         WHERE b.token=${token} AND b.browser_digest=${proof} AND b.anonymous_user_id=${source} AND b.expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z')`,
   ]);
-  row = result.results[0];
+  const row = result.results[0];
   if (!row) return { status: "expired" } as const;
   if (row.bound_user_id === null) return { status: "pending" } as const;
   const account = accountFrom(row);

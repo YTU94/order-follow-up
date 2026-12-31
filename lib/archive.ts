@@ -76,7 +76,6 @@ export async function storedFeed<T extends Packet>(
   const result = failed && !incoming.snapshot && last?.snapshot ? stale(last) : incoming;
   try {
     const packet = marketJson(result);
-    let saved;
     const [updated] = await sqlite.batch([
       st`UPDATE watch_feed SET packet=${packet},lease_id=NULL,lease_until='-infinity',
           refresh_after=strftime('%Y-%m-%dT%H:%M:%f000Z','now',${`+${ttl} seconds`}),
@@ -93,8 +92,7 @@ export async function storedFeed<T extends Packet>(
           ON CONFLICT(day,feed_key) DO UPDATE SET packet=excluded.packet,collected_at=excluded.collected_at
           WHERE watch_daily.packet->>'state'='stale' AND excluded.packet->>'state'='fresh'`,
     ]);
-    saved = updated.results[0];
-    if (!saved) return readStored<T>(key);
+    if (!updated.results[0]) return readStored<T>(key);
     await onSaved?.(result,last);
   } catch { console.warn("Feed archive write unavailable", key); }
   return result;

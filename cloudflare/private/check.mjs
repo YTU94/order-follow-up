@@ -18,7 +18,7 @@ const worker = await unstable_dev("worker.mjs", {
   testScheduled: true, persistTo,
   experimental: { disableExperimentalWarning: true },
   vars: {
-    PRIVATE_MODE: "production", SITE_URL: "http://127.0.0.1:18796",
+    PRIVATE_MODE: "production", TG_CHANNEL_ENABLED: "false", SITE_URL: "http://127.0.0.1:18796",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "fixture_bot",
     NOTIFICATION_CREDENTIALS_KEY: randomBytes(32).toString("hex"),
     CRON_SECRET: "fixture-only", TELEGRAM_BOT_TOKEN: "fixture-only", TELEGRAM_WEBHOOK_SECRET: "fixture-only",

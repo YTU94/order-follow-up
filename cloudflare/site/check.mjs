@@ -215,6 +215,7 @@ test("pages use the local Next renderer, even for RSC, and APIs use the configur
 });
 
 test("public routes reject missing or privileged bindings without consulting the origin", async t => {
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const origin = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected request"); });
   for (const p of ["/api/consensus", "/api/activity?channel=x", "/api/trader-timeline",
     "/api/positions", "/api/positions/lifecycle"]) {

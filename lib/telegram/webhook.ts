@@ -75,7 +75,6 @@ export async function processUpdate(update: Update) {
   const mode = cmd === "open_notif" ? "all" : cmd === "close_notif" ? "off" : null;
   const username = typeof from.username === "string" ? from.username.slice(0,64) : null;
   const sqlite = requireD1();
-  let results;
   const updateId = String(update.update_id);
   const queries = [
     st`INSERT INTO telegram_subscribers(chat_id,username) SELECT ${id},${username}
@@ -100,7 +99,7 @@ export async function processUpdate(update: Update) {
     st`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
         LEFT JOIN trader_subscriptions s ON s.chat_id=u.chat_id AND s.target_id IN (SELECT value FROM json_each(${JSON.stringify(subscriptionTargetIds)}))
         WHERE u.chat_id=${id} ORDER BY s.created_at,s.id`);
-  results = (await sqlite.batch(queries)).map(result => result.results);
+  const results = (await sqlite.batch(queries)).map(result => result.results);
   if (cmd === "sub" && tagged && results[1]?.length) telegramConversion(tagged[2], targetId);
   const subscriptions = results.at(-1)!;
   const rows = subscriptions.filter(row => row.target_id !== null);

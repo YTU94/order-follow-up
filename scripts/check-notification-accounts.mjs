@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { testD1 } from "./d1-fixture.mjs";
 import { POST as login } from "../app/api/notifications/login/route.ts";
 import { GET as channels, POST as changeChannel } from "../app/api/notifications/route.ts";
@@ -64,9 +63,10 @@ testD1("browser-paired Telegram registration is single-use and channel access is
   const tampered = start.slice(0, -1) + (start.endsWith("X") ? "Y" : "X");
   assert.match((await telegram(tampered)).reply.text, /已失效/);
   assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
+  const bark = id => encryptCredentials(settings, String(id), "bark");
   await sql`INSERT INTO notification_channels(id,chat_id,provider,target_id,credentials,credential_hash,revision,min_change_pct)
-    VALUES(31,${String(chat)},'bark','aoying','fixture','a','v1','5'),
-      (44,'-42','bark','aoying','fixture','a','v1','5'),(45,'-42','bark','liuyuan','fixture','a','v1','5'),
+    VALUES(31,${String(chat)},'bark','aoying',${bark(chat)},'a','v1','5'),
+      (44,'-42','bark','aoying',${bark(-42)},'a','v1','5'),(45,'-42','bark','liuyuan',${bark(-42)},'a','v1','5'),
       (46,'-42','dingtalk','aoying',${ding},'a','v1','5')`;
   const empty = await channels(get());
   assert.equal(empty.headers.has("set-cookie"), false);
