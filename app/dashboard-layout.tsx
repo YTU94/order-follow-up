@@ -62,7 +62,6 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
         </MenuLink>)}
       </nav>
       <nav className="owner-links" aria-label={t("官方入口")}>
-        {channel}
         <SupportButton source="sidebar" />
         <OriginLink href={officialX}><span className="owner-icon" aria-hidden="true">𝕏</span><span>{t("官方 X")}<small>@y_jianking</small></span></OriginLink>
         <OriginLink href={developerTelegram}><span className="owner-icon" aria-hidden="true"><Send size={15} /></span><span>{t("联系开发者")}<small>@linyi017</small></span></OriginLink>
