@@ -1,7 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { databaseAvailable, db } from "../db.ts";
-import { d1, d1Timestamp, statement as st } from "../d1.ts";
+import { d1, requireD1, d1Timestamp, statement as st } from "../d1.ts";
 import { channels, profiles } from "../catalog.ts";
 import { traderSlug } from "../topics.ts";
 import { targetById } from "../telegram/targets.ts";
@@ -11,7 +10,7 @@ const cookie = "pw_usage";
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const days90 = 90 * 86400;
 export const enabled = () => process.env.CF_PRIVATE_SERVICE === "1" && process.env.PRODUCT_ANALYTICS !== "off" &&
-  databaseAvailable() && !!process.env.CRON_SECRET;
+  !!d1() && !!process.env.CRON_SECRET;
 
 function hash(value: string) {
   return createHmac("sha256", process.env.PRODUCT_ANALYTICS_SECRET || process.env.CRON_SECRET!).update("product/v1/" + value).digest("base64url");
@@ -35,18 +34,15 @@ export function device(request: Request) {
 
 export async function preference(request: Request, action: "accept" | "reject" | "exclude") {
   const current = identify(request);
-  const sqlite = d1();
   if (action !== "accept") {
-    if (current) await (sqlite ? sqlite.query(st`DELETE FROM product_visitors WHERE visitor_key=${current}`) :
-      db()`DELETE FROM product_visitors WHERE visitor_key=${current}`);
+    if (current) await requireD1().query(st`DELETE FROM product_visitors WHERE visitor_key=${current}`);
     return privateCookie(request, cookie, action === "exclude" ? "excluded."+hash("excluded") : "", action === "exclude" ? days90 : 0);
   }
   if (current) return;
   const id = randomUUID(), value = id + "." + (Date.now() + days90 * 1000);
   const today = new Date(Date.now() + 28800000).toISOString().slice(0,10);
   const key=hash("visitor/" + id), type=device(request);
-  await (sqlite ? sqlite.query(st`INSERT INTO product_visitors VALUES (${key},${today},${today},${type})`) :
-    db()`INSERT INTO product_visitors VALUES (${key},${today},${today},${type})`);
+  await requireD1().query(st`INSERT INTO product_visitors VALUES (${key},${today},${today},${type})`);
   return privateCookie(request, cookie, value + "." + hash(value), days90);
 }
 
@@ -81,39 +77,23 @@ export function parseEvents(body: Record<string, unknown>) {
 }
 
 export async function saveBatch(key: string, type: string, batch: NonNullable<ReturnType<typeof parseEvents>>) {
-  const sqlite = d1();
-  if (sqlite) {
-    const expired = d1Timestamp(new Date(Date.now()-60_000).toISOString());
-    const rows = JSON.stringify(batch.rows.map(row => ({...row,at:d1Timestamp(row.at)})));
-    const [permission] = await sqlite.batch([
-      st`SELECT EXISTS (SELECT 1 FROM product_visitors WHERE visitor_key=${key} AND
+  const sqlite = requireD1();
+  const expired = d1Timestamp(new Date(Date.now()-60_000).toISOString());
+  const rows = JSON.stringify(batch.rows.map(row => ({...row,at:d1Timestamp(row.at)})));
+  const [permission] = await sqlite.batch([
+    st`SELECT EXISTS (SELECT 1 FROM product_visitors WHERE visitor_key=${key} AND
         (SELECT count(*) FROM product_events WHERE visitor_key=${key} AND received_at>${expired})<120) AS accepted`,
-      st`WITH permitted AS MATERIALIZED (SELECT visitor_key FROM product_visitors v WHERE visitor_key=${key} AND
+    st`WITH permitted AS MATERIALIZED (SELECT visitor_key FROM product_visitors v WHERE visitor_key=${key} AND
         (SELECT count(*) FROM product_events WHERE visitor_key=v.visitor_key AND received_at>${expired})<120)
         INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,location,exchange,symbol,occurred_at)
         SELECT item.value->>'id',visitor_key,${batch.session},${type},item.value->>'name',item.value->>'page',item.value->>'account',
           item.value->>'trader',item.value->>'channel',item.value->>'target',item.value->>'entry',
           item.value->>'location',item.value->>'exchange',item.value->>'symbol',item.value->>'at'
         FROM permitted CROSS JOIN json_each(${rows}) item WHERE true ON CONFLICT DO NOTHING`,
-      st`UPDATE product_visitors SET last_day=date('now','+8 hours')
+    st`UPDATE product_visitors SET last_day=date('now','+8 hours')
         WHERE visitor_key=${key} AND last_day<date('now','+8 hours') AND changes()>0`,
-    ]);
-    return Boolean(permission.results[0]?.accepted);
-  }
-  const [result] = await db()`WITH permitted AS (
-    SELECT visitor_key FROM product_visitors WHERE visitor_key=${key} AND
-      (SELECT count(*) FROM product_events WHERE visitor_key=${key} AND received_at>now()-interval '1 minute') < 120
-  ), saved AS (
-    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,channel,target,entry,location,exchange,symbol,occurred_at)
-    SELECT id,visitor_key,${batch.session}::uuid,${type},name,page,account,trader,channel,target,entry,location,exchange,symbol,at
-    FROM permitted CROSS JOIN jsonb_to_recordset(${JSON.stringify(batch.rows)}::jsonb)
-    AS x(id uuid,name text,page text,account text,trader text,channel text,target text,entry text,location text,exchange text,symbol text,at timestamptz)
-    ON CONFLICT DO NOTHING RETURNING visitor_key
-  ), touch AS (
-    UPDATE product_visitors SET last_day=(now() AT TIME ZONE 'Asia/Shanghai')::date
-    WHERE visitor_key IN (SELECT visitor_key FROM saved) AND last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date
-  ) SELECT EXISTS(SELECT 1 FROM permitted) AS accepted`;
-  return result.accepted;
+  ]);
+  return Boolean(permission.results[0]?.accepted);
 }
 
 // Analytics must never affect business transactions, webhook acknowledgments or delivery retries.
@@ -131,41 +111,23 @@ export function conversion(request: Request, name: "follow_success" | "subscribe
   const profile = profiles.find(p => p.key === account);
   const trader = profile ? traderSlug(profile) : target && targetById(target)?.kind === "trader" ? target : null;
   const page = name === "follow_success" ? "follows" : name === "subscribe_success" ? "notifications" : "request";
-  const sqlite = d1();
-  if (sqlite) {
-    background(() => sqlite.batch([
-      st`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,target,entry,occurred_at,conversion_key)
+  const sqlite = requireD1();
+  background(() => sqlite.batch([
+    st`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,target,entry,occurred_at,conversion_key)
         SELECT ${randomUUID()},visitor_key,${session},${type},${name},${page},${account ?? null},${trader},${target ?? null},
           ${target ? "channel" : null},strftime('%Y-%m-%dT%H:%M:%f000Z'),${hash(name + "/" + unique)}
         FROM product_visitors WHERE visitor_key=${key} ON CONFLICT DO NOTHING`,
-      st`UPDATE product_visitors SET last_day=date('now','+8 hours')
+    st`UPDATE product_visitors SET last_day=date('now','+8 hours')
         WHERE visitor_key=${key} AND last_day<date('now','+8 hours') AND changes()>0`,
-    ]));
-    return;
-  }
-  background(() => db()`WITH saved AS (
-    INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,account_key,trader,target,entry,occurred_at,conversion_key)
-    SELECT gen_random_uuid(),visitor_key,${session},${type},${name},${page},${account ?? null},${trader},${target ?? null},
-      ${target ? "channel" : null}, now(),${hash(name + "/" + unique)} FROM product_visitors WHERE visitor_key=${key}
-    ON CONFLICT DO NOTHING RETURNING visitor_key
-  ) UPDATE product_visitors SET last_day=(now() AT TIME ZONE 'Asia/Shanghai')::date
-    WHERE visitor_key IN (SELECT visitor_key FROM saved) AND last_day < (now() AT TIME ZONE 'Asia/Shanghai')::date`);
+  ]));
 }
 
 export function telegramConversion(token: string, target: string) {
   if (process.env.CF_PRIVATE_SERVICE !== "1" || !enabled() || !uuid.test(token)) return;
-  const sqlite = d1();
-  if (sqlite) {
-    background(() => sqlite.query(st`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,trader,target,entry,occurred_at,conversion_key)
+  const sqlite = requireD1();
+  background(() => sqlite.query(st`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,trader,target,entry,occurred_at,conversion_key)
       SELECT ${randomUUID()},visitor_key,session_id,device,'subscribe_success',page,trader,target,'telegram',
         strftime('%Y-%m-%dT%H:%M:%f000Z'),${hash("tg/"+token)} FROM product_events
       WHERE event_id=${token} AND name='subscribe_start' AND entry='telegram' AND target=${target}
         AND received_at>strftime('%Y-%m-%dT%H:%M:%f000Z','now','-10 minutes') ON CONFLICT DO NOTHING`));
-    return;
-  }
-  background(() => db()`INSERT INTO product_events(event_id,visitor_key,session_id,device,name,page,trader,target,entry,occurred_at,conversion_key)
-    SELECT gen_random_uuid(),visitor_key,session_id,device,'subscribe_success',page,trader,target,'telegram',now(),${hash("tg/"+token)}
-    FROM product_events WHERE event_id=${token} AND name='subscribe_start' AND entry='telegram'
-      AND target=${target} AND received_at > now()-interval '10 minutes'
-    ON CONFLICT DO NOTHING`);
 }

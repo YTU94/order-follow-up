@@ -7,9 +7,9 @@
   "preview_urls": false,
   "minify": true,
   "alias": { "react": "./runtime.mjs" },
-  "define": { "process.env.CF_COLLECTOR": "\"1\"", "process.env.DATABASE_URL": "process.env.CF_COLLECTOR_DATABASE_URL" },
+  "define": { "process.env.CF_COLLECTOR": "\"1\"" },
   "vars": {
-    "COLLECTOR_MODE": "production", "DATABASE_BACKEND": "d1",
+    "COLLECTOR_MODE": "production",
     "FAST_POSITION_ACCOUNTS": "aoying-okx", "FAST_POSITION_SECONDS": "20"
   },
   "services": [

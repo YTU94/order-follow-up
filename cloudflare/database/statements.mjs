@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import ts from "typescript";
 import { archiveSql } from "../../lib/d1-public.ts";
 
-const shared = ["lib/archive.ts","lib/trader-archive.ts","lib/trader-collector.ts","lib/statement-archive.ts","lib/production-health.ts"];
+const shared = ["lib/archive.ts","lib/trader-archive/store.ts","lib/trader-collector.ts","lib/statement-archive.ts","lib/production-health.ts"];
 const collector = [...shared,"cloudflare/collector/consensus.mjs","cloudflare/collector/jobs.mjs","cloudflare/collector/worker.mjs"];
 
 function hashes(files) {

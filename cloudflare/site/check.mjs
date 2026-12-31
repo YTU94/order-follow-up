@@ -1,9 +1,10 @@
 import { siteUrl } from "../../lib/site-config.ts";
-import { withD1 } from "../../lib/d1.ts";
+import { d1, withD1 } from "../../lib/d1.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "../../scripts/d1-fixture.mjs";
+import { archiveReader } from "../../lib/d1-public.ts";
 import { site } from "./worker.mjs";
 import { getCache } from "./cache.mjs";
 
@@ -70,7 +71,7 @@ const send = (path, init, env = {}) => worker.fetch(new Request(host + path, ini
 
 test("overview documents and legacy redirects skip Next and D1 only for public, exact URLs", async t => {
   t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
-  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: {}, ASSETS: { fetch(request) {
+  const env = { D1_ARCHIVE: {}, ASSETS: { fetch(request) {
     const path = new URL(request.url).pathname;
     return new Response(request.method === "HEAD" ? null : path, { headers: { "Content-Type": "text/html" } });
   } } };
@@ -101,7 +102,7 @@ test("telemetry logs only bounded public actions, without D1 or upstream service
   const log = t.mock.method(console, "log", () => {});
   const unexpected = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected I/O"); });
   const db = { query: unexpected, batch: unexpected, prepare: unexpected };
-  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: db, D1_DB: db, PRIVATE_API: { fetch: unexpected } };
+  const env = { D1_ARCHIVE: db, D1_DB: db, PRIVATE_API: { fetch: unexpected } };
   const path = "/api/telemetry";
   assert.equal((await send(path, {}, env)).status, 405);
   async function post(body, headers = {}, overrides = {}) {
@@ -195,17 +196,13 @@ test("the retired database endpoint never forwards requests to the private servi
 
 test("pages use the local Next renderer, even for RSC, and APIs use the configured service", async t => {
   const origin = t.mock.method(globalThis, "fetch", () => { throw Error("external origin"); });
-  const url = "postgresql://aoying_cf_public_reader:fixture@test.neon.tech/db?sslmode=require";
-  const original = process.env;
-  process.env = { ...original, DATABASE_URL: url, CF_ARCHIVE_READER: "1" };
-  t.after(() => { process.env = original; });
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const app = site({ async fetch(request, env) {
     assert.equal(request.headers.get("RSC"), "1");
-    assert.equal(env.DATABASE_URL, url);
-    assert.equal(env.CF_ARCHIVE_READER, "1");
+    assert.equal(d1(), env.D1_ARCHIVE);
     return new Response("rendered");
   } });
-  const env = { CF_READER_DATABASE_URL: url, PRIVATE_API: { fetch: () => new Response("private") } };
+  const env = { D1_ARCHIVE: {}, PRIVATE_API: { fetch: () => new Response("private") } };
   for (const page of ["/?account=liuyuan", "/history", "/my-follows", "/sources", "/activity/x", "/request-trader"]) {
     const result = await app.fetch(new Request(host + page, {headers:{RSC:"1"}}), env);
     assert.equal(result.headers.get("X-Aoying-Source"), "cloudflare");
@@ -218,45 +215,34 @@ test("pages use the local Next renderer, even for RSC, and APIs use the configur
 });
 
 test("public routes reject missing or privileged bindings without consulting the origin", async t => {
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const origin = t.mock.method(globalThis, "fetch", () => { throw Error("unexpected request"); });
   for (const p of ["/api/consensus", "/api/activity?channel=x", "/api/trader-timeline",
     "/api/positions", "/api/positions/lifecycle"]) {
-    for (const url of [undefined, "postgresql://owner:invalid@test.neon.tech/db?sslmode=require"]) {
-      assert.equal((await send(p, {}, { CF_READER_DATABASE_URL: url })).status, 503);
-    }
+    for (const env of [{}, { D1_DB: {} }]) assert.equal((await send(p, {}, env)).status, 503);
   }
   assert.equal(origin.mock.callCount(), 0);
 });
 
-test("archive reads use SELECT only, preserve pagination and keep stale data on refresh failure", async t => {
-  const url = "postgresql://aoying_cf_public_reader:fixture@test.neon.tech/db?sslmode=require";
-  const env = { CF_READER_DATABASE_URL: url };
-  const original = process.env;
-  process.env = { ...original, DATABASE_URL: url, CF_ARCHIVE_READER: "1" };
-  const previous = neonConfig.fetchFunction;
-  t.after(() => { process.env = original; neonConfig.fetchFunction = previous; });
+testD1("archive reads use SELECT only, preserve pagination and keep stale data on refresh failure", async (t, { client, feed }) => {
+  const env = { D1_ARCHIVE: archiveReader(client) };
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const origin = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 502 }));
   const queries = [];
   const date = new Date().toISOString();
   const item = { id: "position-0", instrument: "ANTUSDT", side: "short", quantity: 0.0032 };
   const current = { state: "fresh", snapshot: { positions: [item], updatedAt: date, source: "公开监测快照" } };
   const progress = { checkedAt: date, current, history: { updatedAt: date, ready: true, state: "fresh" } };
-  neonConfig.fetchFunction = async (_, request) => {
-    const { query, params } = JSON.parse(request.body);
-    queries.push({ query, params });
-    const field = (name, dataTypeID = 3802) => ({ name, dataTypeID });
-    if (query.includes("refresh_after")) return Response.json({
-      fields: [field("packet"), field("valid", 16)],
-      rows: [[JSON.stringify({ state: "fresh", snapshot: { items: [{ id: "saved" }] } }), "f"]],
-    });
-    if (query.includes("WITH page")) return Response.json({
-      fields: [field("progress"), field("items")], rows: [[JSON.stringify(progress), "[]"]],
-    });
-    return Response.json({ fields: [field("packet")], rows: [[JSON.stringify(progress)]] });
-  };
+  feed("job/trader-position-archive/liuyuan", progress);
+  feed("activity/x", { state: "fresh", snapshot: { items: [{ id: "saved" }], updatedAt: "2000-01-01T00:00:00Z" } });
+  const query = client.query;
+  t.mock.method(client, "query", stmt => {
+    queries.push({ query: stmt.text, params: stmt.params });
+    return query(stmt);
+  });
   const read = path => send(path, {}, env);
   const response = await read("/api/positions?account=liuyuan&feed=current");
-  assert.equal(response.headers.get("x-aoying-source"), "neon");
+  assert.equal(response.headers.get("x-aoying-source"), "d1");
   assert.deepEqual((await response.json()).snapshot.positions[0]._units.quantity, ["32", 4]);
   assert.equal((await read("/api/positions?account=liuyuan&feed=history&cursor=db%3A343")).status, 200);
   assert.ok(queries.at(-1).params.includes("343"));
@@ -276,7 +262,7 @@ test("retired pages redirect and old API clients cannot reach D1 or upstream", a
   t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const access = t.mock.fn(() => assert.fail("Unexpected feed access"));
   t.mock.method(globalThis, "fetch", access);
-  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { query: access, batch: access } };
+  const env = { D1_ARCHIVE: { query: access, batch: access } };
   for (const key of ["shuqin", "sanma", "yanchi", "fengge"]) {
     const page = await send("/activity/" + key + "?account=sky", {}, env);
     assert.equal(page.status, 301);
@@ -293,7 +279,7 @@ test("both X channels are archive-only, including cold starts and older pages", 
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
   t.after(() => { process.env = original; });
-  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { query: async () => [] } };
+  const env = { D1_ARCHIVE: { query: async () => [] } };
   const origin = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected origin fetch"));
   for (const key of ["x","btc7875"]) for (const cursor of ["","&cursor=1"]) {
     const response = await send("/api/activity?channel=" + key + cursor, {}, env);
@@ -427,7 +413,7 @@ test("consensus requests bypassing HTTP cache reuse current and closing D1 reads
   t.after(() => { process.env = original; });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-23T04:00:00Z") });
   const reads = { current: 0, closes: 0 };
-  const env = { DATABASE_BACKEND: "d1", D1_ARCHIVE: { async query({ text }) {
+  const env = { D1_ARCHIVE: { async query({ text }) {
     if (text.includes("watch_daily")) { reads.closes++; return []; }
     reads.current++;
     const now = new Date().toISOString();
@@ -456,7 +442,7 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
   Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: cache } });
   t.after(() => { process.env = original; if (descriptor) Object.defineProperty(globalThis, "caches", descriptor); else delete globalThis.caches; });
   let renders = 0, queries = 0;
-  const env = { DATABASE_BACKEND: "d1", BOT_INBOUND: "on", PRIVATE_API: { fetch: () => new Response("private") },
+  const env = { BOT_INBOUND: "on", PRIVATE_API: { fetch: () => new Response("private") },
     D1_ARCHIVE: { async query() {
       queries++;
       return [{ packet: { state: "fresh", snapshot: { items: [], updatedAt: new Date().toISOString() } }, valid: 1 }];
@@ -673,7 +659,7 @@ test("rate limits are per path and IP, before both private writes and lifecycle 
 test("public health bypasses rendering and full counts require admin authentication", async t => {
   t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const sql = [];
-  const env = { ADMIN_SECRET: "fixture", PRIVATE_API: {}, DATABASE_BACKEND: "d1", D1_ARCHIVE: {
+  const env = { ADMIN_SECRET: "fixture", PRIVATE_API: {}, D1_ARCHIVE: {
     query(stmt) { sql.push(stmt.text); return []; },
     batch(list) { return list.map(stmt => ({ results: this.query(stmt) })); },
   } };

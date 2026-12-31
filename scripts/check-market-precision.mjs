@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
-import { db } from "../lib/db.ts";
+import { testD1 } from "./d1-fixture.mjs";
+import { d1Json, statement as st } from "../lib/d1.ts";
 import { marketJson, parseMarketJson, storeMarketData } from "../lib/market-storage.ts";
 import { number, money, percent, sharePercent, percentagePoints, valueText, round2 } from "../lib/numbers.ts";
 import { accountEquity, calcEntryPriceDeviation, marginShare } from "../lib/model.ts";
@@ -141,16 +141,9 @@ test("sub-cent fills keep P&L and exit thresholds independent of display roundin
   assert.match(messageFor(changes(.002)[0]).text,/&lt;0\.01 → &lt;0\.01/);
 });
 
-test("Neon decodes nested JSONB ticks in normal and transactional queries", async t => {
-  const previous = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = "postgresql://test:test@fixture.invalid/test";
-  t.after(() => { if (previous) process.env.DATABASE_URL=previous; else delete process.env.DATABASE_URL; });
+testD1("D1 decodes nested market ticks in both single reads and batches", async (t, { client }) => {
   const document = [{ change:{before:.00321,after:.00311},close:{quantity:2.234} }];
-  const row = { fields:[{name:"items",dataTypeID:3802}], rows:[[marketJson(document)]] };
-  const originalFetch = neonConfig.fetchFunction;
-  t.after(() => { neonConfig.fetchFunction = originalFetch; });
-  neonConfig.fetchFunction = async (_,init) => Response.json(JSON.parse(init.body).queries ? {results:[row]} : row);
-  const sql = db();
-  assert.deepEqual((await sql`SELECT 1`)[0].items, document);
-  assert.deepEqual((await sql.transaction([sql`SELECT 1`]))[0][0].items, document);
+  const stmt = st`SELECT ${marketJson(document)} AS items`;
+  assert.deepEqual(d1Json((await client.query(stmt))[0].items), document);
+  assert.deepEqual(d1Json((await client.batch([stmt]))[0].results[0].items), document);
 });

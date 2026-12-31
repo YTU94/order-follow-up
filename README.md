@@ -47,9 +47,9 @@ npm run dev
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run check` | 单独运行仓位解析、数据精度、页面逻辑、跟单和通知等回归检查。 |
+| `npm run check` | 检查 UI、静态翻译键、仓位解析、数据精度、跟单和通知。数据库回归使用本地 SQLite。 |
 | `npm run seo:verify` | 只读检查正式站 robots、站点地图、页面元数据与旧域名跳转。失败时返回非零退出码。 |
-| `npm run build` | 先运行 `check`，再构建 Next.js。 |
+| `npm run build` | 本地和 GitHub Actions 执行 `build:next`。Workers Builds 预览执行 `build:cf`。 |
 | `npm start` | 启动已构建的站点。若开发服务器占用了同一端口，先将它停掉。 |
 | `npm run build:cf` | 为正式站生成 OpenNext 网页 Worker 和分享图资源。 |
 | `npm run build:pages` | 为 Pages 备用入口运行检查并构建分享图资源。 |
@@ -143,12 +143,12 @@ Cloudflare D1 用 `watch_feed` 保存最新快照，`position_snapshots` 保存�
 | [lib/follows/](lib/follows/) · [lib/notifications/](lib/notifications/) · [lib/telegram/](lib/telegram/) | 跟单账户、渠道凭据、订阅与投递。 |
 | [cloudflare/](cloudflare/) | [网页入口](cloudflare/site/)、[采集调度](cloudflare/collector/)、[私有服务](cloudflare/private/)和 [Pages 入口](cloudflare/pages/)。 |
 | [services/binance-reader/](services/binance-reader/) | 独立部署的币安公开数据读取服务，接口和依赖均在此目录。 |
-| [db/](db/) · [scripts/](scripts/) | SQL 迁移、回归测试、数据补录和线上检查。 |
+| [cloudflare/database/](cloudflare/database/) · [scripts/](scripts/) | SQL 迁移、回归测试、数据补录和线上检查。 |
 
 ## 从 GitHub 发布到 Cloudflare
 
 1. 首次克隆后执行 `git config --local core.hooksPath .githooks` 启用[敏感文件检查](.githooks/pre-commit)。按 [GitHub Flow](AGENTS.md)，每个需求先 `git fetch origin`，再从最新主干创建独立分支，例如 `git switch --no-track -c feat/trader-search origin/main`。
-2. 在分支上运行 `npm run build` 和相关回归，推送该分支并发起 PR。验收后合并到 `main`，由 Cloudflare Workers Builds 自动构建并发布网页 Worker。禁止直推主干、追加空提交或调整 CI 来触发发布。
+2. 在分支上运行 [CI 的五项检查](.github/workflows/ci.yml)，推送该分支并发起 PR。验收后合并到 `main`，由 Cloudflare Workers Builds 自动构建并发布网页 Worker。禁止直推主干、追加空提交或调整 CI 来触发发布。
 3. 切到已合并的提交，核对本地、GitHub `main` 和 Cloudflare 成功构建的提交 SHA，再核对该构建发布的 Worker 版本和正式域名的健康检查。详见[生产发布步骤](cloudflare/site/README.md#发布与采集交接)。
 
 私有服务、采集器和 Pages 各自发布。涉及采集 SQL 的变更先发布兼容新旧查询的私有服务，再发布采集器。网站发布不改变任务归属。

@@ -7,8 +7,7 @@ const publicSnapshot = /^positions\/(public-snapshots|consensus-close|trader-sam
 const expiresHeader = "X-Aoying-Snapshot-Expires";
 
 function cacheUrl(key) {
-  const backend = process.env.DATABASE_BACKEND === "d1" ? "d1" : "neon";
-  return new URL("/.aoying-snapshots/" + backend + "/" + encodeURIComponent(key), siteUrl).href;
+  return new URL("/.aoying-snapshots/d1/" + encodeURIComponent(key), siteUrl).href;
 }
 
 function remember(url, entry) {

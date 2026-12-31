@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { profiles } from "../lib/catalog.ts";
 import { hasHistory } from "../lib/site.ts";
 import { GET as positions } from "../app/api/positions/route.ts";
@@ -8,21 +8,17 @@ import { GET as health } from "../app/api/health/route.ts";
 import { traderCheckMaxAge } from "../lib/trader-archive.ts";
 import { positionAgeMs } from "../lib/qwer.ts";
 import { applyFeedPage } from "../lib/feed-page.ts";
-import { collectBinanceArchive } from "../lib/upstream.ts";
+import { collectBinanceArchive, feedKeys } from "../lib/upstream.ts";
 import { withD1 } from "../lib/d1.ts";
 
 const now = Date.UTC(2026, 0, 1);
 const stamp = (age = 0) => new Date(now - age).toISOString();
-const result = (fields, rows) => ({ fields: fields.map(([name, dataTypeID]) => ({ name, dataTypeID })), rows });
-function fixture(t, handle) {
-  const previous = neonConfig.fetchFunction, database = process.env.DATABASE_URL;
+function failEvents(t, client) {
   t.mock.timers.enable({ apis: ["Date"], now });
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  neonConfig.fetchFunction = async (_url, { body }) => Response.json(handle(JSON.parse(body)));
-  t.after(() => {
-    neonConfig.fetchFunction = previous;
-    if (database === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = database;
+  const query = client.query;
+  return t.mock.method(client, "query", stmt => {
+    if (stmt.text.includes("position_events")) throw Error("event query failed");
+    return query(stmt);
   });
 }
 const change = { id: "open-1", instrument: "BTCUSDT", side: "long", kind: "open", before: 0, after: 2, unit: "BTC", at: now - 60_000 };
@@ -32,25 +28,17 @@ const progress = () => ({
 });
 
 for (const cached of [false, true]) for (const age of [0, 2 * 3_600_000]) {
-  test("Changes outage with " + (cached ? "saved" : "no") + " changes and " + (age ? "expired" : "fresh") + " trades", async t => {
-    const old = { changes: [change], checkedAt: now - 60_000, nextCursor: "db:45", storage: "neon" };
-    let packet = cached ? { state: "fresh", snapshot: old } : null;
-    let fails = true, warm = false, saved;
-    fixture(t, ({query, params}) => {
-      if (query.includes("WITH claim AS")) return result([["owner",16],["valid",16],["packet",3802]],
-        [[warm ? "f" : "t", warm ? "t" : "f", JSON.stringify(packet)]]);
-      if (query.includes("WITH page AS")) {
-        if (fails) throw new Error("event query failed");
-        return result([["progress",3802],["items",3802]], [[JSON.stringify(progress()), "[]"]]);
-      }
-      if (query.includes("AS positions")) return result([["packet",3802]], [[JSON.stringify({
-        state: "fresh", snapshot: { checkedAt: now - age, trades: [{ instrument: "ETHUSDT", at: now - age }] }
-      })]]);
-      assert.match(query, /WITH saved AS/);
-      packet = JSON.parse(params[0]);
-      saved = { delay: Number(params[1]), keepCollected: params[2], archive: params.at(-1) };
-      return result([["saved",16]], [["t"]]);
-    });
+  testD1("Changes outage with " + (cached ? "saved" : "no") + " changes and " + (age ? "expired" : "fresh") + " trades", async (t, { db, client, feed }) => {
+    const old = { changes: [change], checkedAt: now - 60_000, nextCursor: "db:45", storage: "d1" };
+    const key = feedKeys.change(profiles.find(p => p.key === "liuyuan"));
+    if (cached) feed(key, { state: "fresh", snapshot: old }, "-infinity");
+    feed("job/trader-position-archive/liuyuan", progress());
+    feed("copy-trades/liuyuan", { state: "fresh", snapshot: { checkedAt: now - age, trades: [{ instrument: "ETHUSDT", at: now - age }] } });
+    const failure = failEvents(t, client);
+    const saved = () => db.prepare(`SELECT round(unixepoch(refresh_after, 'subsec') - unixepoch('now','subsec')) delay,
+      collected_at IS NOT NULL AS collected, EXISTS(SELECT 1 FROM watch_daily WHERE feed_key=?) AS archived
+      FROM watch_feed WHERE feed_key=?`).get(key, key);
+    let fails = true;
     const read = async () => {
       const response = await positions(new Request("https://example.test/api/positions?account=liuyuan&feed=changes"));
       assert.equal(response.status, 200);
@@ -67,26 +55,24 @@ for (const cached of [false, true]) for (const age of [0, 2 * 3_600_000]) {
       assert.equal(failed.snapshot.checkedAt, old.checkedAt);
       assert.equal(failed.snapshot.nextCursor, old.nextCursor);
     } else assert.equal(failed.snapshot.incomplete, true);
-    assert.deepEqual(saved, { delay: 15, keepCollected: "true", archive: "false" });
-    warm = true;
+    assert.deepEqual({ ...saved() }, { delay: 15, collected: 0, archived: 0 });
     assert.deepEqual(await read(), failed);
-    warm = fails = false;
+    db.prepare("UPDATE watch_feed SET refresh_after='-infinity' WHERE feed_key=?").run(key);
+    failure.mock.restore();
+    fails = false;
     const recovered = await read();
     assert.equal(recovered.state, "fresh");
     assert.equal(recovered.refreshFailed, undefined);
     assert.equal(recovered.snapshot.incomplete, false);
     assert.deepEqual(recovered.snapshot.changes, []);
-    assert.deepEqual(saved, { delay: 55, keepCollected: "false", archive: "true" });
+    assert.deepEqual({ ...saved() }, { delay: 55, collected: 1, archived: 1 });
   });
 }
 
-test("An OKX read failure retains cached changes without claiming the old trades are fresh", async t => {
+testD1("An OKX read failure retains cached changes without claiming the old trades are fresh", async (t, { client, feed }) => {
   const packet = { state: "fresh", snapshot: { changes: [change], trades: [{ at: now }], tradesStale: false } };
-  fixture(t, ({query}) => {
-    if (query.includes("WITH claim AS")) return result([["owner",16],["packet",3802]], [["t", JSON.stringify(packet)]]);
-    if (query.includes("WITH page AS")) throw Error("event query failed");
-    return result([["saved",16]], [["t"]]);
-  });
+  failEvents(t, client);
+  feed(feedKeys.change(profiles.find(p => p.key === "aoying-okx")), packet, "-infinity");
   const response = await positions(new Request("https://example.test/api/positions?account=aoying-okx&feed=changes"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.has("CDN-Cache-Control"), false);
@@ -98,8 +84,8 @@ test("An OKX read failure retains cached changes without claiming the old trades
 });
 
 test("An incomplete refresh preserves browser records and clears the error on recovery", () => {
-  const last = { state: "fresh", snapshot: { changes: [change], storage: "neon", nextCursor: "db:45" } };
-  const partial = { state: "stale", refreshFailed: true, snapshot: { storage: "neon", changes: [], incomplete: true } };
+  const last = { state: "fresh", snapshot: { changes: [change], storage: "d1", nextCursor: "db:45" } };
+  const partial = { state: "stale", refreshFailed: true, snapshot: { storage: "d1", changes: [], incomplete: true } };
   const merge = (before, page) => ({ ...page, changes: [...before.changes, ...page.changes] });
   const fallback = applyFeedPage(last, partial, undefined, merge);
   assert.equal(fallback.refreshFailed, true);
@@ -108,12 +94,8 @@ test("An incomplete refresh preserves browser records and clears the error on re
   assert.deepEqual(applyFeedPage(fallback, last, undefined, merge), last);
 });
 
-test("No trade book or cached changes returns 503, never an empty success", async t => {
-  fixture(t, ({ query }) => {
-    if (query.includes("WITH claim AS")) return result([["owner",16]], [["t"]]);
-    if (query.includes("WITH page AS")) throw Error("event query failed");
-    return result([["saved",16]], [["t"]]);
-  });
+testD1("No trade book or cached changes returns 503, never an empty success", async (t, { client }) => {
+  failEvents(t, client);
   for (const cursor of ["", "&cursor=db:45"]) {
     const response = await positions(new Request("https://example.test/api/positions?account=liuyuan&feed=changes" + cursor));
     assert.equal(response.status, 503);
@@ -165,7 +147,7 @@ test("offline Aoying relay requires a fresh matching book, complete orders and s
   assert.equal((await read({}, "stale")).state, "fresh");
 });
 
-test("collector health identifies each missing or overdue book and independently checks Binance histories", async t => {
+testD1("collector health identifies each missing or overdue book and independently checks Binance histories", async (t, { db, feed }) => {
   const keys = ["aoying-binance", "btc_xingchen", "chaodi_jiedao", "liuyuan", "shuangfantian", "sky", "smartstar1", "xingchen_yiqin"];
   const rows = new Map(keys.map(key => ["copy-trades/" + key, [String(now), null]]));
   const history = "job/trader-position-archive/shuangfantian";
@@ -174,13 +156,10 @@ test("collector health identifies each missing or overdue book and independently
   rows.set("job/trader-position-archive/sky", [null, stamp()]);
   rows.set("job/trader-position-archive/smartstar1", [null, stamp()]);
   rows.set("job/trader-position-archive/xingchen_yiqin", [null, stamp()]);
-  fixture(t, ({query, params}) => {
-    assert.match(query, /history,updatedAt/);
-    assert.equal(query.includes("collected_at"), false);
-    return result([["feed_key",25],["book_ms",25],["history_at",25]],
-      [...rows].filter(([key]) => params[0].includes(key)).map(([key, times]) => [key, ...times]));
-  });
+  t.mock.timers.enable({ apis: ["Date"], now });
   async function check(status) {
+    db.exec("DELETE FROM watch_feed");
+    for (const [key, [checkedAt, updatedAt]] of rows) feed(key, { snapshot: { checkedAt }, history: { updatedAt } });
     const response = await health(new Request("https://example.test/api/health?check=collectors"));
     assert.equal(response.status, status);
     const report = await response.json();
@@ -203,28 +182,27 @@ test("collector health identifies each missing or overdue book and independently
   assert.deepEqual(await check(200), []);
 });
 
-test("Trader health separates queue liveness from sample age, history failures and recovery", async t => {
+testD1("Trader health separates queue liveness from sample age, history failures and recovery", async (t, { db, feed, client }) => {
   const accounts = new Map(profiles.map(profile => {
     const data = progress();
     if (!hasHistory(profile)) delete data.history;
     if (profile.key === "shuangfantian") data.current = { state: "unsupported", snapshot: null };
     return [profile.key, data];
   }));
-  let transactions = 0;
-  fixture(t, ({queries}) => {
-    ++transactions;
-    assert.equal(queries.length, 2);
-    assert.match(queries[1].query, /EXISTS/);
-    assert.doesNotMatch(queries[1].query, /count\(/i);
-    return { results: [
-      result([["feed_key",25],["packet",3802]], [...accounts].map(([key,p])=>["job/trader-position-archive/"+key, JSON.stringify(p)])),
-      result([["account_key",25],["snapshots",23]], [...accounts.keys()].map(key=>[key,key === "shuangfantian" ? "0" : "1"])),
-    ] };
-  });
+  t.mock.timers.enable({ apis: ["Date"], now });
+  for (const key of accounts.keys()) if (key !== "shuangfantian") {
+    db.prepare("INSERT INTO position_snapshots(account_key,source,observed_at,snapshot) VALUES(?,'fixture',?,'{}')").run(key, stamp());
+  }
+  const transactions = t.mock.method(client, "batch");
   async function check(ok, alive = true) {
-    const calls = transactions;
+    for (const [key, packet] of accounts) feed("job/trader-position-archive/" + key, packet);
+    const calls = transactions.mock.callCount();
     const response = await health(new Request("https://example.test/api/health?check=traders"));
-    assert.equal(transactions, calls + 1);
+    assert.equal(transactions.mock.callCount(), calls + 1);
+    const [queries] = transactions.mock.calls.at(-1).arguments;
+    assert.equal(queries.length, 2);
+    assert.match(queries[1].text, /EXISTS/);
+    assert.doesNotMatch(queries[1].text, /count\(/i);
     assert.equal(response.status, ok ? 200 : 503);
     const report = await response.json();
     assert.equal(report.ok, ok);

@@ -1,3 +1,4 @@
+import { testD1 } from "./d1-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { device, parseEvents, identify, preference } from "../lib/analytics/server.ts";
@@ -297,17 +298,10 @@ test("MINIMAX partial signals reconcile to a single complete fill only with cont
 });
 
 
-test("Cloudflare owns opt-in, signed batches and withdrawal, other runtimes cannot record events", async t => {
-  const { neonConfig } = await import("@neondatabase/serverless");
+testD1("Cloudflare owns opt-in, signed batches and withdrawal, other runtimes cannot record events", async (t, { db }) => {
   const { POST } = await import("../app/api/analytics/route.ts");
-  const env = process.env, previous = neonConfig.fetchFunction;
-  process.env = { CF_PRIVATE_SERVICE:"1", DATABASE_URL:"postgres://test:fixture@test.invalid.neon.tech/db", CRON_SECRET:"fixture" };
-  t.after(() => { process.env = env; neonConfig.fetchFunction = previous; });
-  const queries = [];
-  neonConfig.fetchFunction = async (_, {body}) => {
-    queries.push(JSON.parse(body).query);
-    return Response.json({ fields:[{name:"accepted",dataTypeID:16}], rows:[["t"]] });
-  };
+  t.mock.property(process, "env", { CF_PRIVATE_SERVICE:"1", CRON_SECRET:"fixture" });
+  const count = table => db.prepare("SELECT count(*) AS n FROM " + table).get().n;
   const origin = "https://positions.example.com";
   const post = (data,cookie="") => POST(new Request(origin+"/api/analytics", {
     method:"POST", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify(data),
@@ -318,12 +312,12 @@ test("Cloudflare owns opt-in, signed batches and withdrawal, other runtimes cann
   const cookie = consent.headers.get("set-cookie").split(";")[0];
   assert.match(cookie,/^__Host-pw_usage=/);
   assert.equal((await post(batch,cookie)).status,200);
+  assert.equal(count("product_events"), 1);
   assert.equal((await post(batch,cookie+"x")).status,403);
   assert.equal((await post({action:"reject"},cookie)).status,200);
-  assert.match(queries[0],/INSERT INTO product_visitors/);
-  assert.match(queries[1],/ON CONFLICT DO NOTHING/);
-  assert.match(queries[2],/DELETE FROM product_visitors/);
+  assert.equal(count("product_visitors"), 0);
+  assert.equal(count("product_events"), 0);
   delete process.env.CF_PRIVATE_SERVICE;
   assert.equal((await post(batch,cookie)).status,404);
-  assert.equal(queries.length,3);
+  assert.equal(count("product_events"), 0);
 });

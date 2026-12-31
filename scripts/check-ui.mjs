@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { english } from "../lib/english.ts";
+import { checkTranslations } from "./check-i18n.mjs";
 
 const errors = [];
 let privacy = 0, gradients = 0;
@@ -55,13 +55,9 @@ for (const file of readdirSync("app", { recursive: true })) {
       if (!/\sscope\s*=\s*["']col["']/.test(th)) fail("列头缺少 scope=\"col\" " + th);
     }
   }
-  for (const [, double, single, template] of source.matchAll(/\bt\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)\s*\)/g)) {
-    const key = double ?? single ?? template;
-    if (template?.includes("${")) continue;
-    translations.add(key);
-    if (!Object.hasOwn(english, key) || !english[key].trim()) fail("缺少英文翻译 " + key);
-  }
+  checkTranslations(file, source, translations, fail);
 }
+if (!translations.size) errors.push("未发现静态翻译键");
 if (gradients > 6) errors.push("Hero 渐变最多保留 6 处 Hex 色值");
 if (privacy !== 1) errors.push("仅共享页脚可渲染一次 PrivacyButton");
 if (errors.length) {

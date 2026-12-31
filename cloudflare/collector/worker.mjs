@@ -1,6 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { channels, profiles, starChannel, xChannel } from "../../lib/catalog.ts";
-import { db } from "../../lib/db.ts";
 import { d1, statement as st } from "../../lib/d1.ts";
 import { hasChanges, hasHistory } from "../../lib/site.ts";
 import { traderProgress } from "../../lib/trader-archive.ts";
@@ -8,15 +7,14 @@ import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshBinancePublic, refreshXActivity } from "../../lib/upstream.ts";
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
 import { trimArchive } from "../../lib/archive.ts";
-import { jobs, selectJobs, runJob, supplementOwned, validRole } from "./jobs.mjs";
+import { jobs, selectJobs, runJob, supplementOwned } from "./jobs.mjs";
 import { trackConsensus } from "./consensus.mjs";
 import { scope } from "./runtime.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 
 function enabled(env) {
-  return env.COLLECTOR_MODE === "production" && !env.DATABASE_URL && !env.TELEGRAM_BOT_TOKEN &&
-    (env.DATABASE_BACKEND === "d1" ? Boolean(env.D1_COLLECTOR) : validRole(env.CF_COLLECTOR_DATABASE_URL, "aoying_cf_collector") &&
-      env.CF_COLLECTOR_DATABASE_URL === process.env.DATABASE_URL);
+  return env.COLLECTOR_MODE === "production" && !env.TELEGRAM_BOT_TOKEN &&
+    Boolean(env.D1_COLLECTOR);
 }
 
 function fastInterval(env, job) {
@@ -37,14 +35,14 @@ async function supplement(profile, slot) {
 
 export class Collector extends WorkerEntrypoint {
   async retryAccount(key) {
-    if (this.env.DATABASE_BACKEND !== "d1" || !profiles.some(p => p.key === key)) throw Error("Invalid account");
+    if (!profiles.some(p => p.key === key)) throw Error("Invalid account");
     return this.execute(key, Math.floor(Date.now() / 60000), true);
   }
 
   async execute(job, slot, retry = false, primaryDone) {
     if (!enabled(this.env)) throw Error("Invalid collector configuration");
-    return useDatabase(this.env, () => scope.run(new Map(), () => runJob(d1() ? null : db(), job, slot, async () => {
-      if (job === "consensus" && d1()) return trackConsensus(this.env, slot);
+    return useDatabase(this.env, () => scope.run(new Map(), () => runJob(job, slot, async () => {
+      if (job === "consensus") return trackConsensus(this.env, slot);
       if (job === "preflight") {
         const okx = profiles.find(p => p.key === "aoying-okx");
         const [current, history, previous, telegram] = await Promise.all([
@@ -69,8 +67,7 @@ export class Collector extends WorkerEntrypoint {
         if (scheduled) {
           await trimArchive();
           const sqlite = d1();
-          if (sqlite) await sqlite.query(st`DELETE FROM public_statements WHERE posted_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-90 days')`);
-          else await db()`DELETE FROM public_statements WHERE posted_at<now()-interval '90 days'`;
+          await sqlite.query(st`DELETE FROM public_statements WHERE posted_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-90 days')`);
           await this.env.PRIVATE_API.cleanup(slot);
         }
         return report.ok ? "fresh" : "incomplete";
@@ -80,14 +77,14 @@ export class Collector extends WorkerEntrypoint {
       const previous = await traderProgress(profile);
       if (!previous) throw Error("No committed baseline");
       // Preserve the monitor and hold the lease until both reads finish, including on failure.
-      const dispatch = d1() ? () => this.ctx.waitUntil(this.env.PRIVATE_API.positions(job)
-        .catch(() => console.warn("Position dispatch deferred", job))) : undefined;
+      const dispatch = () => this.ctx.waitUntil(this.env.PRIVATE_API.positions(job)
+        .catch(() => console.warn("Position dispatch deferred", job)));
       const [primary] = await Promise.allSettled([collectTrader(profile, previous, dispatch), supplement(profile, slot)]);
       if (primary.status === "rejected") throw primary.reason;
       const result = primary.value;
       if (!result.saved) return "conflict";
       const interval = fastInterval(this.env, job);
-      if (!retry && dispatch && interval && profile.okxCode) {
+      if (!retry && interval && profile.okxCode) {
         await primaryDone?.();
         // Reuse the minute lease. Each extra sample needs a fresh request cache, not another history refresh.
         for (let offset = interval; offset < 50; offset += interval) {
@@ -141,7 +138,7 @@ export default {
         const report = await readArchiveReport(retryDay).catch(() => console.warn("Daily retry check failed"));
         if (report?.ok === false) due.push("daily");
       }
-      if (d1()) due.push("consensus");
+      due.push("consensus");
       return selectJobs(due, initial);
     });
     // Consensus has a 55s slot deadline. Wait for primary commits, keeping the extra samples alive independently.

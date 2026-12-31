@@ -10,14 +10,13 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "define": {
-    "process.env.DATABASE_URL": "process.env.CF_READER_DATABASE_URL",
     "process.env.CF_ARCHIVE_READER": "\"1\""
   },
   "workers_dev": true,
   "preview_urls": false,
   "previews": { "services": [], "vars": { "BOT_INBOUND": "off" } },
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
-  "vars": { "BOT_INBOUND": "on", "DATABASE_BACKEND": "d1" },
+  "vars": { "BOT_INBOUND": "on" },
   "ratelimits": [
     { "name": "ADMIN_LOGIN_LIMIT", "namespace_id": "298142", "simple": { "limit": 10, "period": 60 } },
     { "name": "API_LIMIT", "namespace_id": "298144", "simple": { "limit": 120, "period": 60 } },

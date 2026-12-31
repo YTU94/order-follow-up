@@ -1,11 +1,9 @@
 import { logFailure } from "../../lib/log-failure.ts";
 import { GET as health } from "../../app/api/health/route.ts";
-import { canonicalResponse } from "../../lib/canonical.ts";
-import { indexNowResponse } from "../../lib/indexnow.ts";
 import { adminApi } from "../../lib/admin/api.ts";
-import { retiredActivityRedirect } from "../../lib/retired-activity.ts";
 import { profiles } from "../../lib/catalog.ts";
-import { legacyTraderUrl, siteUrl, traderHref } from "../../lib/site.ts";
+import { isPage, publicPages, routeResponse } from "../../lib/routes.ts";
+import { traderHref } from "../../lib/site.ts";
 import { GET as consensus } from "../../app/api/consensus/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import { GET as lifecycle } from "../../app/api/positions/lifecycle/route.ts";
@@ -30,7 +28,6 @@ const revalidate = "public, max-age=0, must-revalidate, no-transform";
 const freshSeconds = 20, staleSeconds = 60;
 const publicApi = `public, max-age=10, s-maxage=${freshSeconds}, stale-while-revalidate=${staleSeconds}, no-transform`;
 const storedAt = "X-Aoying-Cached-At";
-const publicPages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|(?:trader|watch|strategy)\/[\w-]+)?$/;
 const overviews = new Map([["/", "home"], ...profiles.map(p => [traderHref(p.key), p.key])]);
 
 function publicRequest(request, url) {
@@ -40,7 +37,7 @@ function publicRequest(request, url) {
     ![...headers.keys()].some(name => /^(?:next-|x-nextjs-|x-middleware-|x-forwarded-host$)/i.test(name));
 }
 
-function publicCacheKey(url, read, version, backend, variant) {
+function publicCacheKey(url, read, version, variant) {
   if (!read) {
     if (!publicPages.test(url.pathname)) return;
     const tabs = url.searchParams.getAll("tab");
@@ -51,7 +48,7 @@ function publicCacheKey(url, read, version, backend, variant) {
     if (platforms.length && (url.pathname !== "/trader/aoying" || platforms.length !== 1 || platforms[0] !== "okx")) return;
     if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab", "platform"].includes(key))) return;
   }
-  return url.origin + "/.aoying-cache/" + version + "/" + backend + "/" + variant + url.pathname + url.search;
+  return url.origin + "/.aoying-cache/" + version + "/d1/" + variant + url.pathname + url.search;
 }
 
 function privateResponse(result, method) {
@@ -65,11 +62,10 @@ function reject(status) {
   return new Response(null, { status, headers: { "Cache-Control": noStore } });
 }
 
-const pages = /^\/(?:history|activity(?:\/[\w-]+)?|sources|notifications|my-follows|request-trader|(?:watch|trader|strategy)\/[\w-]+(?:\/(?:opengraph-image|twitter-image))?|cards\/[\w-]+\/[\w-]+|opengraph-image|twitter-image|llms\.txt|sitemap\.xml|robots\.txt|favicon\.ico)?$/;
 export function site(renderer, commit) {
   return { async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const direct = canonicalResponse(request, url) ?? indexNowResponse(url.pathname, request.method, env.INDEXNOW_KEY);
+    const direct = routeResponse(request, url, env.INDEXNOW_KEY, url.pathname === "/" && publicRequest(request, url));
     if (direct) return direct;
     const path = url.pathname;
     function unavailable(event, error) {
@@ -108,23 +104,12 @@ export function site(renderer, commit) {
         return result;
       } catch (error) { return unavailable("admin_failed", error); }
     }
-    if (path.startsWith("/activity/") && (request.method === "GET" || request.method === "HEAD")) {
-      const redirect = retiredActivityRedirect(url);
-      if (redirect) return redirect;
-    }
-    // Keep the public document URL consistent with the sitemap and canonical link.
-    if (url.protocol === "http:" && url.host === new URL(siteUrl).host &&
-        (request.method === "GET" || request.method === "HEAD") &&
-        (publicPages.test(path) || path === "/sitemap.xml" || path === "/robots.txt" || path === "/request-trader")) {
-      url.protocol = "https:";
-      return Response.redirect(url.href, 308);
-    }
     const healthCheck = path === "/api/health";
     const check = healthCheck && url.searchParams.get("check");
     const read = healthCheck && check !== "polls" && check !== "archive" ? health : archive.get(path);
     const post = request.method === "POST";
     const form = forms.has(path);
-    const page = pages.test(path);
+    const page = isPage(path);
     const webhook = path === "/api/telegram/webhook" && env.PRIVATE_API && env.BOT_INBOUND === "on";
     if (!read && !form && !healthCheck && path !== "/api/simulated-follows/counts" && !page && !webhook) return reject(404);
     if (post) {
@@ -149,21 +134,8 @@ export function site(renderer, commit) {
 
     if (page || read) {
       try {
-        const native = env.DATABASE_BACKEND === "d1";
-        const binding = env.CF_READER_DATABASE_URL;
-        if (process.env.CF_ARCHIVE_READER !== "1" || (native && !env.D1_ARCHIVE)) return unavailable("reader_unavailable");
-        if (!native) {
-          const dsn = new URL(binding);
-          if (binding !== process.env.DATABASE_URL || !["postgres:", "postgresql:"].includes(dsn.protocol) || !dsn.password ||
-              dsn.username !== "aoying_cf_public_reader" || !dsn.hostname.endsWith(".neon.tech") ||
-              dsn.searchParams.get("sslmode") !== "require") return unavailable("reader_invalid");
-        }
-        const backend = native ? "d1" : "neon";
+        if (process.env.CF_ARCHIVE_READER !== "1" || !env.D1_ARCHIVE) return unavailable("reader_unavailable");
         const shared = !healthCheck && publicRequest(request, url);
-        if (shared && path === "/") {
-          const destination = legacyTraderUrl(url);
-          if (destination) return Response.redirect(destination.href, 301);
-        }
         const variant = read ? "json" : getBotType(request.headers.get("user-agent") ?? "") ?? "browser";
         const overview = shared && variant === "browser" && overviews.get(path + url.search);
         if (overview && env.ASSETS && env.PRODUCT_ANALYTICS !== "off") {
@@ -176,18 +148,16 @@ export function site(renderer, commit) {
             } });
           }
         }
-        const key = shared && publicCacheKey(url, read, env.CF_VERSION_METADATA?.id ?? commit, backend, variant);
+        const key = shared && publicCacheKey(url, read, env.CF_VERSION_METADATA?.id ?? commit, variant);
         const cache = globalThis.caches?.default;
         // Initial overview requests must be as fresh as the original server-rendered document.
         const allowStale = read && !(read === positions && url.searchParams.get("feed") === "overview") &&
           !(read === consensus && url.searchParams.get("tracking") !== "1");
         const policy = allowStale ? publicApi : revalidate;
         async function fromOrigin(background = false) {
-          const respond = () => read ? read(request) : renderer.fetch(request,
-            native ? env : { ...env, DATABASE_URL: binding, CF_ARCHIVE_READER: "1" }, ctx);
-          const result = await (native ? withD1(env.D1_ARCHIVE, respond) : respond());
+          const result = await withD1(env.D1_ARCHIVE, () => read ? read(request) : renderer.fetch(request, env, ctx));
           const response = privateResponse(result, request.method);
-          response.headers.set("X-Aoying-Source", read ? backend : "cloudflare");
+          response.headers.set("X-Aoying-Source", read ? "d1" : "cloudflare");
           const shareable = read ? /^public,\s*s-maxage=[1-9]\d*$/.test(result.headers.get("CDN-Cache-Control") ?? "") :
             result.headers.get("Content-Type")?.startsWith("text/html");
           if (!key || result.status !== 200 || !shareable || result.headers.has("Set-Cookie") || result.headers.get("Vary")?.split(/,\s*/).includes("*")) return response;

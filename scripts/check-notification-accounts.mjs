@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { POST as login } from "../app/api/notifications/login/route.ts";
 import { GET as channels, POST as changeChannel } from "../app/api/notifications/route.ts";
 import { notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
@@ -25,58 +24,21 @@ function telegram(code, id = chat, type = "private") {
   return processUpdate({ update_id: 93, message: { chat: { id, type }, from: { id }, text: `/start ${code}` } });
 }
 
-test("browser-paired Telegram registration is single-use and channel access is private", async t => {
-  t.mock.method(Date, "now", () => 1_797_237_600_000);
-  const fixtureEnv = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture",
+testD1("browser-paired Telegram registration is single-use and channel access is private", async (t, { db, sql, client }) => {
+  const fixtureEnv = {
     NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "12".repeat(32), TELEGRAM_WEBHOOK_SECRET: "fixture",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot" };
   const lastEnv = Object.fromEntries(Object.keys(fixtureEnv).map(key => [key, process.env[key]]));
-  const oldFetch = neonConfig.fetchFunction;
   Object.assign(process.env, fixtureEnv);
   t.after(() => {
-    neonConfig.fetchFunction = oldFetch;
     for (const [key, value] of Object.entries(lastEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
   });
 
-  const bindings = new Map();
-  let ding = encryptCredentials({ url: "private-url", secret: "private-secret", keyword: "提醒" }, "-42", "dingtalk");
-  let databaseCalls = 0;
-  const response = (fields, rows) => Response.json({ fields: fields.map(([name, dataTypeID = 25]) => ({ name, dataTypeID })), rows });
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    const { query, params } = JSON.parse(body);
-    if (query.includes("to_regclass('notification_device_ids')")) return response([["ready", 16]], [["t"]]);
-    databaseCalls++;
-    if (query.includes("INSERT INTO notification_logins")) {
-      assert.match(query, /notification_logins.chat_id=EXCLUDED.chat_id/);
-      const [code, id] = params;
-      if (!bindings.has(code)) bindings.set(code, { id });
-      const binding = bindings.get(code);
-      return response([["code"]], binding.id === id && !binding.used ? [[code]] : []);
-    }
-    if (query.includes("UPDATE notification_logins")) {
-      assert.match(query, /consumed_at IS NULL/);
-      assert.match(query, /INSERT INTO notification_accounts/);
-      const binding = bindings.get(params[0]);
-      if (!binding || binding.used) return response([["chat_id"]], []);
-      binding.used = true;
-      return response([["chat_id"]], [[binding.id]]);
-    }
-    if (query.includes("array_agg(target_id")) {
-      assert.match(query, /WHERE chat_id=\$1::bigint/);
-      assert.ok([String(chat), "-42"].includes(params[0]));
-      return response([["id"], ["provider"], ["target_ids", 1009], ["min_change_pct"], ["last_status"], ["last_status_at"], ["credentials"]],
-        params[0] === "-42" ? [["45", "feishu", "{aoying,liuyuan}", "10", null, null, null],
-          ["46", "dingtalk", "{aoying}", "5", null, null, ding]] : [["31", "bark", "{aoying}", "5", null, null, null]]);
-    }
-    if (query.includes("WITH destination")) {
-      assert.deepEqual(params, [String(chat), "32", String(chat)]);
-      return response([["provider"], ["credentials"], ["allowed", 16]], []);
-    }
-    assert.fail(`Unexpected SQL: ${query}`);
-  };
+  const ding = encryptCredentials({ url: "private-url", secret: "private-secret", keyword: "提醒" }, "-42", "dingtalk");
+  const query = t.mock.method(client, "query"), batch = t.mock.method(client, "batch");
 
   assert.equal((await login(post({ action: "start" }, { origin: "https://other.invalid" }))).status, 403);
   assert.equal((await changeChannel(post({ action: "save" }))).status, 401);
@@ -100,7 +62,12 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.deepEqual(await telegram(start, chat, "group"), {});
   const tampered = start.slice(0, -1) + (start.endsWith("X") ? "Y" : "X");
   assert.match((await telegram(tampered)).reply.text, /已失效/);
-  assert.equal(databaseCalls, 0);
+  assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
+  const bark = id => encryptCredentials(settings, String(id), "bark");
+  await sql`INSERT INTO notification_channels(id,chat_id,provider,target_id,credentials,credential_hash,revision,min_change_pct)
+    VALUES(31,${String(chat)},'bark','aoying',${bark(chat)},'a','v1','5'),
+      (44,'-42','bark','aoying',${bark(-42)},'a','v1','5'),(45,'-42','bark','liuyuan',${bark(-42)},'a','v1','5'),
+      (46,'-42','dingtalk','aoying',${ding},'a','v1','5')`;
   const empty = await channels(get());
   assert.equal(empty.headers.has("set-cookie"), false);
   assert.deepEqual(await empty.json(), { signedIn: false, channels: [], loginPending: false });
@@ -114,7 +81,7 @@ test("browser-paired Telegram registration is single-use and channel access is p
   assert.deepEqual(guest.channels[0].targetIds, ["aoying", "liuyuan"]);
   assert.deepEqual(guest.channels[1], { id: "46", provider: "dingtalk", keyword: "提醒", targetId: "aoying",
     targetIds: ["aoying"], minChangePct: 5, notifyLifecycle: true, notifyPositionChange: true, lastStatus: null, lastStatusAt: null });
-  ding = "unreadable";
+  db.exec("UPDATE notification_channels SET credentials='unreadable' WHERE id=46");
   const partial = await (await channels(get(device))).json();
   assert.deepEqual(partial.channels, [guest.channels[0], { ...guest.channels[1], keyword: null }]);
   const edit = { action: "save", device: true, provider: "dingtalk", id: "46", url: "", targetIds: ["aoying"] };

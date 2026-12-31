@@ -6,7 +6,7 @@ import { checkPositions } from "./verify-trader.mjs";
 import { siteNameEn, siteUrl } from "../lib/site-config.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { profiles, starChannel, usesBinanceHistory, xChannel } from "../lib/catalog.ts";
 import { binancePeriods, binanceTrades, enrichOpenings, okxTrades, tradeTrace } from "../lib/copy-trades.ts";
 import { buildLifecycle } from "../lib/position-lifecycle.ts";
@@ -126,7 +126,6 @@ test("OKX counts an opening once across snapshots and keeps simultaneous subposi
 });
 
 test("all Binance public portfolios use their own copy trades even when positionShow is off", async t => {
-  delete process.env.DATABASE_URL;
   let isPublic = true;
   const requests = [];
   t.mock.method(globalThis,"fetch",async (input,options)=>{
@@ -145,7 +144,6 @@ test("all Binance public portfolios use their own copy trades even when position
 });
 
 test("blocked Binance portfolios never produce an empty position snapshot or trade book", async t => {
-  t.mock.property(process, "env", { ...process.env, DATABASE_URL: "" });
   t.mock.method(globalThis, "fetch", async () => new Response("Forbidden", { status: 403 }));
   const unavailable = { state: "unavailable", snapshot: null };
   for (const profile of profiles.filter(p => p.platform === "币安")) {
@@ -211,22 +209,7 @@ test("Sky reconciles a paginated public fill history and distinguishes old posit
   assert.equal(followTarget(profile.platform, btc), null);
 });
 
-test("JSONB key order, new trades and gaps never trigger a second order request in one refresh", async t => {
-  const originalFetch = neonConfig.fetchFunction;
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  t.after(() => { neonConfig.fetchFunction = originalFetch; delete process.env.DATABASE_URL; });
-  let stored = null;
-  neonConfig.fetchFunction = async (_, { body }) => {
-    const { query, params } = JSON.parse(body);
-    if (query.trimStart().startsWith("WITH claim AS")) {
-      const fields = [{ name: "packet", dataTypeID: 3802 }, ...["owner", "valid"].map(name => ({ name, dataTypeID: 16 }))];
-      return Response.json({ fields, rows: [[stored, "t", "f"]] });
-    }
-    const packet = JSON.parse(params[0]);
-    packet.snapshot.trades = packet.snapshot.trades.map(row => Object.fromEntries(Object.entries(row).reverse()));
-    stored = JSON.stringify(packet);
-    return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
-  };
+testD1("JSON key order, new trades and gaps never trigger a second order request in one refresh", async (t, { db }) => {
   const requests = [];
   const orders = Array.from({length: 25}, (_, i) => trade(1, now - i * 1000));
   t.mock.method(globalThis, "fetch", async (input, options) => {
@@ -241,7 +224,15 @@ test("JSONB key order, new trades and gaps never trigger a second order request 
     requests.push("periods");
     return Response.json(packet([period]));
   });
-  const read = () => copyTradeFeed(profiles.find(p => p.key === "liuyuan"));
+  const read = () => {
+    const row = db.prepare("SELECT packet FROM watch_feed WHERE feed_key='copy-trades/liuyuan'").get();
+    if (row) {
+      const packet = JSON.parse(row.packet);
+      packet.snapshot.trades = packet.snapshot.trades.map(item => Object.fromEntries(Object.entries(item).reverse()));
+      db.prepare("UPDATE watch_feed SET packet=?, refresh_after='-infinity' WHERE feed_key='copy-trades/liuyuan'").run(JSON.stringify(packet));
+    }
+    return copyTradeFeed(profiles.find(p => p.key === "liuyuan"));
+  };
   assert.equal((await read()).snapshot.trades.length, 25);
   assert.equal((await read()).snapshot.trades.length, 25);
   assert.deepEqual(requests.splice(0), [200, "periods", 20]);
@@ -535,7 +526,6 @@ test("a Binance order may precede its position by exactly 1 ms only when the ope
 });
 
 test("order coverage is independent of periods and a fourth page never implies unbounded history", async t => {
-  t.mock.property(process,"env",{...process.env,DATABASE_URL:""});
   const profile = profiles.find(p=>p.key==="smartstar1");
   for (const total of [600,601,800,801]) {
     const orders = Array.from({length:total},(_,i)=>trade(1,now-i));

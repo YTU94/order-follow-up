@@ -1,7 +1,10 @@
+import { testD1 } from "../../scripts/d1-fixture.mjs";
+import { useDatabase } from "../database/runtime.mjs";
+import { readBinance } from "../../lib/binance-reader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { jobs, runJob, validRole } from "./jobs.mjs";
+import { jobs, runJob } from "./jobs.mjs";
 import { profiles } from "../../lib/catalog.ts";
 
 test("Workers can reject redirects before sending bot credentials or following upstream redirects", () => {
@@ -30,28 +33,32 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
   assert.deepEqual(Object.keys(counts).sort(), [...profiles.map(p => p.key), "x", "btc7875", "telegram", "daily"].sort());
 });
 
-test("mismatched or insecure bindings are rejected", () => {
-  const dsn = "postgresql://aoying_cf_collector:fixture@test.neon.tech/db?sslmode=require";
-  assert.ok(validRole(dsn,"aoying_cf_collector"));
-  for (const invalid of [null, dsn.replace("require","disable"), dsn.replace("collector","private"), dsn.replace("neon.tech","evil.test")])
-    assert.equal(validRole(invalid,"aoying_cf_collector"),false);
+test("a missing D1 binding fails before work begins", () => {
+  assert.throws(() => useDatabase({}, () => assert.fail("unbound operation")), /D1 binding unavailable/);
 });
 
-test("unclaimed slots cannot run and a failed slot is recorded without reporting success", async () => {
-  let last = -1, calls = 0;
-  const sql = async (parts,...values) => {
-    if (parts[0].includes("SET slot")) {
-      assert.match(parts.join("?"), /owner='cloudflare' AND slot<\? AND leased_until<now\(\)/);
-      if (values[0] <= last) return [];
-      last = values[0];
-      return [{job:"x"}];
-    }
-    assert.equal(values[0],"failed");
+testD1("unclaimed slots cannot run and a failed slot is recorded without reporting success", async (t, { db }) => {
+  db.exec("INSERT INTO cf_jobs(job,owner) VALUES('x','cloudflare')");
+  const slot = Math.round(Date.now() / 60000);
+  const work = t.mock.fn(async () => { throw Error("upstream"); });
+  assert.equal(await runJob("x", slot, work), "skipped");
+  db.exec("UPDATE d1_cutover SET accepting_writes=1");
+  await assert.rejects(runJob("x", slot, work), /upstream/);
+  assert.equal(await runJob("x", slot, work), "skipped");
+  assert.equal(db.prepare("SELECT state FROM cf_jobs WHERE job='x'").get().state, "failed");
+  assert.equal(work.mock.callCount(), 1);
+});
+
+test("the configured Binance reader endpoint applies to signed requests", async () => {
+  const env = { BN_READER_KEY: "af".repeat(32), BN_READER_URL: "https://reader.example/api/binance" };
+  const send = async (url, options) => {
+    assert.equal(url, env.BN_READER_URL);
+    const { nonce, id, op } = JSON.parse(options.body);
+    return Response.json({ version: 1, sampledAt: Date.now(), nonce, id, op, size: 200 });
   };
-  const work = async () => { calls++; throw Error("upstream"); };
-  await assert.rejects(runJob(sql, "x", 3, work), /upstream/);
-  assert.equal(await runJob(sql, "x", 3, work), "skipped");
-  assert.equal(calls,1);
+  const request = { op: "snapshot", id: "1234" };
+  await readBinance(env, request, send);
+  await assert.rejects(readBinance({ ...env, BN_READER_URL: "http://reader.example" }, request, send), /invalid reader URL/);
 });
 
 test("Cloudflare replay shares one signed snapshot, preserves cursors and rejects unavailable data", async t => {

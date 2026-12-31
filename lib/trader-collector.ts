@@ -1,12 +1,11 @@
 import type { Profile } from "./catalog.ts";
-import { db } from "./db.ts";
-import { d1, d1Json, statement as st } from "./d1.ts";
+import { requireD1, d1Json, statement as st } from "./d1.ts";
 import { timeMs, type ChangesPage, type Position, type Reading, type Snapshot } from "./model.ts";
 import { compareHoldings } from "./position-changes.ts";
 import { hasHistory } from "./site.ts";
 import { quantities } from "./telegram/events.ts";
 import {
-  archivedTraders, prepareTraderArchive, readTraderArchiveProgress, saveTraderArchive, traderCheckMaxAge,
+  archivedTraders, readTraderArchiveProgress, saveTraderArchive, traderCheckMaxAge,
   type TraderArchiveEvent, type TraderArchiveProgress,
 } from "./trader-archive.ts";
 import { collectBinanceArchive, collectPositions, feedKeys } from "./upstream.ts";
@@ -48,16 +47,11 @@ async function seedFromArchive(profile: Profile, batch: Batch) {
   const currentKey = feedKeys.position(profile, "current");
   const historyKey = feedKeys.position(profile, "history");
   const changesKey = feedKeys.change(profile);
-  const keys = [currentKey, historyKey, changesKey];
-  const sqlite = d1();
-  const rows = sqlite ? (await sqlite.query(st`
+  const sqlite = requireD1();
+  const rows = (await sqlite.query(st`
     SELECT feed_key,collected_at,packet FROM watch_daily WHERE feed_key IN (${currentKey},${historyKey},${changesKey})
     UNION ALL SELECT feed_key,collected_at,packet FROM watch_feed WHERE feed_key IN (${currentKey},${historyKey},${changesKey})
-    ORDER BY collected_at NULLS FIRST`)).map(row => ({feed_key:row.feed_key,packet:d1Json(row.packet)})) : await db()`
-    SELECT feed_key, collected_at, packet FROM watch_daily WHERE feed_key = ANY(${keys}::text[])
-    UNION ALL
-    SELECT feed_key, collected_at, packet FROM watch_feed WHERE feed_key = ANY(${keys}::text[])
-    ORDER BY collected_at NULLS FIRST`;
+    ORDER BY collected_at NULLS FIRST`)).map(row => ({feed_key:row.feed_key,packet:d1Json(row.packet)}));
   let current: Reading = unavailable;
   let history: TraderArchiveProgress["history"];
   for (const row of rows) {
@@ -205,7 +199,6 @@ export async function collectTrader(profile: Profile, previous?: TraderArchivePr
 }
 
 export async function collectTraderArchives(accounts = archivedTraders) {
-  await prepareTraderArchive();
   const progress = await readTraderArchiveProgress();
   const results = await Promise.allSettled(accounts.map(profile => collectTrader(profile, progress.get(profile.key))));
   return Object.fromEntries(results.map((result, index) => {

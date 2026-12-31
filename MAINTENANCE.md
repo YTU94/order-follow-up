@@ -15,7 +15,7 @@
 | 使用场景 | 配置 |
 | --- | --- |
 | 正式数据库 | Cloudflare D1 `aoying-position-watch-d1`。网页使用只读绑定，采集器使用受限的 `CollectorStore`，私有服务持有 D1 绑定。 |
-| 本地 PostgreSQL 回归 | `DATABASE_URL` 指向独立测试库。 |
+| 本地数据库回归 | `node:sqlite` 内存库与 Wrangler 本地 D1，每次按正式表结构初始化。 |
 | 交易员申请与持仓核验 | `CRON_SECRET` 用于派生 ALTCHA 挑战签名。 |
 | 通知渠道与模拟跟单 | `NOTIFICATION_CREDENTIALS_KEY` 为独立的 64 位十六进制随机值。设备订阅、跟单会话和找回凭据分别签名。 |
 | Telegram 服务端 | `TELEGRAM_BOT_TOKEN` 和独立的 `TELEGRAM_WEBHOOK_SECRET`。 |
@@ -26,44 +26,29 @@
 
 [默认配置](lib/site-config.ts)供 Next.js、Worker 和 Node 脚本共用。网页构建仅公开 `SITE_URL`、`SITE_NAME_ZH`、`SITE_NAME_EN` 和经校验的 `TG_CHANNEL_URL` 等公开值。未设置频道时使用官方频道，显式置空可关闭链接。频道的投递目标仍由私有服务的 `TG_CHANNEL_ID` 和发送权限控制。
 
-换域名须同时修改[网页规范域名](lib/canonical.ts)、[旧域名跳转](vercel.json) 和共享发布环境的 `SITE_URL`。在同一环境重新构建网页和分享图，并将该值传给各独立服务。网页发布脚本已传入，独立 Worker 发布时在原 Wrangler 命令追加 `--var "SITE_URL:$SITE_URL"`。品牌覆盖同理。原端 Vercel 的 `NEXT_PUBLIC_APP_URL` 仅用于回调自身，不能改成新站。域名绑定、证书、Telegram Webhook 注册和已验证的发信域名由平台单独管理。切换时按[发布手册](cloudflare/site/README.md#发布与采集交接)核对。
+换域名须同时修改[网页规范域名](lib/canonical.ts)、[旧域名跳转](vercel.json) 和共享发布环境的 `SITE_URL`。在同一环境重新构建网页和分享图，并将该值传给各独立服务。网页发布脚本已传入，独立 Worker 发布时在原 Wrangler 命令追加 `--var "SITE_URL:$SITE_URL"`。品牌覆盖同理。域名绑定、证书、Telegram Webhook 注册和已验证的发信域名由平台单独管理。切换时按[发布手册](cloudflare/site/README.md#发布与采集交接)核对。
 
-### 新建 PostgreSQL 业务表
+### 本地 D1
 
-给新建的空库设置好终端环境变量 `DATABASE_URL` 后，使用 `psql` 按文件编号顺序执行[业务表迁移](db/)。每个文件独立提交，遇到错误立即停止，已完成的迁移会保留。
+[表结构](cloudflare/database/schema.sql) 是新库和离线测试的唯一建表来源。使用空的本地 D1 联调时执行以下命令。新库默认关闭写入，业务任务须另有种子数据与租约。生产库只执行经过审查的增量迁移，见 [D1 发布手册](cloudflare/database/README.md)。
 
 ```sh
-(
-  set -e
-  for file in db/[0-9][0-9][0-9]-*.sql
-  do
-    psql -X --dbname="${DATABASE_URL:?请先设置目标空库地址}" --single-transaction --set=ON_ERROR_STOP=1 --file="$file"
-  done
-)
+npx wrangler d1 execute D1_DB --local -c cloudflare/private/wrangler.jsonc --file=cloudflare/database/schema.sql
 ```
-
-| 迁移 | 影响范围 |
-| --- | --- |
-| 001 至 005 | 快照、Telegram 订阅、仓位事件、交易员归档与提名。 |
-| 006 至 010 | 通知渠道与账户、实盘核验、模拟跟单与减仓提醒。 |
-| 011 至 013 | 匿名统计、公开发言与行情精度。013 依赖 008 至 010。 |
-| 014 至 016 | Telegram 通知模式、多目标订阅与凭据轮换。016 依赖通知与跟单表。 |
-
-PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表、对账、权限及生产恢复见 [Cloudflare 数据库迁移](cloudflare/database/README.md)。
 
 ### 账户与凭据
 
 - 免登录通知和模拟跟单分别使用有效期 400 天的签名 Cookie，访问相应服务时续期。Telegram 绑定时核对网页与私聊中的确认码。找回已绑定账号时可合并当前匿名记录，重复的进行中仓位只保留一条，其余转为历史。
 - 轮换通知密钥前，先按[轮换步骤](cloudflare/site/README.md#数据库授权与部署顺序)核对旧密文与找回摘要。保留已验证的通知凭据和找回摘要，避免覆盖用户后续修改的配置。
 - 申请交易员时，服务端先将通过的挑战标记为已使用，再核对公开组合。币安完整名称需要唯一匹配，OKX 使用带单员代码。
-- 高级持仓核验使用 UID 和只读 HMAC API Key。浏览器用 Secret 生成短时签名，服务端核对未平仓量和开仓均价，将脱敏结果写入[核验表](db/008-position-follows.sql)。
+- 高级持仓核验使用 UID 和只读 HMAC API Key。浏览器用 Secret 生成短时签名，服务端核对未平仓量和开仓均价，将脱敏结果写入[核验表](cloudflare/database/schema.sql)。
 
 ## 分环境验证
 
 | 检查对象 | 运行命令与条件 |
 | --- | --- |
 | 币安独立读取端 | `npm --prefix services/binance-reader test` 核对签名、名单、分页和失败处理。 |
-| 应用回归和构建 | `npm run build` 已包含 `npm run check`。 |
+| 应用回归和构建 | 依次运行 `npx tsc --noEmit`、`npm run check` 和 `npm run build`。 |
 | 网页、定时器与 Pages | `node --test cloudflare/site/check.mjs cloudflare/collector/check.mjs cloudflare/pages/check.mjs` |
 | 私有 API | `node cloudflare/private/check.mjs` 使用本地 Worker 和测试配置。 |
 | 本地站点 | `npm start` 后另开终端执行 `node scripts/verify-live.mjs http://localhost:3000`。需要可用的账户快照、历史和动态。 |
@@ -71,11 +56,10 @@ PostgreSQL 恢复演练按当前版本核对缺失的迁移与权限。D1 建表
 | D1 事务与切换 | `node --test cloudflare/database/check.mjs cloudflare/database/check-runtime.mjs` 使用隔离 D1。 |
 | Cloudflare 构建与发布预检 | 参见[构建和核对](cloudflare/site/README.md#构建和核对)。网页使用根目录的 [wrangler.jsonc](wrangler.jsonc)，采集与私有服务各自发布。 |
 
-**数据库集成测试会写入和清理记录。** 将 `ARCHIVE_TEST_DATABASE_URL`、`TELEGRAM_TEST_DATABASE_URL` 设为独立且已迁移的空测试库。归档脚本在缺少专用变量时会回退到 `DATABASE_URL`，执行前务必确认目标。
+[PR 检查](.github/workflows/ci.yml) 在 Node.js 24 上安装锁定依赖，依次执行静态类型、应用与翻译、Worker 与 D1、独立读取端、Next.js 生产构建五项检查。`npm run check` 已包含以下两组隔离测试，无需环境文件或远程数据库。
 
 ```sh
-node --env-file=.env.local scripts/check-archive.mjs
-node --env-file=.env.local scripts/check-telegram.mjs --db
+node --test scripts/check-archive.mjs scripts/check-telegram.mjs
 ```
 
 归档测试覆盖延迟快照替换、并发读取及 X 首屏回退。Telegram 测试使用模拟发送器覆盖订阅、阈值、冷却、并发、停推和补投。
@@ -120,6 +104,8 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 
 [读取服务](services/binance-reader/)只部署到独立 Vercel 项目 `aoying-binance-reader`。Collector 与该项目共享 `BN_READER_KEY`，Private 与该项目共享另一把 `BN_LOOKUP_KEY`，均通过 Secret 注入。币安查询失败时返回平台暂不可用，不写入申请，不向旧站重放。OKX 仍直连。不得在网页 Worker 配置这两把密钥。生产不启用对账计划。
 
+Collector 与 Private 可用 `BN_READER_URL` 指定完整的 HTTPS 端点，未设置时沿用 `https://aoying-binance-reader.vercel.app/api/binance`。切换时先核对目标服务与签名协议，分别验证采集及查名。
+
 补采与主监测在同一租约内并行，补采只读写成交簿与官方组合。核验补采时查 `copy-trades/<账户键>` 的 checkedAt 与 `positions/<账户键>/binance-public` 的 checkedAt，并同时检查主账户任务。补采行只表示归属，不单独推进 slot。回放户还需核对历史刷新和事件去重。
 
 采集异常按[交接与回退](cloudflare/site/README.md#交接与回退)核查任务归属、租约与连续两轮采样时间。
@@ -140,7 +126,6 @@ HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租�
 - [交易员画像](lib/topic-data.ts)的公开历史样本按账户组合和统计窗口缓存 120 秒，命中时重新检查 30 天平仓及 90 天信号边界。最新持仓和历史同步状态仍从账户进度读取。平仓页签或画像查询失败时再读历史首屏，OKX 成交推导沿用概览自带的平仓记录。变更 SQL 须先发布兼容旧版的私有服务，再发布网页。
 - 共识和内联查询使用 [Cloudflare 公开快照缓存](cloudflare/site/cache.mjs)。接口通过 `CDN-Cache-Control` 标记可缓存的成功响应，网页 Worker 对外统一应用公共缓存策略。私有 API 及失败响应不进入公共缓存。
 - 网页和战报通常最多显示两位小数，极小非零值显示为 `<0.01` 或 `>-0.01`，百万和十亿级数值缩写为 `M`、`B`。仓位接口与存档的 `roiPct`、`ratePct` 使用百分点，`6.1` 表示 6.1%。`_units` 保存必要的整数和小数位，例如 `["32",4]` 还原为 0.0032，供仓位匹配、盈亏和阈值判断使用。
-- 升级旧库时先执行 [013](db/013-market-precision.sql) 并上线支持 `_units` 的读取端，再运行 `node scripts/migrate-market-precision.mjs` 预检。确认范围后追加 `--apply` 分批转换 JSONB。并发改动的记录会跳过，重复预检和转换直到所有表的 `changed` 为零。
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。
 
 ## 补录公开动态

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/trader-requests/route.ts";
@@ -21,55 +21,19 @@ test("a missing reader key never falls back to the old site, OKX stays direct", 
   assert.deepEqual(calls, ["www.okx.com"]);
 });
 
-for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups count verified submissions once and reject replayed proofs`, async t => {
+for (const relay of [false, true]) testD1(`${relay ? "Signed" : "Direct"} lookups count verified submissions once and reject replayed proofs`, async (t, { db, client }) => {
   t.mock.property(process, "env", { ...process.env, CF_PRIVATE_SERVICE: relay ? "1" : "0",
     BN_LOOKUP_KEY: "37".repeat(32) });
-  const oldFetch = neonConfig.fetchFunction;
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.CRON_SECRET = "trader-request-fixture";
   t.after(() => {
-    neonConfig.fetchFunction = oldFetch;
-    delete process.env.DATABASE_URL;
     delete process.env.CRON_SECRET;
   });
 
   const trader = { nickname: "爽翻翻", leadPortfolioId: "5261429206216458753", portfolioType: "PUBLIC" };
   const similar = { nickname: "爽翻天", leadPortfolioId: "5170016259600335617", portfolioType: "PUBLIC" };
-  const consumed = new Set();
-  const requests = new Map();
   const exchangeCalls = [];
-  let databaseCalls = 0;
-  const sqlResult = (name, dataTypeID, rows) => Response.json({ fields: [{ name, dataTypeID }], rows });
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    databaseCalls++;
-    const { query, params } = JSON.parse(body);
-    if (query.startsWith("SELECT to_regclass")) return sqlResult("ready", 16, [["t"]]);
-    if (query.startsWith("WITH expired")) {
-      assert.match(query, /ON CONFLICT DO NOTHING/);
-      const [signature] = params;
-      if (consumed.has(signature)) return sqlResult("signature", 25, []);
-      consumed.add(signature);
-      return sqlResult("signature", 25, [[signature]]);
-    }
-    if (query.startsWith("SELECT platform")) {
-      assert.match(query, /ORDER BY submission_count DESC, submitted_at DESC/);
-      return Response.json({
-        fields: [
-          { name: "platform", dataTypeID: 25 }, { name: "trader_id", dataTypeID: 25 },
-          { name: "trader_name", dataTypeID: 25 }, { name: "submission_count", dataTypeID: 23 },
-          { name: "submitted_at", dataTypeID: 1184 },
-        ],
-        rows: [...requests.values()].map(row => [row.platform, row.id, row.name, String(row.count), "2026-12-16 14:00:00+00"]),
-      });
-    }
-    assert.match(query, /ON CONFLICT \(platform, trader_id\) DO UPDATE/);
-    assert.match(query, /submission_count = previous.submission_count \+ 1/);
-    const [platform, id, name] = params;
-    const identity = `${platform}/${id}`;
-    const count = (requests.get(identity)?.count ?? 0) + 1;
-    requests.set(identity, { platform, id, name, count });
-    return sqlResult("submission_count", 23, [[String(count)]]);
-  };
+  const count = () => db.prepare("SELECT count(*) AS n FROM trader_request_challenges").get().n;
+  const query = t.mock.method(client, "query"), batch = t.mock.method(client, "batch");
   let blocked = false;
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
@@ -86,13 +50,13 @@ for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups 
     if (url.pathname.endsWith("/home-page/query-list")) {
       assert.equal(options.method, "POST");
       const { nickname } = JSON.parse(options.body);
-      exchangeCalls.push({ nickname, proofCount: consumed.size });
+      exchangeCalls.push({ nickname, proofCount: count() });
       const list = nickname === "同名交易员" ? [trader, similar].map(row => ({ ...row, nickname })) : [similar, trader];
       return Response.json({ code: "000000", success: true, data: { total: list.length, list } });
     }
     assert.ok(url.pathname.endsWith("/lead-portfolio/detail"));
     const id = url.searchParams.get("portfolioId");
-    exchangeCalls.push({ id, proofCount: consumed.size });
+    exchangeCalls.push({ id, proofCount: count() });
     const portfolio = [trader, similar].find(row => row.leadPortfolioId === id);
     return portfolio ? Response.json({ code: "000000", success: true, data: portfolio }) :
       Response.json({ code: "11012030", success: false });
@@ -131,7 +95,7 @@ for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups 
   const tampered = structuredClone(proof);
   tampered.challenge.signature = "0".repeat(64);
   await reply(await submit({ ...submission, captcha: base64(tampered) }), 400, { error: "captcha_invalid" });
-  assert.equal(databaseCalls, 0);
+  assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
   assert.deepEqual(exchangeCalls, []);
 
   const captcha = base64(proof);
@@ -159,8 +123,10 @@ for (const relay of [false, true]) test(`${relay ? "Signed" : "Direct"} lookups 
     await reply(await submit(attempt), 503, { error: "platform_unavailable" });
     await reply(await submit(attempt), 409, { error: "captcha_reused" });
   }
+  const [{ lastSubmittedAt }] = await listTraderRequests();
+  assert.ok(Number.isFinite(Date.parse(lastSubmittedAt)));
   assert.deepEqual(await listTraderRequests(), [{
     platform: "binance", traderId: trader.leadPortfolioId, name: trader.nickname,
-    submissionCount: 2, lastSubmittedAt: "2026-12-16T14:00:00.000Z",
+    submissionCount: 2, lastSubmittedAt,
   }]);
 });
