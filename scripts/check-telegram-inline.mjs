@@ -13,9 +13,9 @@ const reading = (source, instruments, state = "fresh") => ({
 const content = card => card.input_message_content.message_text;
 const progress = [
   ["aoying-okx", { checkedAt, current: reading("OKX 公开接口", ["BTC-USDT-SWAP", "ETH-USDT-SWAP", "SOL-USDT-SWAP", "XRP-USDT-SWAP"]) }],
-  ["aoying-binance", { checkedAt, current: reading("币安公开组合", ["BTCUSDT"], "stale") }],
+  ["aoying-binance", { checkedAt, current: reading("币安公开组合", ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"]) }],
   ["btc_xingchen", { checkedAt, current: reading("币安公开组合", []) }],
-  ["liuyuan", { checkedAt, current: reading("公开监测快照", ["CLUSDT"]) }],
+  ["liuyuan", { checkedAt, current: reading("公开监测快照", ["CLUSDT"], "stale") }],
   ["chaodi_jiedao", { checkedAt, current: { state: "unsupported", snapshot: null } }],
 ];
 testD1("inline queries only read saved data and share the snapshot cache", async (t, { client, feed }) => {
@@ -48,26 +48,26 @@ testD1("inline queries only read saved data and share the snapshot cache", async
   assert.equal(initial.is_personal, false);
   assert.ok(initial.cache_time <= 60);
   assert.equal(initial.results.length, 5);
-  const [okx, binance, xingchen, liuyuan, eth] = initial.results;
-  assert.match(content(okx), /来源 OKX 公开接口\n快照时间 .*18:40.*北京时间/);
-  assert.match(content(okx), /另有 1 笔/);
-  assert.doesNotMatch(content(okx), /XRP/);
-  assert.match(content(binance), /数据延迟/);
+  const [binance, xingchen, liuyuan, eth] = initial.results;
+  assert.match(content(binance), /来源 币安公开组合\n快照时间 .*18:40.*北京时间/);
+  assert.match(content(binance), /另有 1 笔/);
+  assert.doesNotMatch(content(binance), /XRP/);
+  assert.match(content(liuyuan), /数据延迟/);
   assert.match(content(xingchen), /快照中无公开仓位/);
   assert.match(content(liuyuan), /来源 公开监测快照/);
   assert.match(content(eth), /仓位查询暂不受支持/);
-  assert.match(okx.reply_markup.inline_keyboard[0][0].url, /example\.com\/trader\/aoying\?platform=okx$/);
-  assert.match(okx.reply_markup.inline_keyboard[0][1].url, /^https:\/\/www\.okx\.com\//);
+  assert.match(binance.reply_markup.inline_keyboard[0][0].url, /example\.com\/trader\/aoying$/);
+  assert.match(binance.reply_markup.inline_keyboard[0][1].url, /^https:\/\/www\.binance\.com\//);
   assert.equal(queries.mock.callCount(), 1);
 
-  assert.deepEqual((await query("熬鹰")).results.map(card => card.id), ["aoying-okx", "aoying-binance"]);
-  assert.deepEqual((await query("熬鹰 ＯＫＸ")).results.map(card => card.id), ["aoying-okx"]);
-  assert.deepEqual((await query("OKX")).results.map(card => card.id), ["aoying-okx"]);
+  assert.deepEqual((await query("熬鹰")).results.map(card => card.id), ["aoying-binance"]);
+  assert.deepEqual((await query("熬鹰 ＯＫＸ")).results.map(card => card.id), []);
+  assert.ok((await query("OKX")).results.every(card => card.id !== "aoying-okx"));
   assert.deepEqual((await query("星辰")).results.map(card => card.id), ["btc_xingchen"]);
   assert.deepEqual((await query("鎏渊")).results.map(card => card.id), ["liuyuan"]);
   const btc = await query("BTC");
-  assert.match(content(btc.results[0]), /BTC-USDT-SWAP/);
-  assert.doesNotMatch(content(btc.results[0]), /ETH-USDT-SWAP/);
+  assert.match(content(btc.results[0]), /BTCUSDT/);
+  assert.doesNotMatch(content(btc.results[0]), /ETHUSDT/);
   assert.match(content(btc.results[2]), /快照中无 BTC 公开仓位/);
   assert.equal(queries.mock.callCount(), 1);
   assert.equal(cache.size, 1);
@@ -79,7 +79,7 @@ testD1("inline queries only read saved data and share the snapshot cache", async
     assert.match(content(replay.results[0]), symbols.length ? /推算仓位 1 笔/ : /无法确认空仓/);
   }
 
-  const expired = await answerInlineQuery({ id: "old", query: "OKX" }, { ...deps, now: () => now() + 6 * 60_000 });
+  const expired = await answerInlineQuery({ id: "old", query: "熬鹰" }, { ...deps, now: () => now() + 6 * 60_000 });
   assert.match(content(expired.results[0]), /数据延迟.*上次快照/);
   assert.match(content(expired.results[0]), /18:40/);
   const expiredEmpty = await answerInlineQuery({ id: "old-empty", query: "星辰" }, { ...deps, now: () => now() + 6 * 60_000 });
@@ -89,7 +89,7 @@ testD1("inline queries only read saved data and share the snapshot cache", async
 
 testD1("inline queries show an unavailable snapshot on database failure", async (t, { client }) => {
   t.mock.method(client, "query", async () => { throw Error("offline"); });
-  const unavailable = await answerInlineQuery({ id: "no-db", query: "OKX" }, {
+  const unavailable = await answerInlineQuery({ id: "no-db", query: "熬鹰" }, {
     now, cache: { get: async () => null, set: async () => assert.fail("Do not cache a total outage") },
   });
   assert.match(content(unavailable.results[0]), /暂无可用仓位快照/);

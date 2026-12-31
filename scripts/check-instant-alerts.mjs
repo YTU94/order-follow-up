@@ -1,8 +1,8 @@
+import { addOkx } from "./okx-fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { profiles } from "../lib/catalog.ts";
 import { withD1, d1Timestamp } from "../lib/d1.ts";
 import { encryptCredentials } from "../lib/notifications/credentials.ts";
 import { deliverWebhooks } from "../lib/notifications/delivery.ts";
@@ -13,7 +13,7 @@ import { samplePositions } from "../lib/telegram/observations.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 import { GET, POST } from "../app/api/notifications/route.ts";
 
-const profile = profiles.find(p => p.key === "aoying-okx");
+const profile = addOkx();
 const webhook = "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64);
 const legacy = { webhook, keyword: "DT", thresholdPct: 5 };
 const position = (asset, quantity, side = "long") => ({ id: asset, instrument: asset + "-USDT-SWAP", unit: "张", quantity,

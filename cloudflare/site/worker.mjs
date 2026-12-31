@@ -44,9 +44,7 @@ function publicCacheKey(url, read, version, variant) {
     const trader = url.pathname.startsWith("/trader/");
     const allowed = trader ? ["closed", "changes", "trades"] : url.pathname === "/history" ? ["changes", "trades"] : [];
     if (tabs.length && (tabs.length !== 1 || !allowed.includes(tabs[0]))) return;
-    const platforms = url.searchParams.getAll("platform");
-    if (platforms.length && (url.pathname !== "/trader/aoying" || platforms.length !== 1 || platforms[0] !== "okx")) return;
-    if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab", "platform"].includes(key))) return;
+    if ([...url.searchParams.keys()].some(key => !["account", "symbol", "tab"].includes(key))) return;
   }
   return url.origin + "/.aoying-cache/" + version + "/d1/" + variant + url.pathname + url.search;
 }

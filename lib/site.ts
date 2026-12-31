@@ -95,7 +95,7 @@ export function positionLabel(name: string, t = (s: string) => s) {
 }
 
 export function pageTitle(view: View, profile: Profile, channel?: Channel, t = (s: string) => s) {
-  if (view === "overview" && profile.key === defaultProfile.key) return `${t("币安与 OKX 交易员持仓查询")} | ${t(siteName)}`;
+  if (view === "overview" && profile.key === defaultProfile.key) return `${t("币安交易员持仓查询")} | ${t(siteName)}`;
   if (view === "overview") {
     const name = profile.key === "liuyuan" ? "鎏渊" : profile.name;
     const platform = profile.key === "liuyuan" ? t("币安公域") : t(profile.platform);
@@ -111,7 +111,7 @@ export function dashboardMetadata(view: View, profile: Profile, channel?: Channe
   const path = pageHref(view, positions && profile.key !== defaultProfile.key ? profile.key : undefined, channel?.key);
   const title = pageTitle(view, profile, channel);
   const description = view === "overview" && profile.key === defaultProfile.key ?
-    "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天、Sky株式会社、智能操作星1号和星辰社区-意钦在币安或 OKX 的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
+    "查询熬鹰资本、btc星辰、鎏渊、Eth孙满仓、爽翻天、Sky株式会社、智能操作星1号和星辰社区-意钦在币安的公开持仓。按账户查看多空方向、仓位变化、浮动盈亏与历史平仓记录，核对来源和更新时间。" :
     view === "overview" ? `查看${profile.name}在${profile.platform}的最新公开持仓、合约方向、数量与加减仓变化，附数据来源与最近同步时间。` :
     view === "history" ? `按合约和方向查看${profile.name}在${profile.platform}的最近交易与仓位变动，核对${hasHistory(profile) ? "平仓记录、" : ""}开仓和加减仓的时间与来源。` :
     view === "activity" && channel ? `浏览${channel.name}，按北京时间查看摘录、配图和来源。` :

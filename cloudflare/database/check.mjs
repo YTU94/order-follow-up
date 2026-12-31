@@ -1,3 +1,4 @@
+import { addOkx, okxSchema } from "../../scripts/okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -51,11 +52,12 @@ test("request history reads only the public nomination summary through the site'
 });
 
 test("one indexed archive query serves an account switch, preserving sources, mixed close events and cursors", async t => {
+  addOkx(t);
   const db = new DatabaseSync(":memory:");
   const original = process.env;
   process.env = { ...original, CF_ARCHIVE_READER: "1" };
   t.after(() => { db.close(); process.env = original; });
-  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  db.exec(okxSchema());
   db.exec(readFileSync(new URL("./event-page-indexes.sql", import.meta.url), "utf8"));
   let queries = 0;
   const client = archiveReader({ async query({ text, params }) { queries++; return db.prepare(text).all(...params); } });
@@ -201,6 +203,7 @@ test("X keeps verified media, strips legacy URLs and pages only the selected acc
 });
 
 test("trader profiles bound archive reads, share only historical samples and retain failure fallback", async t => {
+  addOkx(t);
   const { readTraderTopic } = await import("../../lib/topic-data.ts");
   const { findTopic } = await import("../../lib/topics.ts");
   const { traderProfile } = await import("../../lib/catalog.ts");
@@ -210,7 +213,7 @@ test("trader profiles bound archive reads, share only historical samples and ret
   t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
   const now = Date.parse("2026-12-20T08:00Z"), day = 86400000;
   t.mock.timers.enable({ apis: ["Date"], now });
-  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  db.exec(okxSchema());
   const feed = db.prepare("INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES(?,?)");
   const trade = { instrument: "BTCUSDT", side: "long", quantity: 1, unit: "BTC", leverage: 5 };
   function progress(key, positions = [], ready = true) {
@@ -288,6 +291,18 @@ test("trader profiles bound archive reads, share only historical samples and ret
   assert.deepEqual([samples, history], [4, 3]);
 });
 
+test("retired OKX snapshots stay archived but are not served or included in active accounts", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+    db.exec("INSERT INTO watch_feed(feed_key,packet) VALUES('job/trader-position-archive/aoying-okx','{}')");
+    assert.equal(db.prepare("SELECT count(*) n FROM site_watch_feed").get().n, 0);
+    assert.equal(db.prepare("SELECT count(*) n FROM watch_feed").get().n, 1);
+    const response = await positions(new Request("https://example.test/api/positions?account=aoying-okx&feed=current"));
+    assert.equal(response.status, 400);
+  } finally { db.close(); }
+});
+
 test("onboarding seeds only a held job, preserves live progress and verifies all catalog view grants", async () => {
   const { profiles } = await import("../../lib/catalog.ts");
   const sql = name => readFileSync(new URL(name + ".sql", import.meta.url), "utf8");
@@ -329,7 +344,7 @@ test("close lookup seeks by JSON ID and a missing openedAt bounds events and sam
   t.after(() => db.close());
   db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
   db.exec(readFileSync(new URL("./arch-p0-indexes.sql", import.meta.url), "utf8"));
-  const profile = profiles.find(p => p.key === "aoying-okx");
+  const profile = profiles.find(p => p.key === "btc_xingchen");
   const at = Date.parse("2026-11-01T00:00:00Z");
   const row = { id:"123", instrument:"BTC-USDT-SWAP", side:"long", unit:"BTC", quantity:1, closedAt:null, source:"OKX 公开接口" };
   const snapshot = { positions:[row], updatedAt:new Date(at).toISOString(), source:row.source };

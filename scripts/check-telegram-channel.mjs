@@ -1,3 +1,4 @@
+import { addOkx } from "./okx-fixture.mjs";
 import { testD1 } from "./d1-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -214,6 +215,20 @@ test("429 respects retry_after across ticks, stops after two retries, never repe
   await tick(9, 0);
   await tick(10, 0);
   assert.equal(calls.length, 4);
+});
+
+test("retired accounts cannot retry a queued position or vote on the pinned board", async t => {
+  const { tick, db, calls, responses, saved } = fixture(t, { TG_PINNED_BOARD_ENABLED:"true" });
+  responses.push({ ok:true, result:{ message_id:74 } });
+  tick(0, 1, { account:"aoying-okx", saveOnly:true });
+  await tick(0, 1);
+  assert.match(calls[0].text, /覆盖 1\/8 个监控账户/);
+  const state = saved();
+  state.pending.old = { key:"old", event:{ traderId:"aoying-okx" }, since:start, attempts:0 };
+  db.prepare("UPDATE watch_feed SET packet=? WHERE feed_key LIKE 'job/telegram-channel/%'").run(JSON.stringify(state));
+  await tick(1, 1);
+  assert.deepEqual(calls.map(c => c.method), ["sendMessage","pinChatMessage"]);
+  assert.deepEqual(saved().pending, {});
 });
 
 test("admin channel status distinguishes confirmed sends from reservations and failed delivery", async t => {
@@ -458,7 +473,7 @@ test("immediate RPC uses the full batch, deduplicates traders and excludes repla
     updatedAt:new Date(start + minute * 60000).toISOString(), source, positions:[{ instrument:"BTCUSDT", side, unit:"BTC",
       quantity, id:"a", currency:"USDT", margin, price:100, entry:100, closedAt:null }],
   });
-  tick(0, 1, { account:"aoying-okx", saveOnly:true });
+  tick(0, 1, { account:addOkx(t).key, saveOnly:true });
   tick(0, 1, { account:"sky", source:binanceReplaySource, saveOnly:true });
   tick(0, 1, { account:"chaodi_jiedao", state:"stale", saveOnly:true });
   await tick(0, 1);

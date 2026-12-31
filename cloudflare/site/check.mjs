@@ -75,8 +75,7 @@ test("overview documents and legacy redirects skip Next and D1 only for public, 
     const path = new URL(request.url).pathname;
     return new Response(request.method === "HEAD" ? null : path, { headers: { "Content-Type": "text/html" } });
   } } };
-  for (const [path, name] of [["/", "home"], ["/trader/sky", "sky"], ["/trader/aoying", "aoying-binance"],
-    ["/trader/aoying?platform=okx", "aoying-okx"]]) {
+  for (const [path, name] of [["/", "home"], ["/trader/sky", "sky"], ["/trader/aoying", "aoying-binance"]]) {
     const result = await send(path, {}, env);
     assert.equal(result.headers.get("X-Aoying-Cache"), "STATIC");
     assert.equal(await result.text(), "/_overviews/" + name + ".html");
@@ -85,7 +84,7 @@ test("overview documents and legacy redirects skip Next and D1 only for public, 
   assert.equal((await send("/_overviews/home.html", {}, env)).status, 404);
   assert.equal((await send("/", {}, { ASSETS: env.ASSETS })).status, 503);
   for (const [query, target] of [["liuyuan_private", "/trader/liuyuan"], ["aoying-okx&tab=changes&symbol=X&symbol=Y",
-    "/trader/aoying?platform=okx&tab=changes&symbol=X&symbol=Y"]]) {
+    "/trader/aoying?tab=changes&symbol=X&symbol=Y"]]) {
     const result = await send("/?account=" + query, {}, env);
     assert.equal(result.status, 301);
     assert.equal(result.headers.get("Location"), host + target);
@@ -508,7 +507,16 @@ test("only anonymous public HTML and successful public API reads reuse the edge 
     assert.notEqual(response.headers.get("X-Aoying-Cache"), "STALE");
     assert.notEqual(await response.text(), "old");
   }
-  for (const target of ["/trader/aoying", "/trader/aoying?platform=okx", "/trader/aoying?platform=okx&tab=closed",
+  for (const [legacy, target] of [
+    ["/trader/aoying?platform=okx", "/trader/aoying"],
+    ["/trader/aoying?platform=okx&tab=closed", "/trader/aoying?tab=closed"],
+    ["/history?account=aoying-okx&tab=changes", "/history?tab=changes"],
+  ]) {
+    const response = await get(legacy);
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get("Location"), host + target);
+  }
+  for (const target of ["/trader/aoying", "/trader/aoying?tab=closed",
     "/trader/sky?tab=changes", "/trader/sky?tab=trades"]) {
     assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "MISS");
     assert.equal((await get(target)).headers.get("X-Aoying-Cache"), "HIT");

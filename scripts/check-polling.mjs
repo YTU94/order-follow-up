@@ -1,3 +1,4 @@
+import { addOkx } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { testD1 } from "./d1-fixture.mjs";
@@ -6,6 +7,7 @@ import { hasHistory } from "../lib/site.ts";
 import { observationEvents, quantities } from "../lib/telegram/events.ts";
 import { positionFeed, collectPositions } from "../lib/upstream.ts";
 
+addOkx();
 const start = Date.UTC(2026, 0, 1);
 
 function exchangeFixture(url, quantity) {

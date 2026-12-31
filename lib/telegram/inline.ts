@@ -14,7 +14,6 @@ const archiveTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hourCycle: "h23",
 });
 const aliases: Record<string, readonly string[]> = {
-  "aoying-okx": ["熬鹰", "熬鹰资本", "欧易", "熬鹰okx"],
   "aoying-binance": ["熬鹰", "熬鹰资本", "binance", "熬鹰币安"],
   btc_xingchen: ["星辰", "binance"],
   liuyuan: ["鎏渊", "binance"],

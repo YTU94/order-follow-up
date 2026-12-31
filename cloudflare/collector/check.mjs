@@ -26,6 +26,10 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
     for (const key of due) counts[key] = (counts[key] ?? 0) + 1;
   }
   for (const p of profiles) assert.equal(counts[p.key], 1440);
+  assert.equal(counts["aoying-okx"], undefined);
+  assert.equal(counts["aoying-binance"], 1440);
+  const { vars } = JSON.parse(readFileSync(new URL("wrangler.jsonc", import.meta.url), "utf8"));
+  assert.ok(!vars.FAST_POSITION_ACCOUNTS?.split(",").includes("aoying-okx"));
   assert.equal(counts.x, 720);
   assert.equal(counts.btc7875, 720);
   assert.equal(counts.telegram, 720);

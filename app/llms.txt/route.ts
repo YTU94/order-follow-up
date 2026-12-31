@@ -1,4 +1,4 @@
-import { channels, okxDocs } from "../../lib/catalog";
+import { channels, okxDocs, profiles } from "../../lib/catalog";
 import { topics, topicPath } from "../../lib/topics";
 import { pageHref, positionLabel, siteName, siteNameEn, siteUrl } from "../../lib/site";
 
@@ -18,7 +18,7 @@ export function GET() {
     `- [发言与仓位时间轴 · Posts and positions](${siteUrl}${pageHref("activity")})`,
     ...channels.map(channel => `- [${channel.name}](${siteUrl}${pageHref("activity", undefined, channel.key)})`), "",
     "## References", "",
-    `- [OKX public copy trading API](${okxDocs})`,
+    ...profiles.some(p => p.okxCode) ? [`- [OKX public copy trading API](${okxDocs})`] : [],
     `- [Sitemap](${siteUrl}/sitemap.xml)`, "",
   ].join("\n");
   return new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8" } });

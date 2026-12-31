@@ -1,3 +1,4 @@
+import { addOkx } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { testD1 } from "./d1-fixture.mjs";
@@ -72,7 +73,7 @@ for (const cached of [false, true]) for (const age of [0, 2 * 3_600_000]) {
 testD1("An OKX read failure retains cached changes without claiming the old trades are fresh", async (t, { client, feed }) => {
   const packet = { state: "fresh", snapshot: { changes: [change], trades: [{ at: now }], tradesStale: false } };
   failEvents(t, client);
-  feed(feedKeys.change(profiles.find(p => p.key === "aoying-okx")), packet, "-infinity");
+  feed(feedKeys.change(addOkx(t)), packet, "-infinity");
   const response = await positions(new Request("https://example.test/api/positions?account=aoying-okx&feed=changes"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.has("CDN-Cache-Control"), false);

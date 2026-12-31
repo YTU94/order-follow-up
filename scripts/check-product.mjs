@@ -101,7 +101,7 @@ test("a refused, missing or throwing beacon falls back once to a keepalive POST"
 
 test("analytics only accepts bounded client actions, never claimed successes or raw fields",()=>{
   const session=crypto.randomUUID();
-  const event={id:crypto.randomUUID(),name:"view",page:"overview",account:"aoying-okx",at:Date.now()};
+  const event={id:crypto.randomUUID(),name:"view",page:"overview",account:"aoying-binance",at:Date.now()};
   const parse=fields=>parseEvents({session,events:[{...event,...fields}]});
   assert.equal(parse({}).rows[0].trader,"aoying");
   assert.equal(parse({channel:"btc7875"}).rows[0].trader,"btc_xingchen");

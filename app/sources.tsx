@@ -22,10 +22,10 @@ export function Sources() {
           {t(profile.name)} · {t(profile.platform)}
         </OriginLink>)}</div>
       </div><Status tone="blue" text={t("优先来源")} /></article>
-      <article><span className="icon-tile violet"><Database size={18} /></span><div>
+      {profiles.some(p => p.okxCode) && <article><span className="icon-tile violet"><Database size={18} /></span><div>
         <h3>{t("OKX 公开带单接口")}</h3><p>{t("优先读取 OKX 官方带单持仓与已结算记录。带单栏目为空时，另行发布的监测记录会标明口径。")}</p>
         <div className="source-links"><OriginLink href={okxDocs}>{t("接口文档")}</OriginLink></div>
-      </div><Status tone="blue" text={t("交易所直连")} /></article>
+      </div><Status tone="blue" text={t("交易所直连")} /></article>}
       <article><span className="icon-tile blue"><Layers size={18} /></span><div>
         <h3>{t("币安公开组合")}</h3><p>{t("读取币安公开组合的收益、最新交易记录和仓位历史。交易员公开持仓时，优先使用币安仓位。")}</p>
         <div className="source-links"><OriginLink href={defaultProfile.url}>{t("查看平台账户")}</OriginLink></div>

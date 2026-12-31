@@ -209,7 +209,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     title={trader && !history ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
       t(siteName)}
     description={topic && !history ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : home ? <>
-      {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}
+      {t("查询币安交易员的公开持仓、加减仓变化与平仓记录。")}
       <Link prefetch={false} className="text-link hero-trader" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
     </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
       "按合约和方向核对交易时间、仓位变化与平仓结果。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>

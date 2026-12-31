@@ -1,6 +1,6 @@
 # 仓位观察 · PosWatch
 
-在一个看板里查看币安和 OKX 交易员的公开合约仓位、加减仓过程与平仓历史。可以按交易员或标的订阅异动，也可以用虚拟本金记录跟单表现。网站不代用户下单。
+在一个看板里查看币安交易员的公开合约仓位、加减仓过程与平仓历史。可以按交易员或标的订阅异动，也可以用虚拟本金记录跟单表现。网站不代用户下单。
 
 [站点配置](lib/site-config.ts) · [本地运行](#运行和验证) · [数据口径](#数据来源与存储) · [通知设置](#仓位异动通知) · [新增交易员](TRADER_ONBOARDING.md) · [维护手册](MAINTENANCE.md) · [Cloudflare 部署](cloudflare/site/README.md)
 
@@ -24,7 +24,7 @@
 
 ### 搜索入口
 
-可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。交易员概览展示最新持仓、多空共识和交易风格，通过「查看完整交易历史」打开该账户的平仓记录。旧链接 `/?account=shuangfantian` 以 301 跳转至 `/trader/shuangfantian`。熬鹰默认显示币安，OKX 使用 `/trader/aoying?platform=okx`。战报用 `tab` 和 `symbol` 指向相应记录，原有 `/history?account=aoying-okx` 仍可使用。
+可按标的 `/watch/btc`、交易员 `/trader/aoying` 或仓位方向 `/strategy/short` 进入专题。交易员概览展示最新持仓、多空共识和交易风格，通过「查看完整交易历史」打开该账户的平仓记录。旧链接 `/?account=shuangfantian` 以 301 跳转至 `/trader/shuangfantian`。熬鹰仅跟踪币安，旧的 OKX 链接跳转至 `/trader/aoying`。战报用 `tab` 和 `symbol` 指向相应记录，原有 `/history?account=aoying-okx` 仍可使用。
 
 交易员的稳定路径来自 `lib/catalog.ts` 的 `slug`，未指定时使用账户键。可在 `lib/topics.ts` 的 `traderIntros` 内维护交易特点与口径，并用 `style: { zh: "…", en: "…" }` 覆盖自动风格标签。标的按近 30 天平仓次数排序，平仓胜率只计完整平仓，平台订单胜率单独标注。
 

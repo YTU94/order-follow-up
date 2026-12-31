@@ -10,7 +10,7 @@
   "define": { "process.env.CF_COLLECTOR": "\"1\"" },
   "vars": {
     "COLLECTOR_MODE": "production",
-    "FAST_POSITION_ACCOUNTS": "aoying-okx", "FAST_POSITION_SECONDS": "20"
+    "FAST_POSITION_ACCOUNTS": ""
   },
   "services": [
     { "binding": "PRIVATE_API", "service": "aoying-position-watch-private" },
