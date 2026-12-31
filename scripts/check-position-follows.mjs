@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { GET, POST } from "../app/api/position-follows/route.ts";
 import { followTarget, signFollowRequests } from "../lib/position-follow.ts";
 
-test("save only authorized matches of a current trader position", async t => {
-  const oldFetch = neonConfig.fetchFunction;
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
+testD1("save only authorized matches of a current trader position", async (t, { db, feed }) => {
   process.env.CRON_SECRET = "follow-fixture";
   t.after(() => {
-    neonConfig.fetchFunction = oldFetch;
-    delete process.env.DATABASE_URL;
     delete process.env.CRON_SECRET;
   });
 
@@ -21,47 +17,21 @@ test("save only authorized matches of a current trader position", async t => {
   const key = "fixture-read-only-key";
   const secret = "fixture-signing-secret";
   const passphrase = "fixture-phrase";
-  const verifiedAt = "2026-12-14T09:30:00.000Z";
   const okx = followTarget("OKX", { instrument: "ANTHROPICUSDT", side: "short", quantity: 12, openedAt: 123, closedAt: null });
   const binance = followTarget("币安", { instrument: "BTCUSDT", side: "long", quantity: 1, openedAt: null, closedAt: null });
   assert.equal(okx.instrument, "ANTHROPIC-USDT-SWAP");
   assert.equal(followTarget("OKX", { instrument: "BTC-USD-261225", side: "long", quantity: 1, closedAt: null }), null);
   assert.equal(followTarget("币安", { instrument: "BTCUSDT", side: "long", quantity: 1, closedAt: 123 }), null);
-  let traderFresh = true;
-  let writableKey = false;
-  let oppositeSide = false;
-  let fetches = 0;
-  const claims = new Set();
-  const saved = [];
-  const response = (columns, rows) => Response.json({ fields: columns.map(([name, dataTypeID]) => ({ name, dataTypeID })), rows });
-
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    const { query, params } = JSON.parse(body);
-    if (query.startsWith("SELECT to_regclass")) return response([["ready", 16]], [["t"]]);
-    if (query.startsWith("WITH expired")) {
-      const [signature] = params;
-      if (claims.has(signature)) return response([["signature", 25]], []);
-      claims.add(signature);
-      return response([["signature", 25]], [[signature]]);
-    }
-    if (query.startsWith("SELECT packet FROM watch_feed")) {
-      const isOkx = params[0].endsWith("/aoying-okx");
-      const positions = isOkx ? [{ instrument: "ANTHROPICUSDT", side: "short", quantity: 12, openedAt: 123, closedAt: null }] :
-        [{ instrument: "BTCUSDT", side: "long", quantity: 1, openedAt: null, closedAt: null }];
-      return response([["packet", 3802]], [[JSON.stringify({ checkedAt: new Date().toISOString(),
-        current: { state: traderFresh ? "fresh" : "stale", snapshot: { positions } } })]]);
-    }
-    assert.match(query, /ON CONFLICT \(platform, uid_digest, trader_key, position_ref\) DO UPDATE/);
-    assert.match(query, /sum\(quantity \* entry\) \/ sum\(quantity\)/);
-    const [platform, digest, trader, ref, instrument, side, unit, at, data] = params;
-    assert.ok(Number.isFinite(Date.parse(at)));
-    assert.equal(digest, createHmac("sha256", process.env.CRON_SECRET).update(`position-follow/${platform}/${uid}`).digest("hex"));
-    assert.ok(!params.includes(uid) && !params.includes(secret) && !params.includes(passphrase) && !params.includes(key));
-    saved.push({ trader, ref, instrument, side, unit, amounts: JSON.parse(data) });
-    return response([["quantity", 25], ["entry", 25], ["verified_at", 1184]],
-      [[platform === "okx" ? "3" : "0.25", platform === "okx" ? "110" : "50000.125", "2026-12-14 09:30:00+00"]]);
-  };
-
+  let writableKey = false, oppositeSide = false, fetches = 0;
+  function seed(state) {
+    const checkedAt = new Date().toISOString();
+    for (const [account, instrument, side, quantity, openedAt] of [
+      ["aoying-okx", "ANTHROPICUSDT", "short", 12, 123], ["aoying-binance", "BTCUSDT", "long", 1, null],
+    ]) feed("job/trader-position-archive/" + account, { checkedAt, current: { state, snapshot: {
+      updatedAt: checkedAt, positions: [{ instrument, side, quantity, openedAt, closedAt: null }],
+    } } });
+  }
+  seed("fresh");
   t.mock.method(globalThis, "fetch", async (input, options) => {
     fetches++;
     assert.equal(options.cache, "no-store");
@@ -112,12 +82,14 @@ test("save only authorized matches of a current trader position", async t => {
   async function reply(res, status, payload) {
     assert.equal(res.status, status);
     assert.equal(res.headers.get("cache-control"), "private, no-store");
-    assert.deepEqual(await res.json(), payload);
+    const { verifiedAt, ...body } = await res.json();
+    if (status === 201) assert.ok(Math.abs(Date.now() - Date.parse(verifiedAt)) < 60_000);
+    assert.deepEqual(body, payload);
   }
 
   const valid = await authorized(okx);
   await reply(await submit(valid, "https://other.invalid"), 403, { error: "invalid_origin" });
-  await reply(await submit(valid), 201, { status: "verified", quantity: "3", entry: "110", unit: "张", verifiedAt });
+  await reply(await submit(valid), 201, { status: "verified", quantity: "3", entry: "110", unit: "张" });
   await reply(await submit(valid), 409, { error: "captcha_reused" });
   assert.equal(fetches, 2);
   await reply(await submit(await authorized(okx, "aoying-okx", "12345")), 422, { error: "uid_mismatch" });
@@ -128,15 +100,19 @@ test("save only authorized matches of a current trader position", async t => {
   writableKey = false;
   oppositeSide = true;
   await reply(await submit(await authorized(okx)), 422, { error: "position_not_found" });
-  traderFresh = false;
+  seed("stale");
   await reply(await submit(await authorized(okx)), 409, { error: "target_unavailable" });
-  traderFresh = true;
+  seed("fresh");
   await reply(await submit(await authorized(binance, "aoying-binance")), 201,
-    { status: "verified", quantity: "0.25", entry: "50000.13", unit: "BTC", verifiedAt });
-  assert.deepEqual(saved, [
-    { trader: "aoying-okx", ref: okx.ref, instrument: okx.instrument, side: "short", unit: "张",
-      amounts: [{ quantity: "2", entry: "100" }, { quantity: "1", entry: "130" }] },
-    { trader: "aoying-binance", ref: binance.ref, instrument: binance.instrument, side: "long", unit: "BTC",
-      amounts: [{ quantity: "0.25", entry: "50000.125" }] },
+    { status: "verified", quantity: "0.25", entry: "50000.13", unit: "BTC" });
+  const saved = db.prepare("SELECT * FROM position_follow_verifications ORDER BY rowid").all();
+  for (const row of saved) {
+    assert.equal(row.uid_digest, createHmac("sha256", process.env.CRON_SECRET).update(`position-follow/${row.platform}/${uid}`).digest("hex"));
+    for (const value of [uid, secret, passphrase, key]) assert.ok(!JSON.stringify(row).includes(value));
+  }
+  assert.deepEqual(JSON.parse(saved[1].entry_ticks), ["50000125", 3]);
+  assert.deepEqual(saved.map(row => [row.trader_key, row.position_ref, row.instrument, row.side, row.quantity_unit, +row.quantity, +row.entry_price]), [
+    ["aoying-okx", okx.ref, okx.instrument, "short", "张", 3, 110],
+    ["aoying-binance", binance.ref, binance.instrument, "long", "BTC", 0.25, 50000.13],
   ]);
 });

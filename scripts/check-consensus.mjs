@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { beijingDate, beijingMidnight, dayMs } from "../lib/beijing-day.ts";
 import { consensusHistory, consensusRecommendation } from "../lib/consensus-recommendation.ts";
 import { readConsensus, summarizePositions } from "../lib/consensus.ts";
@@ -216,29 +216,15 @@ test("no false change after source switches, missing sides or loss of coverage",
   assert.equal(view(current, false, true).comparison, "No comparable snapshot for yesterday");
 });
 
-test("closing cache changes at Beijing midnight, reads only the last two days and keeps empty positions", async t => {
-  const originalUrl = process.env.DATABASE_URL, originalFetch = neonConfig.fetchFunction;
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  t.after(() => {
-    neonConfig.fetchFunction = originalFetch;
-    if (originalUrl) process.env.DATABASE_URL = originalUrl; else delete process.env.DATABASE_URL;
-  });
-  const queries = [];
-  neonConfig.fetchFunction = async (_, { body }) => {
-    const { query, params } = JSON.parse(body);
-    assert.match(query, /FROM watch_daily/);
-    assert.match(params[1], /consensus\/close\/aoying-okx/);
-    queries.push(params[0]);
-    const { state, checkedAt, ...sample } = snapshot([], midnight);
-    const packet = { checkedAt, current: { state, snapshot: sample } };
-    const detail = { ...sample, account: { equity: 100, currency: "USDT" },
-      positions: [{ ...btc, entry: .012345, price: .023456, pnl: 5, margin: 1.25, currency: "USDT" }] };
-    return Response.json({
-      fields: ["day", "feed_key", "packet"].map(name => ({ name, dataTypeID: name === "packet" ? 3802 : 25 })),
-      rows: [["2026-12-13", closeKey("liuyuan"), JSON.stringify(packet)],
-        ["2026-12-13", closeKey("btc_xingchen"), JSON.stringify({ checkedAt, current: { state, snapshot: detail } })]],
-    });
-  };
+testD1("closing cache changes at Beijing midnight, reads only the last two days and keeps empty positions", async (t, { client, sql }) => {
+  const { state, checkedAt, ...sample } = snapshot([], midnight);
+  const detail = { ...sample, account: { equity: 100, currency: "USDT" },
+    positions: [{ ...btc, entry: .012345, price: .023456, pnl: 5, margin: 1.25, currency: "USDT" }] };
+  for (const [account, snapshot] of [["liuyuan", sample], ["btc_xingchen", detail]]) {
+    await sql`INSERT INTO watch_daily(day,feed_key,packet) VALUES('2026-12-13',${closeKey(account)},
+      ${JSON.stringify({ checkedAt, current: { state, snapshot } })})`;
+  }
+  const query = t.mock.method(client, "query");
   const entries = new Map();
   const cache = { get: async key => entries.get(key), set: async (key, value) => entries.set(key, value) };
   assert.deepEqual((await savedCloses(now, cache)).yesterday.liuyuan.positions, []);
@@ -246,6 +232,7 @@ test("closing cache changes at Beijing midnight, reads only the last two days an
   const [trader] = summarizePositions({}, now, cached.yesterday).yesterday.instruments[0].traders;
   assert.deepEqual([trader.entryPrice, trader.markPrice, trader.positionRatio, trader.unrealizedPnl], [.012345, .023456, .0125, 5]);
   assert.deepEqual((await savedCloses(midnight + dayMs, cache)).previous.liuyuan.positions, []);
+  const queries = query.mock.calls.map(c => c.arguments[0].params.join());
   assert.equal(queries.length, 2);
   assert.match(queries[0], /2026-12-13.*2026-12-12/);
   assert.match(queries[1], /2026-12-14.*2026-12-13/);

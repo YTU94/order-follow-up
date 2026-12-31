@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { profiles } from "../lib/catalog.ts";
 import { hasHistory } from "../lib/site.ts";
 import { observationEvents, quantities } from "../lib/telegram/events.ts";
@@ -27,7 +27,6 @@ function exchangeFixture(url, quantity) {
 }
 
 test("official position caches cannot extend the Telegram observation baseline during an outage", async t => {
-  delete process.env.DATABASE_URL;
   t.mock.timers.enable({ apis: ["Date"], now: start });
   t.mock.method(console, "warn", () => {});
   const accountProfiles = profiles.filter(p => p.key === "aoying-okx" || p.key === "aoying-binance");
@@ -85,30 +84,19 @@ test("OKX keeps its own contract margin and only uses fresh equity from the same
   assert.equal((await read()).account, undefined);
 });
 
-test("Liuyuan uses shared archive cursors, ignores unrelated events and resets alerts on source change", async t => {
+testD1("Liuyuan uses shared archive cursors, ignores unrelated events and resets alerts on source change", async (t, { db, feed: seed }) => {
   const profile = profiles.find(p => p.key === "liuyuan");
   const { readTraderPositions, readTraderChanges } = await import("../lib/trader-archive.ts");
-  const previous = neonConfig.fetchFunction, dbUrl = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  t.after(() => {
-    neonConfig.fetchFunction = previous;
-    if (dbUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = dbUrl;
-  });
   const stamp = new Date().toISOString(), source = "监测平仓记录";
   const progress = { checkedAt: stamp, current: { state: "fresh" },
     history: { ready: true, state: "fresh", source, updatedAt: stamp } };
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    const { query, params } = JSON.parse(body);
-    assert.match(query, /source_event_id IS NOT NULL/);
-    assert.ok(params.includes("job/trader-position-archive/liuyuan"));
-    const items = Array.from({ length: 16 }, (_, i) => {
-      const id = String(16 - i);
-      return { id, seen: start, event: { id, source, close: { id }, change: { id, kind: "close" } } };
-    }).filter(item => !params[2] || Number(item.id) < Number(params[2]));
-    return Response.json({ fields: ["progress", "items"].map(name => ({ name, dataTypeID: 3802 })),
-      rows: [[JSON.stringify(progress), JSON.stringify(items)]] });
-  };
+  seed("job/trader-position-archive/liuyuan", progress);
+  for (let i = 1; i <= 16; i++) {
+    const id = String(i), event = { id, source, close: { id }, change: { id, kind: "close" } };
+    db.prepare("INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES('liuyuan',?,?,'close',?,?)")
+      .run(source, id, stamp, JSON.stringify(event));
+  }
+  db.prepare("INSERT INTO position_events(account_key,source,message_id,kind,event_at,event) VALUES('liuyuan',?,'1','close',?,'{}')").run(source, stamp);
   for (const feed of ["history", "changes"]) {
     const read = cursor => feed === "history" ? readTraderPositions(profile, feed, cursor) : readTraderChanges(profile, cursor);
     const first = await read();
@@ -125,111 +113,65 @@ test("Liuyuan uses shared archive cursors, ignores unrelated events and resets a
   assert.ok(observationEvents(profile, { ...before, source: after.source }, after).length);
 });
 
-test("Worker ticks resume after a database outage and dispatch only the subscribed transports", async t => {
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  t.mock.timers.enable({ apis: ["Date"], now: start });
+testD1("Worker ticks resume after a database outage and dispatch only the subscribed transports", async (t, { db, feed, client }) => {
   const { pollSubscribers } = await import("../lib/telegram/poller.ts");
-  const originalFetch = neonConfig.fetchFunction;
-  t.after(() => {
-    neonConfig.fetchFunction = originalFetch;
-  });
-
-  let databaseAvailable = false;
-  let active = true;
-  let webhookOnly = false;
-  let followOnly = false;
-  let archiveUnavailable = false;
-  const observed = [];
-  let webhookEnqueue = false;
-  let followExitEvents = [];
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    const { query, params } = JSON.parse(body);
-    if (query.includes("attname='notification_mode'")) {
-      if (!databaseAvailable) throw new Error("fixture database outage");
-      return Response.json({ fields: [{ name: "ready", dataTypeID: 16 }], rows: [["t"]] });
-    }
-    if (query.startsWith("SELECT DISTINCT s.target_id")) {
-      assert.match(query, /SELECT DISTINCT f\.trader_id, NULL::boolean, true, EXISTS/);
-      if (!databaseAvailable) throw new Error("fixture database outage");
-      assert.match(query, /FROM notification_channels/);
-      assert.match(query, /FROM user_follows f JOIN users u/);
-      return Response.json({ fields: [{ name: "target_id", dataTypeID: 25 }, { name: "telegram", dataTypeID: 16 },
-        { name: "follow_exit", dataTypeID: 16 }, { name: "exit_due", dataTypeID: 16 }],
-        rows: !active ? [] : followOnly ? [["aoying-okx", null, "t", "f"]] : [["btc_xingchen", webhookOnly ? "f" : "t", "f", "f"]] });
-    }
-    if (query.trimStart().startsWith("WITH claim AS")) {
-      return Response.json({ fields: [{ name: "owner", dataTypeID: 16 }], rows: [["t"]] });
-    }
-    if (query.trimStart().startsWith("WITH saved AS")) {
-      return Response.json({ fields: [{ name: "saved", dataTypeID: 23 }], rows: [["1"]] });
-    }
-    if (query.startsWith("SELECT packet FROM watch_feed")) {
-      if (archiveUnavailable) throw Error("archive unavailable");
-      const time = new Date().toISOString();
-      const progress = { checkedAt: time, current: { state: "fresh", snapshot: {
-        source: "公开监测快照", updatedAt: time, positions: [{ id: "btc", instrument: "BTCUSDT", side: "long", unit: "BTC", quantity: 1 }],
-      } } };
-      return Response.json({ fields: [{ name: "packet", dataTypeID: 3802 }], rows: [[JSON.stringify(progress)]] });
-    }
-    if (followOnly && query.startsWith("SELECT observed_at")) return Response.json({
-      fields: [{ name: "observed_at", dataTypeID: 25 }, { name: "source", dataTypeID: 25 }, { name: "holdings", dataTypeID: 3802 }],
-      rows: [[new Date(Date.now() - 60_000).toISOString(), "公开监测快照", JSON.stringify([{ instrument: "BTCUSDT", side: "long", unit: "BTC", quantity: 2 }])]],
-    });
-    if (query.includes("INSERT INTO telegram_observations")) {
-      observed.push(params[0]);
-      webhookEnqueue = params[6] === "true" && query.includes("notification_enqueue");
-      followExitEvents = JSON.parse(params[9]);
-    }
-    return Response.json({ fields: [], rows: [] });
-  };
+  const started = Date.now() - 62 * 60_000;
+  t.mock.timers.enable({ apis: ["Date"], now: started });
   t.mock.method(globalThis, "fetch", () => assert.fail("The observer should use the account archive"));
-
   const deliveries = [];
   const tick = () => pollSubscribers(async (...flags) => {
     deliveries.push(flags);
     return { sent: 0 };
   });
+  const failure = t.mock.method(client, "query", async () => { throw Error("fixture database outage"); });
   for (let slot = 0; slot < 31; slot++) {
     await assert.rejects(tick(), /fixture database outage/);
     t.mock.timers.tick(120_000);
   }
-  assert.ok(Date.now() - start > 3_600_000);
-  assert.deepEqual(observed, []);
-
-  databaseAvailable = true;
+  failure.mock.restore();
+  const observed = () => db.prepare("SELECT account FROM telegram_observations ORDER BY rowid").all().map(row => row.account);
+  assert.deepEqual(observed(), []);
+  const seed = (key, quantity) => {
+    const checkedAt = new Date().toISOString();
+    feed("job/trader-position-archive/" + key, { checkedAt, current: { state: "fresh", snapshot: {
+      source: "公开监测快照", updatedAt: checkedAt, positions: [{ id: "btc", instrument: "BTCUSDT", side: "long", unit: "BTC", quantity }],
+    } } });
+  };
+  db.exec(`INSERT INTO telegram_subscribers(chat_id) VALUES('1');
+    INSERT INTO trader_subscriptions(chat_id,target_id) VALUES('1','btc_xingchen');`);
+  seed("btc_xingchen", 2);
   assert.deepEqual(await tick(), { active: true, sent: 0 });
-  assert.deepEqual(observed, ["btc_xingchen"]);
-  assert.equal(webhookEnqueue, false);
-  t.mock.timers.tick(120_000);
+  assert.deepEqual(observed(), ["btc_xingchen"]);
 
-  webhookOnly = true;
+  db.exec(`DELETE FROM trader_subscriptions;
+    INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision,created_at)
+    VALUES('1','bark','test','test','btc_xingchen','v1','-infinity');`);
+  t.mock.timers.tick(60_000);
+  seed("btc_xingchen", 1);
   assert.deepEqual(await tick(), { active: false, sent: 0 });
-  assert.deepEqual(observed, ["btc_xingchen", "btc_xingchen"]);
-  assert.equal(webhookEnqueue, true);
-  t.mock.timers.tick(120_000);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM notification_deliveries").get().n, 1);
 
-  followOnly = true;
+  db.exec(`DELETE FROM notification_channels;
+    INSERT INTO users(id,tg_chat_id,recovery_digest) VALUES('user','901','${"a".repeat(64)}');
+    INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price,created_at)
+      VALUES('follow','user','aoying-okx','test','BTC-USDT-SWAP','long','100','-infinity');`);
+  seed("aoying-okx", 2);
   assert.deepEqual(await tick(), { active: true, sent: 0 });
-  assert.deepEqual(observed, ["btc_xingchen", "btc_xingchen", "aoying-okx"]);
-  assert.equal(webhookEnqueue, false);
-  assert.deepEqual(followExitEvents.map(({ traderId, symbol, side, action, changePct }) => ({ traderId, symbol, side, action, changePct })),
-    [{ traderId: "aoying-okx", symbol: "BTC-USDT-SWAP", side: "long", action: "减仓", changePct: -50 }]);
-  t.mock.timers.tick(120_000);
-
-  active = false;
+  t.mock.timers.tick(60_000);
+  seed("aoying-okx", 1);
+  assert.deepEqual(await tick(), { active: true, sent: 0 });
+  assert.deepEqual(observed(), ["btc_xingchen", "aoying-okx"]);
+  const { traderId, symbol, side, action, changePct } = JSON.parse(db.prepare("SELECT event FROM follow_exit_deliveries").get().event);
+  assert.deepEqual({ traderId, symbol, side, action, changePct },
+    { traderId: "aoying-okx", symbol: "BTC-USDT-SWAP", side: "long", action: "减仓", changePct: -50 });
+  assert.deepEqual(deliveries, [[true, false, false], [false, true, false], [false, false, false], [false, false, true]]);
+  db.exec("UPDATE users SET is_tg_active=0");
   assert.deepEqual(await tick(), { active: false, sent: 0 });
-  assert.deepEqual(deliveries, [[true, false, false], [false, true, false], [false, false, false]]);
-  active = archiveUnavailable = true;
+  db.exec("UPDATE users SET is_tg_active=1; DROP TABLE watch_feed");
   await assert.rejects(tick(), /feed could not be processed/);
 });
 
-test("Trader current sampling continues while completed history waits and unfinished history retries", async t => {
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
-  const previousFetch = neonConfig.fetchFunction;
-  t.after(() => {
-    neonConfig.fetchFunction = previousFetch;
-    delete process.env.DATABASE_URL;
-  });
+testD1("Trader current sampling continues while completed history waits and unfinished history retries", async (t, { db, feed }) => {
   t.mock.timers.enable({ apis: ["Date"], now: start });
   t.mock.method(console, "warn", () => {});
   const stamp = () => new Date().toISOString();
@@ -277,24 +219,7 @@ test("Trader current sampling continues while completed history waits and unfini
     },
   } });
 
-  const result = (columns, rows) => Response.json({ fields: columns.map(([name, dataTypeID]) => ({ name, dataTypeID })), rows });
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    const { query, params } = JSON.parse(body);
-    if (query.startsWith("SELECT to_regclass")) return result([["ready", 16]], [["t"]]);
-    if (query.startsWith("SELECT feed_key, packet")) {
-      return result([["feed_key", 25], ["packet", 3802]],
-        [...progress].map(([key, packet]) => [key, JSON.stringify(packet)]));
-    }
-    if (query.trimStart().startsWith("WITH saved AS")) {
-      progress.set(params[0], JSON.parse(params[1]));
-      return result([["saved", 16], ["snapshots", 23], ["events", 23]], [["t", "0", "0"]]);
-    }
-    if (query.startsWith("SELECT packet FROM watch_feed")) {
-      return result([["packet", 3802]], [[JSON.stringify(progress.get(params[0]))]]);
-    }
-    assert.ok(query.trimStart().startsWith("WITH page AS"));
-    return result([["progress", 3802], ["items", 3802]], [[JSON.stringify(progress.get(params.at(-1))), "[]"]]);
-  };
+  for (const [key, packet] of progress) feed(key, packet);
   const { collectTraderArchives } = await import("../lib/trader-collector.ts");
   const { readTraderPositions, readTraderChanges } = await import("../lib/trader-archive.ts");
   const profile = profiles.find(profile => profile.key === okx);
@@ -302,6 +227,7 @@ test("Trader current sampling continues while completed history waits and unfini
   async function tick() {
     currentReads.length = 0;
     const results = await collectTraderArchives();
+    for (const { feed_key, packet } of db.prepare("SELECT feed_key,packet FROM watch_feed").all()) progress.set(feed_key, JSON.parse(packet));
     assert.ok(traderAccounts.every(account => results[account].saved));
     assert.deepEqual(currentReads.sort(), [...traderAccounts].sort());
   }
@@ -343,44 +269,41 @@ test("Trader current sampling continues while completed history waits and unfini
 
   t.mock.timers.tick(6 * 60_000);
   progress.get(archiveKey(okx)).checkedAt = stamp();
+  feed(archiveKey(okx), progress.get(archiveKey(okx)));
   assert.equal((await readTraderPositions(profile, "current")).state, "fresh");
   assert.equal((await readTraderPositions(profile, "history")).state, "stale");
   assert.equal((await readTraderChanges(profile)).state, "stale");
   delete history(okx).checkedAt;
+  feed(archiveKey(okx), progress.get(archiveKey(okx)));
   assert.equal((await readTraderPositions(profile, "history")).state, "fresh", "Old archive packets use the former age check");
 });
 
-test("Cloudflare combines fresh exchange data with monitored positions and never refreshes the order book", async t => {
-  const prev = process.env, previousFetch = neonConfig.fetchFunction;
-  process.env = { ...prev, CF_COLLECTOR:"1", DATABASE_URL:"postgres://user:fixture@fixture.invalid.neon.tech/db" };
-  t.after(() => { process.env = prev; neonConfig.fetchFunction = previousFetch; });
+testD1("Cloudflare combines fresh exchange data with monitored positions and never refreshes the order book", async (t, { client, feed }) => {
+  t.mock.property(process, "env", { ...process.env, CF_COLLECTOR:"1" });
   const trader = profiles.find(p => p.key === "liuyuan");
   const now = Date.now();
   const current = { state:"fresh", snapshot:{ positions:[], updatedAt:new Date(now).toISOString(), source:"币安公开组合" } };
   const supplement = { checkedAt:now, performance:{ rate:0.23 }, current };
-  const calls = [];
-  neonConfig.fetchFunction = async (_, {body}) => {
-    const {query,params} = JSON.parse(body);
-    calls.push([query,params[0]]);
-    const packet = params[0].startsWith("positions/") ? { state:"fresh", snapshot:supplement } : null;
-    return Response.json({ fields:[{name:"packet",dataTypeID:3802},{name:"valid",dataTypeID:16}],
-      rows:[[JSON.stringify(packet),"t"]] });
-  };
+  const calls = t.mock.method(client, "query");
+  const seed = () => feed("positions/liuyuan/binance-public", { state:"fresh", snapshot:supplement });
+  seed();
   const network = t.mock.method(globalThis, "fetch", async url => Response.json({leaders:{
     liuyuan:{key:"liuyuan", observedAt:now, positions:[{symbol:"BTCUSDT",side:"LONG",quantity:"3"}]} }}));
   const read = () => collectPositions(trader,"current");
   assert.equal((await read()).snapshot.source,"币安公开组合");
   assert.equal(network.mock.callCount(),0);
-  assert.deepEqual(calls.map(([,key])=>key),["positions/liuyuan/binance-public","copy-trades/liuyuan"]);
+  assert.deepEqual(calls.mock.calls.map(c => c.arguments[0].params[0]),["positions/liuyuan/binance-public","copy-trades/liuyuan"]);
   delete supplement.current;
+  seed();
   const monitored = await read();
   assert.equal(monitored.snapshot.positions[0].quantity,3);
   assert.equal(monitored.snapshot.performance.rate,0.23);
   supplement.current = current;
   supplement.checkedAt -= 91000;
+  seed();
   const expired = await read();
   assert.equal(expired.snapshot.source,"公开监测快照");
   assert.equal(expired.snapshot.performance,undefined);
-  assert.ok(calls.every(([query])=>query.startsWith("SELECT")));
+  assert.ok(calls.mock.calls.every(c => c.arguments[0].text.startsWith("SELECT")));
   assert.ok(network.mock.calls.every(c=>new URL(c.arguments[0]).hostname==="www.qwer22.com"));
 });

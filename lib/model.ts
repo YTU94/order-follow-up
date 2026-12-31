@@ -64,7 +64,7 @@ export type Snapshot = {
   performance?: Performance;
   closed30d?: WinCounts & { updatedAt: string };
   nextCursor?: string;
-  storage?: "neon" | "d1";
+  storage?: "d1";
 };
 export type Reading = { state: State; snapshot: Snapshot } | { state: "unavailable" | "unsupported"; snapshot: null };
 export type Bulletin = {
@@ -149,7 +149,7 @@ export type ChangesPage = {
   checkedAt?: number; confirmed?: PositionChange[];
   trades?: CopyTrade[]; tradesStale?: boolean;
   source?: Source; changes: (PositionChange | LeverageChange)[]; basis?: "signal" | "snapshots";
-  nextCursor?: string; incomplete?: boolean; storage?: "neon" | "d1";
+  nextCursor?: string; incomplete?: boolean; storage?: "d1";
 };
 
 export const binancePair = /^[A-Z0-9_\p{Script=Han}]{1,32}(USDT|USDC)$/u;

@@ -2,13 +2,11 @@ import { cooldownSeconds } from "../notifications/policy.ts";
 import { siteName } from "../site-config.ts";
 import { number } from "../numbers.ts";
 import { telegramConversion } from "../analytics/server.ts";
-import { db } from "../db.ts";
-import { d1, statement as st } from "../d1.ts";
+import { requireD1, statement as st } from "../d1.ts";
 import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
 import { authorizeNotificationLogin } from "../notifications/auth.ts";
 import { telegramCommands } from "./commands.ts";
 import { answerInlineQuery } from "./inline.ts";
-import { prepareTelegramNotifications } from "./notification-mode.ts";
 import { allTradersTarget, appLink, deepLink, subscriptionTargetIds, subscriptionTargets, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
@@ -73,69 +71,37 @@ export async function processUpdate(update: Update) {
   }
   const tagged = !cb && /^\/start\s+sub_([a-z0-9_]+)-([0-9a-f-]{36})$/.exec(textInput);
   const { cmd, target, threshold } = parseAction(tagged ? "/start sub_"+tagged[1] : textInput, Boolean(cb));
-  await prepareTelegramNotifications();
   const targetId = target?.slug ?? "";
   const mode = cmd === "open_notif" ? "all" : cmd === "close_notif" ? "off" : null;
   const username = typeof from.username === "string" ? from.username.slice(0,64) : null;
-  const sqlite = d1();
+  const sqlite = requireD1();
   let results;
-  if (sqlite) {
-    const updateId = String(update.update_id);
-    const queries = [
-      st`INSERT INTO telegram_subscribers(chat_id,username) SELECT ${id},${username}
+  const updateId = String(update.update_id);
+  const queries = [
+    st`INSERT INTO telegram_subscribers(chat_id,username) SELECT ${id},${username}
         WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})
         ON CONFLICT(chat_id) DO UPDATE SET username=excluded.username,is_active=1,updated_at=excluded.updated_at`,
-    ];
-    if (cmd === "sub") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) SELECT ${id},${targetId},'10',2
+  ];
+  if (cmd === "sub") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) SELECT ${id},${targetId},'10',2
       WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId}) ON CONFLICT DO NOTHING RETURNING target_id`);
-    if (mode || cmd === "sub") {
-      const nextMode = mode ?? "selected";
-      queries.push(st`UPDATE telegram_subscribers SET notification_mode=${nextMode},notifications_since=strftime('%Y-%m-%dT%H:%M:%f000Z')
+  if (mode || cmd === "sub") {
+    const nextMode = mode ?? "selected";
+    queries.push(st`UPDATE telegram_subscribers SET notification_mode=${nextMode},notifications_since=strftime('%Y-%m-%dT%H:%M:%f000Z')
         WHERE chat_id=${id} AND notification_mode<>${nextMode} AND (${mode !== null} OR notification_mode='off')
           AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})`);
-    }
-    if (cmd === "open_notif") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes)
+  }
+  if (cmd === "open_notif") queries.push(st`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes)
       SELECT ${id},${allTradersTarget},'0',0 WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId}) ON CONFLICT DO NOTHING`);
-    if (cmd === "unsub") queries.push(st`DELETE FROM trader_subscriptions WHERE chat_id=${id} AND target_id=${targetId}
+  if (cmd === "unsub") queries.push(st`DELETE FROM trader_subscriptions WHERE chat_id=${id} AND target_id=${targetId}
       AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})`);
-    if (cmd === "threshold") queries.push(st`UPDATE trader_subscriptions SET min_change_pct=${String(threshold)} WHERE chat_id=${id}
+  if (cmd === "threshold") queries.push(st`UPDATE trader_subscriptions SET min_change_pct=${String(threshold)} WHERE chat_id=${id}
       AND target_id=${targetId} AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})`);
-    queries.push(st`INSERT INTO telegram_updates(update_id) VALUES (${updateId}) ON CONFLICT DO NOTHING RETURNING update_id`,
-      st`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
+  queries.push(st`INSERT INTO telegram_updates(update_id) VALUES (${updateId}) ON CONFLICT DO NOTHING RETURNING update_id`,
+    st`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
         LEFT JOIN trader_subscriptions s ON s.chat_id=u.chat_id AND s.target_id IN (SELECT value FROM json_each(${JSON.stringify(subscriptionTargetIds)}))
         WHERE u.chat_id=${id} ORDER BY s.created_at,s.id`);
-    results = (await sqlite.batch(queries)).map(result => result.results);
-  } else {
-    const sql = db();
-    // Serialize actions from the same chat; Telegram can retry a previously handled update.
-    const queries = [
-      sql`SELECT pg_advisory_xact_lock(${id}::bigint)`,
-      sql`INSERT INTO telegram_subscribers(chat_id,username)
-        SELECT ${id}::bigint, ${username} WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})
-        ON CONFLICT(chat_id) DO UPDATE SET username=EXCLUDED.username,is_active=true,updated_at=now()`,
-    ];
-    if (cmd === "sub") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) SELECT ${id}::bigint,${targetId},10,2
-      WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id}) ON CONFLICT DO NOTHING RETURNING target_id`);
-    if (mode || cmd === "sub") {
-      const nextMode = mode ?? "selected";
-      queries.push(sql`UPDATE telegram_subscribers SET notification_mode=${nextMode}, notifications_since=now()
-        WHERE chat_id=${id} AND notification_mode<>${nextMode} AND (${mode !== null} OR notification_mode='off')
-        AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
-    }
-    if (cmd === "open_notif") queries.push(sql`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes)
-      SELECT ${id}::bigint,${allTradersTarget},0,0 WHERE NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})
-      ON CONFLICT DO NOTHING`);
-    if (cmd === "unsub") queries.push(sql`DELETE FROM trader_subscriptions WHERE chat_id=${id} AND target_id=${targetId}
-      AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
-    if (cmd === "threshold") queries.push(sql`UPDATE trader_subscriptions SET min_change_pct=${threshold} WHERE chat_id=${id} AND target_id=${targetId}
-      AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${update.update_id})`);
-    queries.push(sql`INSERT INTO telegram_updates(update_id) VALUES(${update.update_id}) ON CONFLICT DO NOTHING RETURNING update_id`,
-      sql`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
-        LEFT JOIN trader_subscriptions s ON s.chat_id=u.chat_id AND s.target_id=ANY(${subscriptionTargetIds}::text[])
-        WHERE u.chat_id=${id} ORDER BY s.created_at`);
-    results = await sql.transaction(queries);
-  }
-  if (cmd === "sub" && tagged && results[sqlite ? 1 : 2]?.length) telegramConversion(tagged[2], targetId);
+  results = (await sqlite.batch(queries)).map(result => result.results);
+  if (cmd === "sub" && tagged && results[1]?.length) telegramConversion(tagged[2], targetId);
   const subscriptions = results.at(-1)!;
   const rows = subscriptions.filter(row => row.target_id !== null);
   const activeMode = subscriptions[0]?.notification_mode;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { neonConfig } from "@neondatabase/serverless";
+import { testD1 } from "./d1-fixture.mjs";
 import { GET, POST } from "../app/api/follow-account/route.ts";
 import { followAccountId, followSessionCookie } from "../lib/follows/identity.ts";
 import { processUpdate } from "../lib/telegram/webhook.ts";
@@ -13,59 +13,23 @@ const request = (body, cookie = "", from = origin) => new Request(`${origin}/api
   method: "POST", headers: { Cookie: cookie, Origin: from, "Content-Type": "application/json" }, body: JSON.stringify(body),
 } : { headers: { Cookie: cookie } });
 
-test("follow access renews a private cookie and upgrades only the original paired browser", async t => {
+testD1("follow access renews a private cookie and upgrades only the original paired browser", async (t, { db, sql, client }) => {
   const existing = "054d6ec8-562a-4d16-b985-8aa0ef83ef24";
-  const vars = { DATABASE_URL: "postgresql://fixture:fixture@neon.invalid/fixture", NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "89".repeat(32),
+  const vars = { NOTIFICATION_CREDENTIALS_KEY_NEXT: "67".repeat(32), NOTIFICATION_CREDENTIALS_KEY: "89".repeat(32),
     TELEGRAM_WEBHOOK_SECRET: "fixture", NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "positionWatchUp_bot" };
   const previous = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
   Object.assign(process.env, vars);
-  const fetch = neonConfig.fetchFunction;
   t.after(() => {
-    neonConfig.fetchFunction = fetch;
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
   });
 
-  const result = (fields, rows) => Response.json({ fields: fields.map(([name, dataTypeID = 25]) => ({ name, dataTypeID })), rows });
-  const columns = [["id"], ["telegram_bound", 16], ["is_tg_active", 16]];
-  let id, backupDigest, tokenDigest, browserDigest, chatId, queries = 0;
-  neonConfig.fetchFunction = async (_url, { body }) => {
-    queries++;
-    const { query, params } = JSON.parse(body);
-    if (query.startsWith("INSERT INTO users")) {
-      [id, backupDigest] = params;
-      return result([], []);
-    }
-    if (query.startsWith("SELECT id,") && query.includes("FROM users")) {
-      assert.match(query, /merged_into IS NULL/);
-      if (params[0] === existing) return result(columns, [[existing, "t", "t"]]);
-      if (!chatId && [id, backupDigest].includes(params[0])) return result(columns, [[id, "f", "t"]]);
-      return result(columns, []);
-    }
-    if (query.startsWith("INSERT INTO tg_bind_tokens")) {
-      [tokenDigest, browserDigest] = params;
-      assert.deepEqual(params.slice(2), ["300", id]);
-      return result([["token"]], [[tokenDigest]]);
-    }
-    if (query.startsWith("SELECT token FROM tg_bind_tokens")) {
-      assert.match(query, /expires_at>now\(\) AND bound_user_id IS NULL/);
-      return result([["token"]], !chatId && params[0] === tokenDigest ? [[tokenDigest]] : []);
-    }
-    if (query.startsWith("SELECT bind_follow_telegram")) {
-      if (params[0] !== tokenDigest || (chatId && chatId !== params[1])) return result([["bound", 16]], [[null]]);
-      chatId = params[1];
-      return result([["bound", 16]], [["t"]]);
-    }
-    assert.match(query, /^WITH paired AS/);
-    assert.deepEqual(params, [tokenDigest, browserDigest, id]);
-    return result([["bound_user_id"], ...columns], chatId ? [[existing, existing, "t", "t"]] : [[null, null, "f", null]]);
-  };
-
+  const query = t.mock.method(client, "query"), batch = t.mock.method(client, "batch");
   assert.deepEqual(await (await GET(request())).json(), { signedIn: false, telegramBound: false, telegramActive: false });
   assert.equal((await POST(request({ action: "init" }, "", "https://unrelated.invalid"))).status, 403);
-  assert.equal(queries, 0);
+  assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
 
   const created = await POST(request({ action: "init" }));
   assert.equal(created.status, 200);
@@ -74,6 +38,7 @@ test("follow access renews a private cookie and upgrades only the original paire
   const createdData = await created.json();
   assert.equal(createdData.signedIn, true);
   assert.equal(createdData.telegramBound, false);
+  const [{ id, recovery_digest: backupDigest }] = await sql`SELECT * FROM users`;
   assert.equal(digest(createdData.backupToken), backupDigest);
   assert.equal(followAccountId(request(null, createdCookie)), id);
   assert.equal(followAccountId(request(null, createdCookie.replace(id, existing))), null);
@@ -90,6 +55,7 @@ test("follow access renews a private cookie and upgrades only the original paire
   const token = deepLink.searchParams.get("start");
   assert.match(token, /^bind_[\w-]{32}$/);
   const proof = pairing.headers.getSetCookie()[1].split(";")[0].split(".")[1];
+  const [{ token: tokenDigest, browser_digest: browserDigest }] = await sql`SELECT * FROM tg_bind_tokens`;
   assert.equal(tokenDigest, digest(token.slice(5)));
   assert.equal(browserDigest, digest(proof));
   assert.equal(await (await GET(request(null, pairedCookies))).json().then(body => body.bindingPending), true);
@@ -108,7 +74,8 @@ test("follow access renews a private cookie and upgrades only the original paire
   assert.match((await processUpdate(callback(902, payload))).reply.text, /已失效/);
   const forged = payload.slice(0, -1) + (payload.endsWith("A") ? "B" : "A");
   assert.match((await processUpdate(callback(901, forged))).reply.text, /已失效/);
-  assert.equal(chatId, undefined);
+  assert.equal(db.prepare("SELECT tg_chat_id FROM users").get().tg_chat_id, null);
+  await sql`INSERT INTO users(id,tg_chat_id,recovery_digest) VALUES(${existing},'901',${digest("existing")})`;
   const confirmed = await processUpdate(callback(901, payload));
   assert.equal(confirmed.reply.method, "answerCallbackQuery");
   assert.equal((await (await POST(request({ action: "bind-status" }, createdCookie))).json()).status, "expired");
@@ -125,19 +92,17 @@ test("follow access renews a private cookie and upgrades only the original paire
   assert.equal(followAccountId(request(null, issued)), null);
 });
 
-test("dual-key host renews old cookies, and either recovery token works with only the new key", async t => {
+testD1("dual-key host renews old cookies, and either recovery token works with only the new key", async (t, { db, sql, client }) => {
   const { followBackupToken } = await import("../lib/follows/identity.ts");
   const { notificationDevice, notificationDeviceAccount, notificationSession, notificationSessionAccount } = await import("../lib/notifications/auth.ts");
   const { encryptCredentials, decryptCredentials } = await import("../lib/notifications/credentials.ts");
   const id = "054d6ec8-562a-4d16-b985-8aa0ef83ef24";
-  const previous = { ...process.env }, fetch = neonConfig.fetchFunction;
+  const previous = { ...process.env };
   t.after(() => {
-    neonConfig.fetchFunction = fetch;
-    for (const k of ["DATABASE_URL", "NOTIFICATION_CREDENTIALS_KEY", "NOTIFICATION_CREDENTIALS_KEY_NEXT"]) {
+    for (const k of ["NOTIFICATION_CREDENTIALS_KEY", "NOTIFICATION_CREDENTIALS_KEY_NEXT"]) {
       if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k];
     }
   });
-  process.env.DATABASE_URL = "postgresql://fixture:fixture@neon.invalid/fixture";
   process.env.NOTIFICATION_CREDENTIALS_KEY = "12".repeat(32);
   delete process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT;
   const settings = { url: "https://api.day.app/abcdefghijklmnopq" };
@@ -161,12 +126,7 @@ test("dual-key host renews old cookies, and either recovery token works with onl
   assert.equal(followAccountId(request(null, renewed)), id);
   assert.throws(() => decryptCredentials(legacy, "-42", "bark"));
   assert.deepEqual(decryptCredentials(current, "-42", "bark"), settings);
-  neonConfig.fetchFunction = async (_, { body }) => {
-    const { query, params } = JSON.parse(body);
-    assert.match(query, /recovery_digest=\$1 OR recovery_digest_alt=\$2\) AND merged_into IS NULL/);
-    const match = params[0] === digest(oldToken) || params[1] === digest(newToken);
-    return Response.json({ fields: [{ name: "id", dataTypeID: 25 }], rows: match ? [[id]] : [] });
-  };
+  await sql`INSERT INTO users(id,recovery_digest,recovery_digest_alt) VALUES(${id},${digest(oldToken)},${digest(newToken)})`;
   for (const backupToken of [oldToken, newToken]) {
     const res = await POST(request({ action: "restore", backupToken }));
     assert.equal(followAccountId(request(null, cookies(res))), id);

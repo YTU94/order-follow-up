@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { channels, profiles, type Profile } from "../lib/catalog";
-import { databaseAvailable } from "../lib/db";
+import { d1 } from "../lib/d1";
 import { readTraderArchiveProgress } from "../lib/trader-archive";
 import { topics, topicPath, topicProfiles } from "../lib/topics";
 import { hasHistory, pageHref, siteUrl } from "../lib/site";
@@ -8,7 +8,7 @@ import { hasHistory, pageHref, siteUrl } from "../lib/site";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const progress = databaseAvailable() ? await readTraderArchiveProgress().catch(() => null) : null;
+  const progress = d1() ? await readTraderArchiveProgress().catch(() => null) : null;
   function entry(path: string, accounts: readonly Profile[] = []) {
     let latest = Date.parse(process.env.SITE_BUILD_TIME!);
     for (const { key } of accounts) {

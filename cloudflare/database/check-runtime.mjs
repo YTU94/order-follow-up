@@ -414,7 +414,7 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
   const {default: worker} = await import("../collector/worker.mjs");
   await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
     ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('btc7875','cloudflare'),('x','hold')`);
-  const env = {COLLECTOR_MODE:"production", DATABASE_BACKEND:"d1", D1_COLLECTOR:collectorDatabase(binding)};
+  const env = {COLLECTOR_MODE:"production", D1_COLLECTOR:collectorDatabase(binding)};
   for (const slot of [0, 1]) {
     const calls = [];
     const ctx = {exports:{Collector:{execute:async (job, minute) => calls.push([job,minute])}}};
@@ -540,8 +540,8 @@ test("manual account retry honors the collector gate, owner and lease even in th
   await withD1(collectorDatabase(binding),async()=>{
     let calls=0;
     const work=async()=>{calls++;return "fresh";};
-    const retry=()=>runJob(null,"sky",slot,work,true);
-    assert.equal(await runJob(null,"sky",slot,work),"skipped");
+    const retry=()=>runJob("sky",slot,work,true);
+    assert.equal(await runJob("sky",slot,work),"skipped");
     assert.equal(await retry(),"fresh");
     await client.query(st`UPDATE cf_jobs SET leased_until=${dbTime(30000)} WHERE job='sky'`);
     assert.equal(await retry(),"skipped");
@@ -750,7 +750,7 @@ test("an OKX commit immediately dispatches through the private binding and an un
   const profile = profiles.find(p => p.key === "aoying-okx");
   const chat = "981002", key = profile.key, created = dbTime(-60000);
   const settings = { webhook: "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64), keyword:"DT",thresholdPct:5 };
-  const env = { PRIVATE_MODE:"production", DATABASE_BACKEND:"d1", D1_DB:binding, CRON_SECRET:"fixture",
+  const env = { PRIVATE_MODE:"production", D1_DB:binding, CRON_SECRET:"fixture",
     TELEGRAM_WEBHOOK_SECRET:"fixture", TELEGRAM_BOT_TOKEN:"fixture", TG_CHANNEL_ENABLED:"true",TG_CHANNEL_ID:"@test_channel" };
   t.mock.property(process,"env",{...process.env, CF_COLLECTOR:"1", TELEGRAM_BOT_TOKEN:"fixture", NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:"example_bot"});
   await client.batch([
@@ -771,7 +771,7 @@ test("an OKX commit immediately dispatches through the private binding and an un
   const sender = Object.assign(new Sender(), {env});
   const api = Object.assign(new Private(), {env,ctx:{exports:{Sender:sender}}});
   const collector = Object.assign(new Collector(), {
-    env:{COLLECTOR_MODE:"production",DATABASE_BACKEND:"d1",D1_COLLECTOR:collectorDatabase(binding),PRIVATE_API:api},
+    env:{COLLECTOR_MODE:"production",D1_COLLECTOR:collectorDatabase(binding),PRIVATE_API:api},
     ctx:{waitUntil:promise => pending.push(promise)},
   });
   const requests = [];
@@ -886,7 +886,7 @@ async function privateWorker(t) {
   });
   t.after(() => hooks.deregister());
   const { default: Private } = await import("../private/worker.mjs");
-  const env = { PRIVATE_MODE:"production", DATABASE_BACKEND:"d1", D1_DB:binding, CRON_SECRET:"fixture",
+  const env = { PRIVATE_MODE:"production", D1_DB:binding, CRON_SECRET:"fixture",
     TELEGRAM_WEBHOOK_SECRET:"fixture", TELEGRAM_BOT_TOKEN:"fixture" };
   return Object.assign(new Private(), { env, ctx:{} });
 }

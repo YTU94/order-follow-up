@@ -1,17 +1,25 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { strict as assert } from "node:assert";
 import { randomBytes } from "node:crypto";
 import { unstable_dev } from "wrangler";
 
 process.chdir(import.meta.dirname);
+const persistTo = mkdtempSync(join(tmpdir(), "private-test-"));
+process.on("exit", () => rmSync(persistTo, { recursive: true, force: true }));
+const seed = join(persistTo, "seed.sql");
+writeFileSync(seed, readFileSync("../database/schema.sql", "utf8") + "\nUPDATE d1_cutover SET accepting_writes=1;");
+execFileSync("../../node_modules/.bin/wrangler", ["d1", "execute", "D1_DB", "--local", "--persist-to", persistTo,
+  "--file", seed]);
 const worker = await unstable_dev("worker.mjs", {
   config: "wrangler.jsonc", local: true, ip: "127.0.0.1", port: 18796,
-  testScheduled: true,
+  testScheduled: true, persistTo,
   experimental: { disableExperimentalWarning: true },
   vars: {
     PRIVATE_MODE: "production", SITE_URL: "http://127.0.0.1:18796",
-    DATABASE_BACKEND: "neon",
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "fixture_bot",
-    CF_PRIVATE_DATABASE_URL: "postgresql://aoying_cf_private:fixture@fixture.invalid.neon.tech/test?sslmode=require",
     NOTIFICATION_CREDENTIALS_KEY: randomBytes(32).toString("hex"),
     CRON_SECRET: "fixture-only", TELEGRAM_BOT_TOKEN: "fixture-only", TELEGRAM_WEBHOOK_SECRET: "fixture-only",
   },

@@ -1,5 +1,8 @@
 "use client";
 
+import { AccountSwitcher } from "./account-switcher";
+import { accountMetrics, DashboardMetrics } from "./dashboard-metrics";
+import { Sources } from "./sources";
 import { DashboardHero, DashboardLayout } from "./dashboard-layout";
 import { dashboardNav } from "./dashboard-nav";
 import { Select } from "./select";
@@ -7,96 +10,27 @@ import { trackEvent } from "../lib/analytics/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PositionsTable } from "./positions-table";
-import { developerTelegram, officialX, tgChannelUrl } from "../lib/site-config";
+import { tgChannelUrl } from "../lib/site-config";
 import { traderSlug, topicText, type Topic } from "../lib/topics";
 import { SubscribeLink } from "./subscribe-link";
 import { TopicLinks } from "./topic-links";
 import { TopicDetails } from "./topic-view";
 import type { TraderStats } from "../lib/topic-data";
-import { ReportButton } from "./report-button";
 import { ConsensusCard } from "./consensus-card";
 import type { Consensus } from "../lib/consensus";
 import { preferredProfile } from "../lib/consensus-view";
 import { mergeChanges, type Packet } from "../lib/feed-page";
-import { money, percent, sharePercent, valueText } from "../lib/numbers";
 import { dashboardMetadata, defaultProfile, hasHistory, historyHref, historyTab, myFollowsPath, pageHref, pageTitle, positionLabel, siteName, siteNameEn, siteUrl, traderHref, type View } from "../lib/site";
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import {
-  Activity, Check, ChevronDown, CircleDollarSign, Clock3, Database, History, ShieldCheck,
-  Layers, Plus, Search, TrendingUp, Wallet, type LucideIcon,
-} from "lucide-react";
-import { channels, okxDocs, originPage, profiles, usesBinanceHistory, xChannel, starChannel, xProfile, type Channel, type Profile } from "../lib/catalog";
-import { positionSymbol, binanceReplaySource, positionCoverage, marginShare, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
+import { Activity, Database, History, Layers, Search } from "lucide-react";
+import { channels, usesBinanceHistory, xChannel, starChannel, type Channel, type Profile } from "../lib/catalog";
+import { positionSymbol, type ActivityReading, type ChangesPage, type Position, type Reading, type Snapshot } from "../lib/model";
 import { fetchFeed, useFeed } from "../lib/use-feed";
-import { marketValue, OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
+import { OriginLink, Refresh, Status, statusOf, timeText } from "./feed-ui";
 import { PositionChanges } from "./position-changes";
 import { ActivityView } from "./activity-view";
 import { ExchangeReferrals } from "./exchange-referrals";
-
-function sumOf(rows: Position[], key: "pnl" | "margin") {
-  const currency = rows[0]?.currency;
-  if (rows.length === 0 || !currency || rows.some((row) => row.currency !== currency || row[key] === null)) {
-    return { value: null, currency: "" };
-  }
-  const value = rows.reduce((total, row) => total + (row[key] ?? 0), 0);
-  return { value: Number.isFinite(value) ? value : null, currency };
-}
-
-function Metric({ icon: Icon, label, value, unit, tone, detail, children }: {
-  icon: LucideIcon; label: string; value: React.ReactNode; unit?: string; tone: string; detail: string; children?: React.ReactNode;
-}) {
-  return <section className="metric">
-    <div className="metric-label"><span className={`icon-tile ${tone}`}><Icon size={17} /></span><h2>{label}</h2></div>
-    <div className="metric-number">{value}{unit && <span>{unit}</span>}</div>
-    <p>{detail}</p>{children}
-  </section>;
-}
-
-function Sources() {
-  const { t } = useLanguage();
-  return <section className="dashboard-section" aria-labelledby="source-title">
-    <div className="section-heading"><h2 id="source-title">{t("数据来源与口径")}</h2></div>
-    <div className="panel source-matrix">
-      <article><span className="icon-tile blue"><Clock3 size={18} /></span><div>
-        <h3>{t("更新频率")}</h3>
-        <p>{t("通常每分钟检查一次仓位，每 4 分钟检查一次交易历史，每 2 分钟检查一次 X 动态。来源或缓存可能延迟，请以各账户的更新时间为准。")}</p>
-        <p>{t("读取失败时会标明快照已过期或数据暂不可用。未公开或缺失的数据不代表空仓。")}</p>
-      </div></article>
-      <article><span className="icon-tile blue"><History size={18} /></span><div>
-        <h3>{t("跟单 · 最新交易记录")}</h3><p>{t("优先使用交易平台公开的跟单记录。开仓时间优先取平台仓位历史，其次用成交数量与持仓核对。无法确认时保留缺失标记。")}</p>
-        <div className="source-links">{profiles.map(profile => <OriginLink key={profile.key} href={profile.url}>
-          {t(profile.name)} · {t(profile.platform)}
-        </OriginLink>)}</div>
-      </div><Status tone="blue" text={t("优先来源")} /></article>
-      <article><span className="icon-tile violet"><Database size={18} /></span><div>
-        <h3>{t("OKX 公开带单接口")}</h3><p>{t("优先读取 OKX 官方带单持仓与已结算记录。带单栏目为空时，另行发布的监测记录会标明口径。")}</p>
-        <div className="source-links"><OriginLink href={okxDocs}>{t("接口文档")}</OriginLink></div>
-      </div><Status tone="blue" text={t("交易所直连")} /></article>
-      <article><span className="icon-tile blue"><Layers size={18} /></span><div>
-        <h3>{t("币安公开组合")}</h3><p>{t("读取币安公开组合的收益、最新交易记录和仓位历史。交易员公开持仓时，优先使用币安仓位。")}</p>
-        <div className="source-links"><OriginLink href={defaultProfile.url}>{t("查看平台账户")}</OriginLink></div>
-      </div><Status tone="blue" text={t("交易所直连")} /></article>
-      <article><span className="icon-tile violet"><Layers size={18} /></span><div><h3>{t("公开监测与收益")}</h3><p>{t("币安未公开持仓时，使用可用的公开监测快照。熬鹰币安另有公开交易信号。快照变化按同源数据计算，监测平仓显示检测时间、标记价和浮盈。")}</p>
-        <p>{t("推算仓位依据公开成交和仓位历史还原。两次快照之间的交易可能遗漏，估算盈亏可能与实际结算不同。")}</p>
-        <div className="source-links"><OriginLink href={originPage}>qwer22 · {t("参考来源")}</OriginLink></div>
-      </div><Status tone="blue" text={t("公开页面数据")} /></article>
-      <article><span className="icon-tile rose"><Activity size={18} /></span><div>
-        <h3>{t("公开动态")}</h3><p>{t("按时间对照实盘交易员的公开发言和仓位变化。公开频道收录熬鹰和 btc星辰的 X 原帖，以及熬鹰发言和禁言群消息。")}</p>
-        <div className="source-links"><OriginLink href={xProfile}>{t("熬鹰 X 主页")}</OriginLink><OriginLink href={starChannel.source}>{t("btc星辰 X 主页")}</OriginLink></div>
-      </div><Status tone="blue" text={t("原帖索引")} /></article>
-      <article><span className="icon-tile violet"><ShieldCheck size={18} /></span><div>
-        <h3>{t("风险提示与官方入口")}</h3>
-        <p>{t("本站仅整理公开信息，不构成投资建议。历史表现不代表未来收益。")}</p>
-        <div className="source-links">
-          <OriginLink href={officialX}>{t("官方 X")} · @y_jianking</OriginLink>
-          {tgChannelUrl && <OriginLink href={tgChannelUrl} onClick={() => trackEvent({ event: "tg_subscribe_click", location: "sources" })}>{t("官方 Telegram 频道")}</OriginLink>}
-          <OriginLink href={developerTelegram}>{t("联系开发者")} · @linyi017</OriginLink>
-        </div>
-      </div></article>
-    </div>
-  </section>;
-}
 
 function mergeHistory(previous: Snapshot, page: Snapshot): Snapshot {
   if (previous.source !== page.source) return page;
@@ -171,17 +105,6 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const choosing = auto && !landing;
   const selected = auto && landing ? landing : initialProfile;
   const pageProfile = home ? defaultProfile : selected;
-  const [showAll,setShowAll] = useState(false);
-  useEffect(() => {
-    if (showAll || !matchMedia("(max-width:635px)").matches) return;
-    const frame = requestAnimationFrame(() => {
-      const active = document.querySelector<HTMLElement>('.profiles [aria-current="page"]');
-      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-      const options = { inline: "center", block: "nearest", container: "nearest", behavior } as const;
-      active?.scrollIntoView(options);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [selected.key, showAll, view]);
   const [query, setQuery] = useState(initialQuery);
   const [direction, setDirection] = useState("all");
   const [days, setDays] = useState(30);
@@ -219,20 +142,13 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
   const source = trades ? selected.platform === "OKX" ? "OKX 公开接口" : "币安最新交易记录" :
     details && events ? events.source ?? "公开仓位与交易信号" : snapshot?.source;
   const rows = snapshot?.positions ?? [];
-  const performance = snapshot?.performance;
-  const closed30d = snapshot?.closed30d;
-  const officialWins = performance?.winOrders;
   const binanceHistory = usesBinanceHistory(selected);
-  const reconstructed = snapshot?.source === binanceReplaySource;
+  const metrics = accountMetrics(snapshot);
+  const { share, reconstructed, truncated, proxyValuation } = metrics;
   const replay = snapshot?.replay;
-  const truncated = reconstructed && (!replay?.completeOrders || !replay.completePeriods);
   const noEstimate = reconstructed && !rows.length;
   const settled = !history && !rows.length && reading?.state === "fresh" && snapshot?.lastSettlement;
   const activeCount = !history && reading?.state === "fresh" && snapshot && (!noEstimate || settled) ? rows.length : null;
-  const coverage = positionCoverage(rows);
-  const sizeSummary = language === "en"
-    ? `${coverage.verified} verified · ${coverage.estimated} estimated · ${coverage.unknown} unknown`
-    : `可核 ${coverage.verified} · 暂估 ${coverage.estimated} · 待核 ${coverage.unknown}`;
   const detected = snapshot?.source === "监测平仓记录";
   const archivedHistory = history && Boolean(snapshot?.storage);
   const unsupported = reading?.state === "unsupported";
@@ -283,18 +199,7 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     (initialQuery && query === initialQuery ? row.instrument === term : row.instrument.includes(term));
   const filtered = rows.filter(row => (!history || (row.closedAt ?? 0) >= daysAgo) && matches(row))
     .sort((a, b) => (history ? b.closedAt ?? 0 : b.openedAt ?? b.firstIncreaseAt ?? 0) - (history ? a.closedAt ?? 0 : a.openedAt ?? a.firstIncreaseAt ?? 0));
-  const available = (field: "margin" | "pnl") => truncated ? [] : reconstructed
-    ? rows.filter(r => r[field] !== null) : rows;
-  const subtotal = (n: number) => language === "en"
-    ? `Estimated subtotal · ${n}/${rows.length} positions` : `估算小计 · 覆盖 ${n}/${rows.length} 笔`;
-  const margin = sumOf(available("margin"), "margin");
-  const share = rows.every(row => row.margin !== null && row.margin > 0)
-    ? marginShare(margin.value, margin.currency, snapshot?.account) : null;
-  const estimatedMargin = rows.some(row => row.marginEstimated) || snapshot?.estimated;
   const assumedLeverage = rows.some(row => row.estimatedLeverage);
-  const proxyValuation = rows.some(row => row.sizeRange || row.entryEvidence === "average");
-  const pnl = sumOf(available("pnl"), "pnl");
-  const returnLabel = performance?.days === 0 ? t("累计收益率") : language === "en" ? `${performance?.days}-day return` : `${performance?.days} 天收益率`;
   const empty = settled ? "最近一轮已全平，未见后续开仓" : hiddenCurrent ? "当前持仓未公开" : !snapshot ? (unsupported ? "原始来源未提供结构化记录" : reading ? "暂时无法读取此账户" : "正在读取仓位") :
     rows.length === 0 ? (history ? snapshot.nextCursor ? "当前页暂无平仓记录" : "暂无公开平仓记录" : truncated ? "历史覆盖不足，无法判断当前持仓" : reconstructed ? "暂无可推算仓位" : reading?.state === "stale" ? "上次快照为空仓" : (snapshot.source === "OKX 公开接口" || snapshot.source === "币安公开组合" ? "当前无公开带单仓位" : "当前空仓")) : "没有符合条件的记录";
   const more = history ? snapshot?.nextCursor : undefined;
@@ -338,74 +243,9 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
         </section>}
     </div> : hero}
     {view === "sources" ? <Sources /> : view === "activity" ? <ActivityView key={channel?.key ?? selected.key} channel={channel} profile={selected} initial={activity} /> : <>
-      <section className="profile-section" aria-labelledby="profile-title">
-        <div className="section-heading compact profile-heading">
-          <h2 id="profile-title">{t("关注账户")}</h2>
-          <button className="mobile-toggle" type="button" aria-label={language==="en"?"All accounts":undefined} aria-expanded={showAll} aria-controls="accounts" onClick={()=>setShowAll(!showAll)}>
-            {showAll?(language==="en"?"Collapse":"收起"):(language==="en"?"All":"全部账户")+" ("+profiles.length+")"}<ChevronDown size={15}/>
-          </button>
-          {trader && <a className="mobile-toggle" href="#trader-profile">{language === "en" ? "Profile" : "交易员介绍"} ↓</a>}
-          <Link href="/request-trader" className="profile-request-link">
-            <Plus size={15} aria-hidden="true" />{language==="en"?"Request trader":t("申请追踪交易员")}
-          </Link>
-        </div>
-        <div className="profiles" id="accounts" data-all={showAll} role="group" aria-label={t("关注账户")}>
-          {profiles.map(profile => {
-            const account = accounts?.find(item => item.key === profile.key);
-            const current = !history && profile.key === selected.key && reading;
-            const count = current ? activeCount : account?.openCount;
-            const estimated = (current ? reconstructed : account?.source === binanceReplaySource) && !!count;
-            const en = language === "en";
-            return <Link prefetch={false} key={profile.key} href={traderHref(profile.key, tab)} scroll={false} onNavigate={() => {
-              if (profile.key !== selected.key) trackEvent({ event: "switch_trader", trader: traderSlug(profile),
-                exchange: profile.platform === "OKX" ? "okx" : "binance" });
-            }} className="profile" aria-current={profile.key === selected.key ? "page" : undefined}>
-              <span className={`profile-avatar ${profile.color}`} aria-hidden="true">{language === "en" ? t(profile.name).slice(0, 1) : profile.mark}</span>
-              <span className="profile-info"><strong>{t(profile.name)}</strong><small>{t(profile.platform)}
-                <span className="profile-status" data-open={!!count} title={estimated ? t("推算仓位") : undefined}>
-                  {count == null ? "—" : count ? `${estimated ? "≈" : ""}${count} ${en ? "open" : "仓"}` : en ? "Flat" : "空仓"}
-                </span>
-                {profile.key === selected.key && <Check size={15} className="profile-check" aria-hidden="true" />}
-              </small></span>
-            </Link>;
-          })}
-        </div>
-      </section>
-
-      {!history && <div className={`metrics${performance || binanceHistory ? " with-performance" : ""}${performance && binanceHistory ? " with-win-rate" : ""}`}>
-        <Metric icon={Layers} label={t(reconstructed ? "推算仓位" : "当前公开仓位")} value={snapshot && !noEstimate ? marketValue(rows.length) : "—"}
-          unit={snapshot && !noEstimate && language === "zh-CN" ? "笔" : undefined} tone="violet"
-          detail={reconstructed && rows.length ? sizeSummary : t(reconstructed ? binanceReplaySource : "合约仓位")} />
-        <Metric icon={Wallet} label={t(reconstructed && margin.value !== null ? "持仓保证金估算" : "持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
-          detail={reconstructed && rows.length && !truncated && coverage.withMargin < rows.length
-            ? margin.value !== null ? subtotal(coverage.withMargin) : t("缺少数量、杠杆或标记价")
-            : share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}` +
-              (share > 1 ? " · " + t("全仓、未实现浮亏或估算差异可能使占比超过 100%。") : "")
-            : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
-        <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={reconstructed && rows.length && !truncated && coverage.withPnl < rows.length
-            ? pnl.value !== null ? subtotal(coverage.withPnl) : t("缺少数量、持仓成本或标记价")
-            : proxyValuation ? t("含区间或累计均价暂估") : snapshot?.estimated ? t("按标记价格估算") : t("同币种公开仓位合计")}>
-          {snapshot && pnl.value !== null && coverage.withPnl === rows.length && <ReportButton context={{ location: "account_positions", trader: traderSlug(selected) }}
-            report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户持仓战报"),
-            label: t(snapshot.estimated ? "浮盈估算" : "未实现盈亏"), value: `${valueText(pnl.value, money, true)} ${pnl.currency}`, detail: t(proxyValuation ? "含区间或累计均价暂估" : reconstructed ? "按标记价格估算" : "同币种公开仓位合计"),
-            source: [t(snapshot.source), reading?.state === "stale" && t("上次快照")].filter(Boolean).join(" · "), at: snapshot.updatedAt,
-            href: pageHref("overview", selected.key), timeLabel: t("快照时间"), tone: pnl.value > 0 ? "gain" : pnl.value < 0 ? "loss" : undefined }} />}
-        </Metric>
-        {binanceHistory && <Metric icon={History} label={t("近 30 天平仓胜率")}
-          value={closed30d?.total ? sharePercent.format(closed30d.wins / closed30d.total) : "—"} tone="blue"
-          detail={!closed30d ? t(reading ? "完整平仓数据暂缺" : "正在读取") : closed30d.total ? (language === "en"
-            ? `${closed30d.wins} profitable / ${closed30d.total} fully closed`
-            : `盈利 ${closed30d.wins} 笔 / 完整平仓 ${closed30d.total} 笔`) : t("近 30 天无完整平仓")}>
-          {closed30d && <p>{t("统计截至")} {timeText(closed30d.updatedAt, language)}</p>}
-          {officialWins && officialWins.total > 0 && <p>{t("币安公布胜率")} {sharePercent.format(officialWins.wins / officialWins.total)} ({officialWins.wins}/{officialWins.total})</p>}
-        </Metric>}
-        {performance && <Metric icon={TrendingUp} label={returnLabel} value={percent.format(performance.rate)} tone="rose" detail={`${t(performance.state === "stale" ? "上次快照" : "收益更新")} ${timeText(performance.updatedAt, language)}`}>
-          <ReportButton context={{ location: "account_performance", trader: traderSlug(selected) }}
-            report={{ account: `${t(selected.name)} · ${t(selected.platform)}`, title: t("账户收益战报"), label: returnLabel, value: percent.format(performance.rate),
-            detail: t(performance.state === "stale" ? "上次快照" : "收益更新"), source: t(performance.source ?? "公开收益快照"), at: performance.updatedAt, timeLabel: t("收益更新"), href: pageHref("overview", selected.key),
-            tone: performance.rate > 0 ? "gain" : performance.rate < 0 ? "loss" : undefined }} />
-        </Metric>}
-      </div>}
+      <AccountSwitcher view={view} selected={selected} tab={tab} accounts={accounts} trader={trader}
+        hasCurrent={!history && !!reading} activeCount={activeCount} reconstructed={reconstructed} />
+      {!history && <DashboardMetrics selected={selected} reading={reading} metrics={metrics} />}
 
       <div className="workspace">
         <section className="panel positions-panel" id={tab === "changes" ? "changes" : undefined}

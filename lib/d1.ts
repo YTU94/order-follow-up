@@ -50,3 +50,9 @@ const globals = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<D1
 const context = globals[key] ??= new AsyncLocalStorage<D1>();
 export const d1 = () => context.getStore();
 export const withD1 = <T>(client: D1, run: () => T) => context.run(client, run);
+
+export function requireD1(): D1 {
+  const client = d1();
+  if (!client) throw Error("D1 unavailable");
+  return client;
+}

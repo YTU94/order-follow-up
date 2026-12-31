@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import { constants, DatabaseSync } from "node:sqlite";
-import { neon } from "@neondatabase/serverless";
 import { d1Timestamp } from "../../lib/d1.ts";
 
 export const businessTables = [
@@ -97,40 +95,6 @@ export function verify(manifest, dump) {
   }
 }
 
-export function postgresRecovery(manifest, dump) {
-  const rows = verify(manifest, dump);
-  // shortcut: parent order matches the current schema, revisit when adding foreign keys.
-  const tables = manifest.tables.map((table, index) => ({ ...table, data: rows[index] }))
-    .sort((a, b) => rank(a.name) - rank(b.name));
-  const names = tables.map(table => `public.${identifier(table.name)}`);
-  const occupied = names.map(name => `EXISTS (SELECT FROM ${name})`).join(" OR ");
-  const sql = [
-    "BEGIN;",
-    "SET LOCAL standard_conforming_strings = on;",
-    "SET LOCAL lock_timeout = '3s';",
-    "SET LOCAL TIME ZONE 'UTC';",
-    `LOCK TABLE ${names.join(", ")} IN SHARE ROW EXCLUSIVE MODE;`,
-    `DO $empty$ BEGIN IF ${occupied} THEN RAISE EXCEPTION 'Recovery requires empty business tables'; END IF; END $empty$;`,
-  ];
-  for (const [index, table] of tables.entries()) {
-    if (!table.data.length) continue;
-    const name = names[index];
-    const columns = table.columns.map(column => identifier(column.name));
-    const override = table.columns.some(column => column.identity === "a") ? " OVERRIDING SYSTEM VALUE" : "";
-    const values = table.data.map(row => `(${row.map(literal).join(", ")})`).join(",\n");
-    // Precision triggers must leave already-normalized prices and ticks intact.
-    sql.push(`ALTER TABLE ${name} DISABLE TRIGGER USER;`,
-      `INSERT INTO ${name} (${columns.join(", ")})${override} VALUES\n${values};`,
-      `ALTER TABLE ${name} ENABLE TRIGGER USER;`);
-  }
-  for (const sequence of manifest.sequences) {
-    const value = sequence.last_value ?? sequence.start_value;
-    if (typeof value !== "string" || !/^-?\d+$/.test(value)) throw Error("Invalid sequence position");
-    sql.push(`SELECT pg_catalog.setval('public.${identifier(sequence.sequencename)}', ${value}, ${sequence.last_value !== null});`);
-  }
-  return sql.concat("COMMIT;", "").join("\n");
-}
-
 function runtimeRows(manifest, dump) {
   return verify(manifest,dump).map((rows,i) => rows.map(row=>row.map((value,j)=>{
     if (value === null) return null;
@@ -194,87 +158,20 @@ export function verifyRuntime(manifest, snapshotDump, runtimeDump) {
   } finally { db.close(); }
 }
 
-function readCatalog(sql) {
-  return sql`SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind, c.relrowsecurity AS rls,
-    (SELECT json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
-        'required', a.attnotnull, 'identity', a.attidentity::text, 'default', pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum)
-      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
-    ARRAY(SELECT a.attname::text FROM pg_constraint p
-      CROSS JOIN LATERAL unnest(p.conkey) WITH ORDINALITY k(attnum, ordinal)
-      JOIN pg_attribute a ON a.attrelid = p.conrelid AND a.attnum = k.attnum
-      WHERE p.conrelid = c.oid AND p.contype = 'p' ORDER BY k.ordinal) AS primary_key,
-    ARRAY(SELECT pg_get_constraintdef(p.oid) FROM pg_constraint p WHERE p.conrelid = c.oid ORDER BY p.conname) AS constraints
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND c.relkind IN ('r', 'p', 'f', 'm')
-    ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"`;
-}
-
-async function capture(directory) {
-  const url = process.env.NEON_DATABASE_URL;
-  if (!url) throw Error("Set NEON_DATABASE_URL to the authorized Neon source");
-  let source;
-  try { source = new URL(url); } catch { throw Error("Invalid Neon source URL"); }
-  if (!source.hostname.endsWith(".neon.tech") || !source.password || !["postgres:", "postgresql:"].includes(source.protocol)) {
-    throw Error("Expected a Neon PostgreSQL source URL");
-  }
-  const sql = neon(url, { fetchOptions: { cache: "no-store" } });
-  // shortcut: capture fits in one Neon HTTP response, switch to a streaming transaction as the archive grows.
-  const transaction = queries => sql.transaction(queries, {
-    isolationLevel: "RepeatableRead", readOnly: true, fetchOptions: { signal: AbortSignal.timeout(60_000) },
-  }).catch(error => {
-    throw Error(`Neon read-only snapshot failed (${error.code ?? error.name})`);
-  });
-  const [catalog] = await transaction([readCatalog(sql)]);
-  if (JSON.stringify(catalog.map(table => table.name)) !== JSON.stringify(businessTables) ||
-      catalog.some(table => table.schema !== "public" || table.kind !== "r" || !table.primary_key.length)) {
-    throw Error("Unexpected source table or primary key layout");
-  }
-  const [, [sourceState], confirmed, sequences, ...data] = await transaction([
-    sql`SELECT set_config('TimeZone', 'UTC', true), set_config('DateStyle', 'ISO, YMD', true),
-      set_config('row_security', 'off', true)`,
-    sql`SELECT transaction_timestamp()::text AS captured_at, pg_current_snapshot()::text AS transaction_snapshot,
-      current_setting('server_version') AS postgres_version, pg_database_size(current_database())::text AS source_bytes`,
-    readCatalog(sql),
-    sql`SELECT schemaname, sequencename, start_value::text, increment_by::text, last_value::text, cycle,
-      has_sequence_privilege(format('%I.%I', schemaname, sequencename), 'SELECT, USAGE') AS readable
-      FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename`,
-    ...catalog.map(table => {
-      const values = table.columns.map(column => `${identifier(column.name)}::text`).join(", ");
-      return sql.query(`SELECT json_build_array(${values})::text AS cells FROM public.${identifier(table.name)}`);
-    }),
-  ]);
-  if (JSON.stringify(confirmed) !== JSON.stringify(catalog)) throw Error("Neon schema changed during snapshot preparation");
-  if (sequences.some(sequence => !sequence.readable)) throw Error("Neon source role cannot read every sequence");
-  const { manifest, dump } = snapshot(catalog, data.map(rows => rows.map(({ cells }) => JSON.parse(cells))), {
-    ...sourceState, sequences,
-  });
-  mkdirSync(directory, { mode: 0o700 });
-  const options = { mode: 0o600, flag: "wx" };
-  writeFileSync(join(directory, "snapshot.sql"), dump, options);
-  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 2), options);
-  return manifest;
-}
-
 if (import.meta.main) {
   try {
     const [command, path, dump, output, ...extra] = process.argv.slice(2);
     let result;
-    if (command === "capture" && path && !dump) {
-      result = await capture(path);
-    } else if (command === "verify" && path && dump && !output) {
+    if (command === "verify" && path && dump && !output) {
       result = JSON.parse(readFileSync(path, "utf8"));
       verify(result, readFileSync(dump, "utf8"));
-    } else if (command === "recover" && path && dump && output && !extra.length) {
-      result = JSON.parse(readFileSync(path, "utf8"));
-      writeFileSync(output, postgresRecovery(result, readFileSync(dump, "utf8")), { mode: 0o600, flag: "wx" });
     } else if ((command === "seed" || command === "verify-runtime") && path && dump && output && !extra.length) {
       result = JSON.parse(readFileSync(path,"utf8"));
       const snapshotDump = readFileSync(dump,"utf8");
       if (command === "seed") writeFileSync(output,runtimeSeed(result,snapshotDump),{mode:0o600,flag:"wx"});
       else verifyRuntime(result,snapshotDump,readFileSync(output,"utf8"));
     } else {
-      throw Error("Usage: snapshot.mjs capture <directory> | verify <manifest> <snapshot> | recover|seed|verify-runtime <manifest> <snapshot> <sql-file>");
+      throw Error("Usage: snapshot.mjs verify <manifest> <snapshot> | seed|verify-runtime <manifest> <snapshot> <sql-file>");
     }
     console.log(JSON.stringify({ capturedAt: result.captured_at, tables: result.tables.length,
       rows: result.tables.reduce((total, table) => total + table.rows, 0), sequences: result.sequences.length }));

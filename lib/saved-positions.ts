@@ -8,8 +8,7 @@ import { readStored } from "./archive.ts";
 import { tradeBookKey, type BookReading } from "./copy-trades.ts";
 import { traderStatsDays } from "./trader-stats.ts";
 import type { Settlement } from "./consensus-recommendation.ts";
-import { databaseAvailable, db } from "./db.ts";
-import { d1, d1Json, d1Timestamp } from "./d1.ts";
+import { d1, requireD1, d1Json, d1Timestamp } from "./d1.ts";
 import { beijingDate, beijingMidnight, dayMs } from "./beijing-day.ts";
 
 type PublicPosition = Pick<Position, "instrument" | "side" | "quantity" | "unit" | "leverage" | "entry" | "price" |
@@ -44,7 +43,7 @@ function savedSnapshot({ state, snapshot }: Reading, checkedAt: string | null): 
 }
 
 export async function readSavedPositions(): Promise<SavedPositions> {
-  if (!databaseAvailable()) return {};
+  if (!d1()) return {};
   const exchange = await readTraderArchiveProgress().catch(() => null);
   const positions: SavedPositions = {};
   if (!exchange) return positions;
@@ -74,7 +73,7 @@ async function loadPositions(cache?: SnapshotCache) {
 }
 
 export async function savedTraderCloses(accounts: Profile[], now: number, live = false): Promise<Settlement[]> {
-  if (!databaseAvailable()) return [];
+  if (!d1()) return [];
   const keys = accounts.map(p => p.key);
   const from = beijingMidnight(now) - 1 - traderStatsDays * dayMs;
   const key = `positions/trader-samples/consensus-v2/${from}/${keys.join(",")}`;
@@ -96,12 +95,9 @@ export async function savedTraderCloses(accounts: Profile[], now: number, live =
   }
   // A late settlement cannot enter an earlier decision, even if it closed inside the window.
   const start = new Date(from).toISOString(), end = new Date(now).toISOString();
-  const sqlite = d1();
-  const events = await (sqlite ? sqlite.query(publicStatement("consensusEvents",
-    JSON.stringify(keys), d1Timestamp(start), d1Timestamp(end), d1Timestamp(end))) : db()`
-    SELECT source, recorded_at, event->'close' AS closed FROM position_events
-    WHERE account_key = ANY(${keys}::text[]) AND source_event_id IS NOT NULL AND kind = 'close'
-      AND event_at BETWEEN ${start}::timestamptz AND ${end}::timestamptz AND recorded_at<=${end}::timestamptz AND event ? 'close'`);
+  const sqlite = requireD1();
+  const events = await sqlite.query(publicStatement("consensusEvents",
+    JSON.stringify(keys), d1Timestamp(start), d1Timestamp(end), d1Timestamp(end)));
   const rows = events.map(row => ({ ...d1Json(row.closed), source: row.source, seenAt: Date.parse(row.recorded_at) }));
   if (!live) await cache.set(key, { at: now, rows }, { ttl: 120 });
   return rows;
@@ -123,20 +119,18 @@ export function savedCloses(now: number, cache?: SnapshotCache) {
 
 async function loadCloses(key: string, days: string[], sinceMidnight: number, cache?: SnapshotCache) {
   const closes = { yesterday: {} as SavedPositions, previous: {} as SavedPositions };
-  if (!databaseAvailable()) return closes;
+  if (!d1()) return closes;
   try {
     cache ??= getCache();
     const saved = await cache.get(key);
     if (saved) return restoreMarketData(saved) as typeof closes;
   } catch { /* Read both days from the archive on cache failure. */ }
   const keys = new Map(profiles.map(profile => [closeKey(profile.key), profile.key]));
-  const sqlite = d1();
-  const rows = await (sqlite ? sqlite.query(publicStatement("consensusCloses", days[0], days[1], JSON.stringify([...keys.keys()]))) : db()`
-    SELECT day::text AS day, feed_key, packet FROM watch_daily
-    WHERE day = ANY(${days}::date[]) AND feed_key = ANY(${[...keys.keys()]}::text[])`);
+  const sqlite = requireD1();
+  const rows = await sqlite.query(publicStatement("consensusCloses", days[0], days[1], JSON.stringify([...keys.keys()])));
   for (const row of rows) {
     const account = keys.get(row.feed_key);
-    const progress = (sqlite ? d1Json(row.packet) : row.packet) as TraderArchiveProgress;
+    const progress = d1Json(row.packet) as TraderArchiveProgress;
     if (!account || !progress?.current) continue;
     const saved = row.day === days[0] ? closes.yesterday : closes.previous;
     saved[account] = savedSnapshot(progress.current, progress.checkedAt);

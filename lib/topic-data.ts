@@ -1,7 +1,6 @@
 import { getCache } from "../cloudflare/site/cache.mjs";
 import { traderProgress, traderSummary } from "./trader-archive.ts";
 import { publicStatement } from "./d1-public.ts";
-import { databaseAvailable, db } from "./db.ts";
 import { d1, d1Json, d1Timestamp, type D1 } from "./d1.ts";
 import type { Profile } from "./catalog";
 import type { Feed, Reading } from "./model";
@@ -74,23 +73,14 @@ async function d1Samples(sqlite: D1, keys: string[], from: string, to: string, s
 }
 
 async function readArchivedSamples(topic: Topic, from: number, to: number) {
-  if (!databaseAvailable()) return null;
+  const sqlite = d1();
+  if (!sqlite) return null;
   // shortcut: signal matching looks back 90 days, extend the range if longer reported lifecycles are needed.
   const signalFrom = new Date(to - traderSignalDays * 86_400_000).toISOString();
   const keys = topicProfiles(topic).map(profile => profile.key);
-  const sqlite = d1();
-  if (sqlite) return d1Samples(sqlite, keys, d1Timestamp(new Date(from).toISOString()),
+
+  return d1Samples(sqlite, keys, d1Timestamp(new Date(from).toISOString()),
     d1Timestamp(new Date(to).toISOString()), d1Timestamp(signalFrom));
-  return await db()`
-    SELECT account_key AS "accountKey", source, event->'close' AS closed, event->'change' AS change
-    FROM position_events
-    WHERE account_key = ANY(${keys}::text[])
-      AND source_event_id IS NOT NULL AND event_at <= ${new Date(to).toISOString()}::timestamptz
-      AND (
-        (event_at >= ${new Date(from).toISOString()}::timestamptz AND kind = 'close' AND event ? 'close')
-        OR (event_at >= ${signalFrom}::timestamptz AND source = ${binanceSignalSource} AND event ? 'change')
-      )
-    ORDER BY event_at, archive_id` as TraderSampleRow[];
 }
 
 export async function readTraderTopic(topic: Topic, profile: Profile, showClosed: boolean) {

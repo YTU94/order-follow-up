@@ -8,7 +8,7 @@ import { listTraderRequests } from "../../lib/trader-request-store.ts";
 import { GET as activity } from "../../app/api/activity/route.ts";
 import { GET as positions } from "../../app/api/positions/route.ts";
 import "./statements.mjs";
-import { postgresRecovery, snapshot, verify } from "./snapshot.mjs";
+import { snapshot, verify } from "./snapshot.mjs";
 
 const catalog = [{
   name: "example",
@@ -28,10 +28,6 @@ test("preserves exact values, verifies all rows, and rejects table or content ch
   assert.throws(() => verify(manifest, dump + "CREATE TABLE extra (id INT);"), /tables differ/);
   assert.throws(() => verify(manifest, dump + "ATTACH DATABASE ':memory:' AS other;"), /Could not load/);
   assert.throws(() => snapshot(catalog, [[["a", "2", "x".repeat(100_000)]]]), /statement length exceeded/);
-  const recovery = postgresRecovery(manifest, dump);
-  assert.match(recovery, /EXISTS \(SELECT FROM public\."example"\)/);
-  assert.match(recovery, /'some''one', '9007199254740993', NULL/);
-  assert.match(recovery, /setval\('public\."example_id_seq"', 9007199254740995, true\)/);
 });
 
 test("request history reads only the public nomination summary through the site's archive binding", async t => {

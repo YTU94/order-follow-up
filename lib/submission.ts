@@ -1,13 +1,13 @@
+import { d1 } from "./d1.ts";
 import { createHmac, randomInt } from "node:crypto";
 import { createChallenge, verifySolution, type Payload } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
-import { databaseAvailable } from "./db.ts";
 
 const algorithm = "PBKDF2/SHA-256";
 
 export function submissionKeys(scope: string) {
   const secret = process.env.CRON_SECRET;
-  if (!secret || !databaseAvailable()) return null;
+  if (!secret || !d1()) return null;
   const derive = (purpose: string) => createHmac("sha256", secret).update(`${scope}/altcha/${purpose}`).digest("hex");
   return { hmacSignatureSecret: derive("challenge"), hmacKeySignatureSecret: derive("solution") };
 }

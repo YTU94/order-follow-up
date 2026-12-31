@@ -13,12 +13,5 @@ const config: NextConfig = {
     TG_CHANNEL_URL: tgChannelUrl,
     NEXT_PUBLIC_TG_GROUP_URL: publicTelegramUrl(process.env.TG_GROUP_URL?.trim()),
   },
-  outputFileTracingIncludes: {
-    "/api/telegram/webhook": ["./db/014-telegram-notification-modes.sql"],
-    "/api/notifications": ["./db/015-notification-subscriptions.sql"],
-    "/api/trader-requests": ["./db/005-trader-requests.sql"],
-    "/request-trader": ["./db/005-trader-requests.sql"],
-    "/api/position-follows": ["./db/005-trader-requests.sql", "./db/008-position-follows.sql"],
-  },
 };
 export default config;

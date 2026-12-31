@@ -136,8 +136,6 @@ assert.equal(signalPage(reportsPage({status:'ok',lastSyncAt:now,positions:[trade
 
 const { changeFeed } = await import('../lib/upstream.ts');
 const originalFetch = globalThis.fetch;
-const databaseUrl = process.env.DATABASE_URL;
-delete process.env.DATABASE_URL;
 try {
   globalThis.fetch = async input => new URL(input).hostname === "www.binance.com" ?
     Response.json({ code: "000000", data: { leadPortfolioId: primary.url.split("/").at(-1), portfolioType: "PRIVATE" } }) : Response.json({
@@ -150,7 +148,6 @@ try {
   assert.deepEqual(snapshot.changes.map(change => change.kind), ['add']);
 } finally {
   globalThis.fetch = originalFetch;
-  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
 
 const { binanceArchivePage, closedSignalsPage, closedSignalsHistory } = await import('../lib/position-changes.ts');
@@ -198,12 +195,12 @@ assert.equal(refreshed.snapshot.nextCursor, 'oldest');
 assert.deepEqual(refreshed.snapshot.ids, [4, 3, 1, 2]);
 assert.deepEqual(applyFeedPage(refreshed, packet([], undefined), undefined, join), packet([], undefined));
 assert.deepEqual(applyFeedPage(refreshed, packet([8], 'other'), undefined, (_, page) => page), packet([8], 'other'));
-const neonPage = { state: 'fresh', snapshot: { ids: [7, 4], nextCursor: 'db:4', storage: 'neon' } };
-assert.deepEqual(applyFeedPage(refreshed, neonPage, undefined, join), neonPage);
+const archivePage = { state: 'fresh', snapshot: { ids: [7, 4], nextCursor: 'db:4', storage: 'd1' } };
+assert.deepEqual(applyFeedPage(refreshed, archivePage, undefined, join), archivePage);
 let feeds = new Map();
 for (let i = 0; i < 20; i++) feeds = rememberFeed(feeds, String(i), packet([i]));
 feeds = rememberFeed(feeds, '0', refreshed);
-feeds = rememberFeed(feeds, '20', neonPage);
+feeds = rememberFeed(feeds, '20', archivePage);
 assert.equal(feeds.size, 20);
 assert.equal(feeds.has('1'), false);
 assert.equal(feeds.get('0'), refreshed);
@@ -221,7 +218,6 @@ assert.equal(feedKeys.change(primary), 'changes/aoying-binance');
 assert.throws(() => qwerPositions({leaders:{liuyuan:{key:'liuyuan_private', positions:[], observedAt:now}}}, liuyuan));
 let showPositions = false;
 const requested = new Set();
-delete process.env.DATABASE_URL;
 try {
   globalThis.fetch = async input => {
     const url = new URL(input);
@@ -259,7 +255,6 @@ try {
   assert.ok([...requested].every(key => key.startsWith('www.binance.com/')));
 } finally {
   globalThis.fetch = originalFetch;
-  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
 console.log("Liuyuan public portfolio, monitoring fallback and isolated archive checked.");
 
@@ -278,7 +273,6 @@ const officialCloses = Array.from({ length: 201 }, (_, index) => ({
 }));
 const officialRequests = [];
 let missingHistoryPage = false;
-delete process.env.DATABASE_URL;
 try {
   globalThis.fetch = async (input, options) => {
     const url = new URL(input);
@@ -336,7 +330,6 @@ try {
   assert.ok(officialRequests.every(([host, endpoint]) => host === "www.binance.com" && endpoint !== "positions"));
 } finally {
   globalThis.fetch = originalFetch;
-  if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
 }
 console.log("Shuangfantian public closes, orders, reconstructed positions and 30-day win counts checked.");
 

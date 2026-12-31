@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readStored, storedFeed } from "../lib/archive.ts";
 import { starChannel } from "../lib/catalog.ts";
-import { statement as st, withD1 } from "../lib/d1.ts";
-import { databaseAvailable } from "../lib/db.ts";
+import { d1, statement as st, withD1 } from "../lib/d1.ts";
 import { backfillStatements, storeStatements } from "../lib/statement-archive.ts";
 import { feedKeys } from "../lib/upstream.ts";
 import { xRefreshSeconds, verifyXPost } from "../lib/x-posts.ts";
@@ -27,7 +26,7 @@ export function mergePosts(posts, previous) {
 }
 
 export async function savePosts(posts) {
-  assert.ok(databaseAvailable() && process.env.CF_ARCHIVE_READER !== "1");
+  assert.ok(d1() && process.env.CF_ARCHIVE_READER !== "1");
   const key = feedKeys.activity(starChannel);
   const containsAll = reading => posts.every(post => reading.snapshot?.items.some(item => item.id === post.id));
   let saved = await readStored(key);
@@ -42,12 +41,8 @@ export async function savePosts(posts) {
 
 export async function withWritableArchive(run) {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, D1_DATABASE_ID: database } = process.env;
-  if (!database) {
-    assert.ok(process.env.DATABASE_URL, "Set D1_DATABASE_ID or a local DATABASE_URL");
-    return run();
-  }
   assert.match(account ?? "", /^[0-9a-f]{32}$/i, "Set CLOUDFLARE_ACCOUNT_ID");
-  assert.match(database, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, "Invalid D1_DATABASE_ID");
+  assert.match(database ?? "", /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, "Invalid D1_DATABASE_ID");
   assert.ok(token, "Set CLOUDFLARE_API_TOKEN");
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${database}/query`;
   async function batch(statements) {
