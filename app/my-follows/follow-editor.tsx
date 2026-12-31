@@ -123,14 +123,13 @@ function VerifiedFollowForm({ trader, target }: { trader: string; target: Follow
 
 export function FollowBinding({ workspace, inline = false }: { workspace: SimulatedFollowWorkspace; inline?: boolean }) {
   const { t } = useLanguage();
-  const { login, logout } = useAccount();
+  const { account: { user }, login, logout } = useAccount();
   const [error, setError] = useState(false);
-  const { telegramBound, telegramActive } = workspace.data;
   return <div className="follow-binding">
-    {(!telegramBound || !telegramActive) && <button className="button follow-bind-button" type="button" onClick={login}>
-      <Send size={14} aria-hidden="true" />{telegramBound ? t("重新启用 Telegram 提醒") : inline ? t("一键绑定 Telegram") : t("TG 一键找回记录")}
+    {!user?.telegramActive && <button className="button follow-bind-button" type="button" onClick={login}>
+      <Send size={14} aria-hidden="true" />{user ? t("重新启用 Telegram 提醒") : inline ? t("一键绑定 Telegram") : t("TG 一键找回记录")}
     </button>}
-    {telegramBound && !inline && <button className="button" type="button" onClick={() => logout().catch(() => setError(true))}>{t("退出登录")}</button>}
+    {user && !inline && <button className="button" type="button" onClick={() => logout().catch(() => setError(true))}>{t("退出登录")}</button>}
     {error && <p className="follow-error" role="alert">{t("退出失败，请重试。")}</p>}
     {workspace.status && <p className="follow-hint" role="status">{t(workspace.status)}</p>}
   </div>;
@@ -153,7 +152,7 @@ export function SimulatedFollowEditor({ trader, target, referencePrice, stale, w
   const key = followKey({ traderId: trader, symbol: target.instrument, side: target.side });
   const watching = workspace.data.follows.some(row => row.status === "OPEN" && followKey(row) === key);
   const count = Math.max(workspace.counts?.get(key) ?? 0, Number(watching));
-  const alertActive = workspace.data.telegramBound && workspace.data.telegramActive;
+  const alertActive = useAccount().account.user?.telegramActive;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

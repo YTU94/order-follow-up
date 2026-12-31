@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ArrowUpRight, Bell, Bot, ChevronDown, ChevronRight, LogOut, Send, UserRound, Wallet, X } from "lucide-react";
 import { botLink } from "../lib/telegram/targets";
-import { useAccount } from "./account-context";
+import { useAccount, useAccountName } from "./account-context";
 import { useLanguage } from "./language";
 import { closeDialog, ModalDialog } from "./modal-dialog";
 
@@ -20,19 +20,12 @@ function Avatar() {
   return <span className="account-avatar" aria-hidden="true">{user?.avatarInitial || <UserRound size={18} />}</span>;
 }
 
-function useName() {
-  const { account: { user, state } } = useAccount();
-  const { t } = useLanguage();
-  if (user) return user.username || user.firstName ? user.displayName : t("Telegram 用户");
-  return state === "guest" ? t("游客 · 未同步") : t("未登录");
-}
-
 function AccountPanel({ dismiss }: { dismiss: () => void }) {
   const { t } = useLanguage();
   const { account: { user, assets }, login, logout } = useAccount();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const name = useName();
+  const name = useAccountName();
   const bot = botLink();
   const mode = assets.tgMode === "all" ? t("全量开启") : assets.tgMode === "selected" ?
     t("{n} 个专题").replace("{n}", String(assets.tgTopics)) : t("已关闭");
@@ -67,7 +60,7 @@ function AccountPanel({ dismiss }: { dismiss: () => void }) {
     </> : <>
       <p>{t("当前 {hooks} 个通知渠道 / {follows} 笔跟单仅保存在本浏览器，清除 Cookie 后将失去管理权限。")
         .replace("{hooks}", String(assets.webhooks)).replace("{follows}", String(assets.openFollows))}</p>
-      <p>{t("云端已有同类渠道或配置无法读取时，本机设置会保留，退出后仍可管理。")}</p>
+      <p>{t("同一服务商已有云端配置时，保留云端配置，本机旧渠道停止推送。")}</p>
       <button type="button" className="button account-primary" onClick={() => { dismiss(); login(); }}>
         <Send size={16} />{t("用 Telegram 登录并同步云端")}</button>
     </>}
@@ -77,7 +70,7 @@ function AccountPanel({ dismiss }: { dismiss: () => void }) {
 export function MobileAccount() {
   const { t } = useLanguage();
   const { account: { state, assets }, login, failed, refreshAccount } = useAccount();
-  const name = useName();
+  const name = useAccountName();
   const [panel, setPanel] = useState(false);
   return <>
     <button className="account-card" type="button" onClick={() => {
@@ -102,7 +95,7 @@ export function DesktopAccount() {
   const { t } = useLanguage();
   const { account: { state, user }, login, failed, refreshAccount } = useAccount();
   const id = useId();
-  const name = useName();
+  const name = useAccountName();
   if (failed || state === "anonymous") return <button type="button" className="button account-trigger"
     onClick={failed ? refreshAccount : login}><Send size={15} />{failed ? t("重新读取账号") : t("TG 登录")}</button>;
   return <>

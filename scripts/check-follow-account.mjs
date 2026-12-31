@@ -1,6 +1,6 @@
-import { syncDeviceChannels } from "../lib/notifications/sync.ts";
 import { GET as me } from "../app/api/me/route.ts";
-import { GET as notifications } from "../app/api/notifications/route.ts";
+import { GET as simulated } from "../app/api/simulated-follows/route.ts";
+import { GET as notifications, POST as edit } from "../app/api/notifications/route.ts";
 import { notificationDevice, notificationSession } from "../lib/notifications/auth.ts";
 import { encryptCredentials, decryptCredentials } from "../lib/notifications/credentials.ts";
 import { missingColumns } from "../cloudflare/database/account-identity.mjs";
@@ -206,6 +206,7 @@ testD1("me counts channels, topics and open follows, syncs paired guests and exp
   const bound = await POST(request({action:"bind-status",confirmationCode},cookies(binding)+"; "+deviceCookie));
   const result = await bound.json();
   assert.equal(result.status,"bound");
+  assert.deepEqual(result.merged,{webhooks:1,follows:2});
   assert.equal(result.firstName,"阿明"+"🐳".repeat(62));
   assert.equal(result.displayName,result.firstName);
   assert.equal(result.avatarInitial,"阿");
@@ -242,18 +243,178 @@ testD1("me counts channels, topics and open follows, syncs paired guests and exp
   assert.equal((await profile(oldSession)).assets.openFollows,1);
 });
 
-testD1("cloud conflicts and unreadable guest credentials stay on the device without splitting a provider", async (t, {sql}) => {
-  t.mock.property(process,"env",{...process.env,NOTIFICATION_CREDENTIALS_KEY:"70".repeat(32)});
-  const cookie = "__Host-pw_notification_device=" + notificationDevice("-10");
-  for (const [owner,provider,target] of [["123","bark","btc"],["-10","bark","eth"],["-10","discord","btc"],
-    ["-10","discord","eth"],["-10","feishu","btc"]]) {
-    const sealed = provider === "discord" && target === "eth" ? "damaged" :
-      encryptCredentials({url:"https://example.invalid"},owner,provider);
-    await sql`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision)
-      VALUES(${owner},${provider},${sealed},'fixture',${target},'revision')`;
+const ding = { action:"save", provider:"dingtalk", targetIds:["aoying","liuyuan"], device:true,
+  url:"https://oapi.dingtalk.com/robot/send?access_token=" + "x".repeat(30) };
+
+async function pairedGuest(t, db) {
+  t.mock.property(process,"env",{...process.env, NOTIFICATION_CREDENTIALS_KEY:"70".repeat(32),
+    NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:"fixture_bot", TELEGRAM_WEBHOOK_SECRET:"test"});
+  assert.equal((await edit(request({...ding, url:"invalid"}))).status,400);
+  assert.equal(db.prepare("SELECT last_id FROM notification_device_sequence").get().last_id,0);
+  const saved = await edit(request(ding));
+  assert.equal(saved.status,200);
+  const device = cookies(saved);
+  const pairing = await POST(request({action:"bind"}, device));
+  const browser = cookies(pairing) + "; " + device;
+  const {url,confirmationCode} = await pairing.json();
+  const from = {id:76543, username:"Linyi"};
+  const message = {chat:{id:from.id,type:"private"}, from, text:"/start " + new URL(url).searchParams.get("start")};
+  const {reply} = await processUpdate({update_id:1,message});
+  assert.ok(reply.text.includes(confirmationCode));
+  const data = reply.reply_markup.inline_keyboard[0][0].callback_data;
+  await processUpdate({update_id:2,callback_query:{id:"ok",from,message,data}});
+  const guest = followAccountId(request(null,browser));
+  db.prepare("INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price) VALUES('local',?,'aoying','a','BTC','long','10')").run(guest);
+  db.exec(`INSERT INTO notification_deliveries(channel_id,revision,event_key,event,occurred_at)
+    SELECT id,revision,'queued','{}','2026-01-01' FROM notification_channels WHERE chat_id='-1'`);
+  return { device, guest, browser, finish: () => POST(request({action:"bind-status",confirmationCode}, browser)) };
+}
+
+async function views(cookie) {
+  return Promise.all([me,notifications,simulated].map(async handler => {
+    const response = await handler(request(null,cookie));
+    assert.equal(response.status,200);
+    return response.json();
+  }));
+}
+
+testD1("DingTalk moves once with its queue, one main session manages both assets, logout preserves cloud data", async (t,{db,sql}) => {
+  const {device,finish} = await pairedGuest(t, db);
+  const before = await sql`SELECT id,revision FROM notification_channels`;
+  const bound = await finish();
+  assert.equal(bound.status,200);
+  assert.deepEqual((await bound.json()).merged,{webhooks:1,follows:1});
+  assert.ok(bound.headers.getSetCookie().some(value => /^__Host-pw_notification_device=; Max-Age=0/.test(value)));
+  const main = cookies(bound).split(";")[0];
+  assert.match(main,/^__Host-pw_follow_session=/);
+  assert.deepEqual(await sql`SELECT chat_id FROM notification_accounts`,[{chat_id:"76543"}]);
+  assert.deepEqual(await sql`SELECT id,revision FROM notification_channels WHERE chat_id='76543'`,before);
+  assert.deepEqual(await sql`SELECT c.id,c.revision FROM notification_channels c JOIN notification_deliveries d
+    ON d.channel_id=c.id AND d.revision=c.revision WHERE NOT d.finished`,before);
+  for (const row of await sql`SELECT credentials FROM notification_channels`) {
+    assert.equal(decryptCredentials(row.credentials,"76543","dingtalk").url,ding.url);
   }
-  for (let i=0;i<2;i++) await syncDeviceChannels(request(null,cookie),"123");
-  const rows = await sql`SELECT chat_id,provider FROM notification_channels ORDER BY id`;
-  assert.deepEqual(rows.map(row=>[row.chat_id,row.provider]), [
-    ["123","bark"],["-10","bark"],["-10","discord"],["-10","discord"],["123","feishu"]]);
+  assert.deepEqual((await (await finish()).json()).merged,{webhooks:0,follows:0});
+  assert.equal((await edit(request(ding,device))).status,401);
+  assert.deepEqual(await sql`SELECT id FROM notification_channels WHERE chat_id='-1'`,[]);
+  const [account,channels,follows] = await views(main);
+  assert.equal(account.user.displayName,"@Linyi");
+  assert.equal(account.assets.openFollows,1);
+  assert.equal(account.assets.webhooks,1);
+  assert.equal(channels.signedIn,true);
+  assert.deepEqual(channels.channels[0].targetIds,ding.targetIds);
+  assert.equal(follows.telegramBound,true);
+  assert.equal(follows.follows[0].id,"local");
+  const logout = await POST(request({action:"logout"},main));
+  const [out,hooks,records] = await views(cookies(logout));
+  assert.equal(out.state,"anonymous");
+  assert.deepEqual([hooks.signedIn,records.signedIn,hooks.channels.length,records.follows.length],[false,false,0,0]);
+  const legacy = "__Host-pw_notification_session=" + notificationSession("76543");
+  assert.deepEqual(await views(legacy),[account,channels,follows]);
+  const other = "__Host-pw_notification_session=" + notificationSession("99999");
+  assert.deepEqual(await views(main+"; "+other),[account,channels,follows]);
+});
+
+testD1("cloud wins across the provider, including disjoint targets, and all queued device deliveries stop", async (t,{db,sql}) => {
+  const {finish} = await pairedGuest(t,db);
+  const cloud = "__Host-pw_notification_session=" + notificationSession("76543");
+  const url = ding.url.replaceAll("x","z");
+  assert.equal((await edit(request({...ding, device:false, targetIds:["aoying"], url}, cloud))).status,200);
+  const before = await sql`SELECT * FROM notification_channels WHERE chat_id='76543'`;
+  const result = await finish();
+  assert.deepEqual((await result.json()).merged,{webhooks:0,follows:1,conflicts:1});
+  assert.deepEqual(await sql`SELECT * FROM notification_channels`,before);
+  assert.equal(decryptCredentials(before[0].credentials,"76543","dingtalk").url,url);
+  assert.deepEqual(await sql`SELECT id FROM notification_deliveries`,[]);
+});
+
+testD1("a concurrent revision change rolls back redemption, guest records and channels together and can retry", async (t,{client,db,sql}) => {
+  const {guest,finish} = await pairedGuest(t,db);
+  const batch = client.batch;
+  const race = t.mock.method(client,"batch",async statements => {
+    db.exec("UPDATE notification_channels SET revision='newer' WHERE id=1");
+    return batch(statements);
+  });
+  const failed = await finish();
+  race.mock.restore();
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.has("set-cookie"),false);
+  assert.deepEqual(await sql`SELECT user_id FROM user_follows`,[{user_id:guest}]);
+  assert.deepEqual(await sql`SELECT DISTINCT chat_id FROM notification_channels`,[{chat_id:"-1"}]);
+  assert.deepEqual(await sql`SELECT redeemed_at FROM tg_bind_tokens`,[{redeemed_at:null}]);
+  assert.deepEqual((await (await finish()).json()).merged,{webhooks:1,follows:1});
+});
+
+testD1("old notification-only logins provision users via same-origin POST, and PR1 sessions drain remaining devices", async (t,{db,sql}) => {
+  t.mock.property(process,"env",{...process.env,NOTIFICATION_CREDENTIALS_KEY:"70".repeat(32)});
+  const old = "__Host-pw_notification_session=" + notificationSession("88223");
+  const guest = cookies(await POST(request({action:"init"})));
+  const id = followAccountId(request(null,guest));
+  await sql`INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price) VALUES('old',${id},'aoying','a','BTC','long','10')`;
+  const both = old + "; " + guest;
+  assert.equal((await me(request(null,both))).headers.get("X-Account-Upgrade"),"1");
+  assert.equal((await views(old))[2].telegramBound,true);
+  assert.equal((await POST(request({action:"upgrade"},both,"https://other.invalid"))).status,403);
+  assert.equal(db.prepare("SELECT count(*) n FROM users").get().n,1);
+  const upgraded = await POST(request({action:"upgrade"},both));
+  assert.deepEqual((await upgraded.json()).merged,{webhooks:0,follows:1});
+  const main = cookies(upgraded).split(";")[0];
+  assert.notEqual(followAccountId(request(null,main)),id);
+  assert.equal((await views(guest))[0].state,"anonymous");
+  assert.deepEqual(await views(old),await views(main));
+  assert.equal((await views(main))[2].follows[0].id,"old");
+  const device = cookies(await edit(request(ding)));
+  const stale = main + "; " + device;
+  assert.equal((await me(request(null,stale))).headers.get("X-Account-Upgrade"),"1");
+  const sync = await POST(request({action:"upgrade"},stale));
+  assert.deepEqual((await sync.json()).merged,{webhooks:1,follows:0});
+  assert.equal((await me(request(null,main))).headers.has("X-Account-Upgrade"),false);
+  assert.deepEqual(await sql`SELECT DISTINCT chat_id FROM notification_channels`,[{chat_id:"88223"}]);
+});
+
+testD1("a damaged device credential stays manageable after sign-in without blocking healthy channels", async (t,{db,sql}) => {
+  const {finish} = await pairedGuest(t,db);
+  db.exec("UPDATE notification_channels SET credentials='broken' WHERE id=2");
+  const sealed = encryptCredentials({url:"https://api.day.app/fixture"},"-1","bark");
+  await sql`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision)
+    VALUES('-1','bark',${sealed},'fixture','aoying','v1')`;
+  const response = await finish();
+  assert.equal(response.status,200);
+  const main = cookies(response);
+  assert.deepEqual(await sql`SELECT DISTINCT chat_id FROM notification_channels`,[{chat_id:"76543"}]);
+  const [,channels] = await views(main);
+  assert.deepEqual(channels.channels.map(c=>[c.provider,!!c.needsRepair]),[["bark",false],["dingtalk",true]]);
+  const fixed = await edit(request({...ding,device:false},main));
+  assert.equal(fixed.status,200);
+  assert.ok((await fixed.json()).channels.every(c=>!c.needsRepair));
+  for (const row of await sql`SELECT credentials FROM notification_channels WHERE provider='dingtalk'`) {
+    assert.equal(decryptCredentials(row.credentials,"76543","dingtalk").url,ding.url);
+  }
+});
+
+testD1("a different Telegram confirmation cannot reclaim a guest already merged in another tab", async (t,{db,sql}) => {
+  const {browser,finish} = await pairedGuest(t,db);
+  const second = await POST(request({action:"bind"},browser));
+  const {url, confirmationCode} = await second.json();
+  const from = {id:81234}, message = {chat:{id:from.id,type:"private"},from,text:"/start "+new URL(url).searchParams.get("start")};
+  const {reply} = await processUpdate({update_id:3,message});
+  const data = reply.reply_markup.inline_keyboard[0][0].callback_data;
+  await processUpdate({update_id:4,callback_query:{id:"second",from,message,data}});
+  assert.equal((await finish()).status,200);
+  const stale = await POST(request({action:"bind-status",confirmationCode},cookies(second)));
+  assert.deepEqual(await stale.json(),{status:"expired"});
+  assert.equal(stale.headers.has("set-cookie"),false);
+  assert.deepEqual(await sql`SELECT DISTINCT chat_id FROM notification_channels`,[{chat_id:"76543"}]);
+});
+
+testD1("legacy upgrade restores a local guest backup if the guest session expired", async (t,{sql}) => {
+  t.mock.property(process,"env",{...process.env,NOTIFICATION_CREDENTIALS_KEY:"70".repeat(32)});
+  const guest = await POST(request({action:"init"}));
+  const {backupToken} = await guest.json();
+  const id = followAccountId(request(null,cookies(guest)));
+  await sql`INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price) VALUES('old',${id},'aoying','a','BTC','long','10')`;
+  const legacy = "__Host-pw_notification_session=" + notificationSession("33333");
+  const response = await POST(request({action:"upgrade",backupToken},legacy));
+  assert.deepEqual((await response.json()).merged,{webhooks:0,follows:1});
+  assert.equal((await POST(request({action:"restore",backupToken}))).status,401);
 });

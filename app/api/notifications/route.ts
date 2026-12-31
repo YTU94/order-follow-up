@@ -1,8 +1,8 @@
-import { activeFollowAccount, followAccountId } from "../../../lib/follows/identity.ts";
+import { currentSession } from "../../../lib/follows/identity.ts";
 import { logFailure } from "../../../lib/log-failure.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
 import { requireD1, statement as st } from "../../../lib/d1.ts";
-import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
+import { deviceLifetimeSeconds, notificationDevice, notificationLoginCode } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
 import { logoutCookies, notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
@@ -16,7 +16,7 @@ function savedOptions(credentials: string, chatId: string, provider: Notificatio
     return { ...notificationOptions(settings), ...(provider === "dingtalk" && { keyword: dingTalkKeyword(settings.keyword) }) };
   } catch (error) {
     logFailure("notification_decrypt_failed", "/api/notifications", error);
-    return { ...notificationOptions({}), ...(provider === "dingtalk" && { keyword: null }) };
+    return { needsRepair: true, ...notificationOptions({}), ...(provider === "dingtalk" && { keyword: null }) };
   }
 }
 
@@ -24,7 +24,7 @@ async function overview(request: Request, chatId: string) {
   const device = chatId.startsWith("-");
   const sqlite = requireD1();
   const channels = await sqlite.query(st`SELECT CAST(id AS TEXT) AS id,provider,target_id,min_change_pct,last_status,last_status_at,credentials
-      FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,notification_channels.id`);
+      FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,credential_hash='' DESC,notification_channels.id`);
   const grouped = new Map<string,{id:string;provider:string;target_ids:string[];min_change_pct:number;
     last_status:string|null;last_status_at:string|null;credentials:string}>();
   for (const c of channels) {
@@ -47,17 +47,14 @@ async function overview(request: Request, chatId: string) {
       id: String(row.id), provider: row.provider, targetId: row.target_ids[0], targetIds: row.target_ids, minChangePct: Number(row.min_change_pct),
       ...savedOptions(row.credentials, chatId, row.provider as NotificationProvider),
       lastStatus: row.last_status, lastStatusAt: row.last_status_at,
-    })) }, 200, device ? [notificationCookie(request, "device", notificationDevice(chatId), deviceLifetimeSeconds)] : []);
-}
-
-async function telegramAccount(request: Request) {
-  return notificationSessionAccount(readNotificationCookie(request, "session")) ??
-    (await activeFollowAccount(followAccountId(request)))?.chatId;
+    })) }, 200, device ? [channels.length ? notificationCookie(request, "device", notificationDevice(chatId), deviceLifetimeSeconds)
+      : notificationCookie(request, "device", "", 0)] : []);
 }
 
 export async function GET(request: Request) {
   try {
-    const chatId = await telegramAccount(request) ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
+    const { chat, device } = await currentSession(request);
+    const chatId = chat ?? device;
     if (!chatId) return json({ signedIn: false, channels: [],
       loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) });
     return await overview(request, chatId);
@@ -105,6 +102,7 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
   if (!flags.notifyLifecycle && !flags.notifyPositionChange) return json({ error: "invalid_input" }, 400);
   if (!notificationKey()) throw Error("Notification service unavailable");
   const sqlite = requireD1();
+  const existingDevice = chatId?.startsWith("-") ?? false;
   if (!chatId) {
     const [row] = await sqlite.query(st`UPDATE notification_device_sequence SET last_id=last_id-1
       WHERE id=1 RETURNING CAST(last_id AS TEXT) AS id`);
@@ -114,20 +112,26 @@ async function saveChannel(request: Request, chatId: string | null, input: Recor
   const credentials = credentialHash === existing?.credential_hash ? existing.credentials : encryptCredentials(settings, chatId, provider);
   // Serialize edits, keeping the queue and cooldown for each unchanged trader.
   const targets = JSON.stringify(targetIds.map(id=>[id,crypto.randomUUID()]));
-  const [, , , inserted] = await sqlite.batch([
-    st`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}) ON CONFLICT DO NOTHING`,
+  const [owner, , , inserted] = await sqlite.batch([
+    // A late save from an old tab must not resurrect a merged device.
+    existingDevice ? st`SELECT chat_id FROM notification_accounts WHERE chat_id=${chatId}` :
+      st`INSERT INTO notification_accounts(chat_id) VALUES(${chatId}) ON CONFLICT DO NOTHING`,
     st`DELETE FROM notification_channels WHERE chat_id=${chatId} AND provider=${provider}
+        AND EXISTS (SELECT 1 FROM notification_accounts WHERE chat_id=${chatId})
         AND target_id NOT IN (SELECT value->>0 FROM json_each(${targets}))`,
     st`UPDATE notification_channels SET credentials=${credentials},credential_hash=${credentialHash},min_change_pct=${String(minChangePct)},
         created_at=strftime('%Y-%m-%dT%H:%M:%f000Z'),revision=item.value->>1,last_notified_at=NULL,
         last_status=NULL,last_status_at=NULL,lease=NULL,lease_until=NULL
         FROM json_each(${targets}) item WHERE chat_id=${chatId} AND provider=${provider} AND target_id=item.value->>0
+          AND EXISTS (SELECT 1 FROM notification_accounts WHERE chat_id=${chatId})
           AND (credential_hash<>${credentialHash} OR CAST(min_change_pct AS REAL)<>${minChangePct})`,
     st`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,min_change_pct,revision,cooldown_minutes)
         SELECT ${chatId},${provider},${credentials},${credentialHash},value->>0,${String(minChangePct)},value->>1,2
-        FROM json_each(${targets}) WHERE true ON CONFLICT(chat_id,provider,target_id) DO NOTHING
+        FROM json_each(${targets}) WHERE EXISTS (SELECT 1 FROM notification_accounts WHERE chat_id=${chatId})
+        ON CONFLICT(chat_id,provider,target_id) DO NOTHING
         RETURNING CAST(id AS TEXT) AS id,target_id,1 AS inserted`,
   ]);
+  if (existingDevice && !owner.results.length) return json({ error: "login_required" }, 401);
   for (const row of inserted.results) if (row.inserted) conversion(request,"subscribe_success",String(row.id),undefined,row.target_id);
   return overview(request, chatId);
 }
@@ -153,8 +157,8 @@ export async function POST(request: Request) {
   const input = await readNotificationInput(request);
   if (input?.action === "logout") return json({ signedIn: false, channels: [], loginPending: false }, 200, logoutCookies(request));
   try {
-    const session = await telegramAccount(request);
-    const chatId = session ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
+    const { chat: session, device } = await currentSession(request);
+    const chatId = session ?? device;
     // A login/logout in another tab must not redirect an edit to the other account.
     if (session ? input?.device === true : input?.device !== true) return json({ error: "login_required" }, 401);
     if (input?.action === "save" && (chatId || input.id == null)) return await saveChannel(request, chatId, input);
