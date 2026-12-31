@@ -27,6 +27,7 @@ export async function archivedOpenPeriods(key: string, portfolio: string): Promi
 
 export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
+export const archiveRetentionMs = 120 * dayMs;
 export function isTraderArchiveCursor(cursor: string) {
   return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
 }
@@ -111,8 +112,14 @@ export async function saveTraderArchive(
     const key = jobKey(profile.key);
     const expected = previous ? savedPackets.get(previous) ?? marketJson(previous) : null;
     const closing = progress.current.snapshot?.updatedAt;
-    const holdings = snapshots.map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
-    const updates = events.map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
+    // Repeated exchange backfills must not recreate rows removed by the daily sweep.
+    const cutoff = Date.parse(progress.checkedAt) - archiveRetentionMs;
+    const holdings = snapshots.filter(snapshot => snapshot.updatedAt === closing || Date.parse(snapshot.updatedAt) >= cutoff)
+      .map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
+    const updates = events.filter(event => event.at >= cutoff || (event.kind === "open" &&
+      progress.current.snapshot?.positions.some(p => p.instrument === event.change?.instrument &&
+        p.side === event.change.side && p.openedAt != null && p.openedAt <= event.at)))
+      .map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
     const packet = marketJson(progress);
     // All writes in this batch compare the same original packet. Advance it last.
     const writes = [];

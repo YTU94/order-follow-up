@@ -959,3 +959,22 @@ test("daily cleanup drains bounded batches, protecting current snapshots, open t
   assert.deepEqual(await client.query(st`SELECT symbol FROM consensus_signals WHERE asset='expiry' ORDER BY symbol`),
     [{symbol:"open"}, {symbol:"recent"}, {symbol:"tracking"}]);
 });
+
+test("collector backfill cannot recreate expired history but keeps evidence for active openings", async () => {
+  const key = "retention-fixture", now = Date.now(), source = "公开监测快照";
+  const at = now - 121 * 86400000, checkedAt = new Date(now).toISOString();
+  const change = { instrument:"BTCUSDT", side:"long" };
+  const snapshot = { source, updatedAt:checkedAt, positions:[{ ...change, openedAt:at }] };
+  const progress = { current:{ state:"fresh", snapshot }, checkedAt };
+  const expired = { ...snapshot, updatedAt:new Date(at).toISOString() };
+  const events = [
+    { source, at, id:"expired", kind:"close" },
+    { source, at, id:"old-open", kind:"open", change:{ ...change, side:"short" } },
+    { source, at, id:"active", kind:"open", change },
+    { source, at:now, id:"recent", kind:"close" },
+  ];
+  const result = await withD1(collectorDatabase(binding), () => saveTraderArchive({ key }, undefined, progress, [expired,snapshot], events));
+  assert.deepEqual(result, { saved:true, snapshots:1, events:2 });
+  assert.deepEqual(await client.query(st`SELECT source_event_id FROM position_events WHERE account_key=${key} ORDER BY source_event_id`),
+    [{source_event_id:"active"}, {source_event_id:"recent"}]);
+});

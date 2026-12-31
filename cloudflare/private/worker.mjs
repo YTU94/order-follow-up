@@ -16,9 +16,9 @@ import * as requests from "../../app/api/trader-requests/route.ts";
 import * as webhook from "../../app/api/telegram/webhook/route.ts";
 import { db } from "../../lib/db.ts";
 import { profiles } from "../../lib/catalog.ts";
-import { d1, d1Client, d1Json, statement as st } from "../../lib/d1.ts";
+import { d1, d1Client, d1Json, d1Timestamp, statement as st } from "../../lib/d1.ts";
 import { archiveReader } from "../../lib/d1-public.ts";
-import { readTraderArchiveProgress } from "../../lib/trader-archive.ts";
+import { archiveRetentionMs, readTraderArchiveProgress } from "../../lib/trader-archive.ts";
 import { telegramSetupApi } from "../../lib/telegram/configure-inline.ts";
 import { notificationKey } from "../../lib/notifications/credentials.ts";
 import { deliverWebhooks, webhookBatchSize } from "../../lib/notifications/delivery.ts";
@@ -164,16 +164,18 @@ async function flushDiffs(env, sender) {
 
 async function trimHistory(sqlite, slot) {
   const limit = 250;
+  const cutoff = Date.now() - archiveRetentionMs;
+  const before = d1Timestamp(new Date(cutoff).toISOString());
   const lease = st`SELECT job FROM cf_jobs WHERE job='daily' AND owner='cloudflare' AND slot=${slot}
     AND leased_until>strftime('%Y-%m-%dT%H:%M:%f000Z') AND (SELECT accepting_writes FROM d1_cutover WHERE id=1)=1`;
   let pending = [
     st`DELETE FROM position_snapshots WHERE rowid IN (
-      SELECT s.rowid FROM position_snapshots s WHERE observed_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-120 days')
+      SELECT s.rowid FROM position_snapshots s WHERE observed_at<${before}
         AND EXISTS (SELECT 1 FROM position_snapshots newer WHERE newer.account_key=s.account_key
           AND newer.source=s.source AND newer.observed_at>s.observed_at)
       ORDER BY observed_at LIMIT ${limit})`,
     st`DELETE FROM position_events WHERE archive_id IN (
-      SELECT e.archive_id FROM position_events e WHERE event_at<strftime('%Y-%m-%dT%H:%M:%f000Z','now','-120 days')
+      SELECT e.archive_id FROM position_events e WHERE event_at<${before}
         AND (kind<>'open' OR NOT EXISTS (
           SELECT 1 FROM watch_feed f, json_each(f.packet,'$.current.snapshot.positions') p
           WHERE f.feed_key='job/trader-position-archive/'||e.account_key
@@ -181,7 +183,7 @@ async function trimHistory(sqlite, slot) {
             AND p.value->>'openedAt'<=round(unixepoch(e.event_at,'subsec')*1000)))
       ORDER BY event_at LIMIT ${limit})`,
     st`DELETE FROM consensus_signals WHERE id IN (
-      SELECT id FROM consensus_signals WHERE status<>'tracking' AND ended_at<unixepoch('now','-120 days')*1000
+      SELECT id FROM consensus_signals WHERE status<>'tracking' AND ended_at<${cutoff}
       ORDER BY ended_at LIMIT ${limit})`,
   ];
   // Each batch commits independently. Leave any backlog for the next daily lease.

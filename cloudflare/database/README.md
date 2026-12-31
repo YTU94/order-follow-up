@@ -14,9 +14,9 @@
 npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/arch-p0-indexes.sql
 ```
 
-1. 核对迁移和 `node cloudflare/database/statements.mjs`。本次仅调整生命周期的时间参数，归档和采集 SQL 授权清单不变。无开仓时间时，从仓位采样或平仓时间向前查 90 天。
+1. 核对迁移和 `node cloudflare/database/statements.mjs`。生命周期时间范围和归档写入内容通过绑定参数调整，归档和采集 SQL 授权清单不变。无开仓时间时，从仓位采样或平仓时间向前查 90 天。
 2. 按[发布手册](../site/README.md#发布与采集交接)记录原版本和绑定。先发 Private，核实旧 Site 和 Collector 仍能读写，再发 Collector 并核对连续两轮入库。合并 PR 后等待 Workers Builds 自动发布 Site，核对正式域名版本和流量，最后发 Monitor。回退顺序相反，保留索引。
-3. UTC 01:31 的日任务持有租约且允许写入时，清理超过 120 天的快照、事件及结束已超过 120 天且不再跟踪的共识信号。每表每批最多删除 250 行，每天最多 64 批。保留各账户各来源的最新快照和能按合约、方向、开仓时间关联的活跃开仓事件。回退代码不会恢复已删除的数据。
+3. UTC 01:31 的日任务持有租约且允许写入时，清理超过 120 天的快照、事件及结束已超过 120 天且不再跟踪的共识信号。每表每批最多删除 250 行，每天最多 64 批。保留各账户各来源的最新快照和能按合约、方向、开仓时间关联的活跃开仓事件。Collector 写入前按同一窗口过滤历史补采，避免重新插入过期记录。回退代码不会恢复已删除的数据。
 
 ## 共识信号归档与回测
 
