@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronDown, Clock3, Radio, Send, Sparkles } from "lucide-react";
-import { developerTelegram, officialX, tgChannelHandle, tgChannelUrl } from "../lib/site-config";
-import { trackEvent } from "../lib/analytics/client";
+import { ChevronDown, Clock3, Send, Sparkles } from "lucide-react";
+import { developerTelegram, officialX } from "../lib/site-config";
 import { pageHref, siteName } from "../lib/site";
 import { PrivacyButton } from "./analytics-preferences";
 import { OriginLink } from "./feed-ui";
@@ -44,10 +43,6 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
 }) {
   const { t, language } = useLanguage();
   const label = view === "admin" ? (language === "en" ? "System health" : "功能巡检") : view === "sources" ? "数据来源" : dashboardNav.find(item => item.key === view)!.label;
-  const channel = tgChannelUrl && <OriginLink href={tgChannelUrl} onClick={() => trackEvent({ event: "tg_subscribe_click", location: "sidebar" })}>
-    <span className="owner-icon" aria-hidden="true"><Radio size={16} /></span>
-    <span>{language === "en" ? "TG alerts channel" : "TG 异动频道"}<small>{tgChannelHandle}</small></span>
-  </OriginLink>;
 
   return <div className="app-shell">
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
@@ -74,7 +69,6 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
           <nav>
             <MenuLink href="/">{t(siteName + "首页")}</MenuLink>
             <MenuLink auto href="/notifications" current={view === "notifications"}>{t("通知渠道")}</MenuLink>
-            {channel}
             <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
             <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>
             <SupportButton source="mobile_menu" />

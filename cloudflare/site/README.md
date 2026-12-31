@@ -27,7 +27,7 @@
 | `consensus_drilldown`、`copy_consensus_summary` | 打开标的明细、复制共识摘要，按标的区分 |
 | `generate_report` | 共识卡片、共识弹窗、账户持仓或收益、单仓和仓位变动。只附入口对应的交易员和标的 |
 | `cta_exchange_click`、`copy_ref_code` | 仓位行 `position_row` 带交易所、交易员 slug 和标的，注册卡片 `register_card` 带交易所和当前交易员。无标的时省略币种，不记录邀请码或外链 |
-| `tg_subscribe_click` | 首屏 `hero`、空仓 `empty_position`（携带交易员 slug）、共识 `consensus_card`、手机更多菜单 `sidebar`、通知页频道和机器人、数据来源页官方频道。站内通知设置不计入频道点击 |
+| `tg_subscribe_click` | 首屏 `hero`、空仓 `empty_position`（携带交易员 slug）、共识 `consensus_card`、通知页频道和机器人、数据来源页官方频道。`sidebar` 仅用于旧版菜单。站内通知设置不计入频道点击 |
 | `donate_modal_open` | 按 `source` 区分侧栏、手机菜单、注册卡片、今日战报和通知保存成功后的入口 |
 | `donate_method_switch` | 按切换后的 `method` 区分 `binance_pay`、`okx_pay`、`usdt_chain` |
 | `donate_action` | 按 `method` 和 `action` 区分保存或放大二维码、复制 ID 或地址。不记录收款信息，不代表到账 |
