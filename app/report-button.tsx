@@ -1,19 +1,18 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { ImageDown, X } from "lucide-react";
 import { trackEvent, type ReportContext } from "../lib/analytics/client";
 import type { Report } from "../lib/report-image";
+import { closeDialog, ModalDialog } from "./modal-dialog";
 import { useLanguage, type Language } from "./language";
 import { SupportButton } from "./support";
 
 function ReportPreview({ report, language, close }: { report: Report; language: Language; close: () => void }) {
   const { t } = useLanguage();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [image, setImage] = useState<{ file: File; url: string } | null>(null);
   const [message, setMessage] = useState("");
   useEffect(() => {
-    dialog.current?.showModal();
     let active = true, url = "";
     import("../lib/report-image").then(module => module.renderReport(report, language)).then(file => {
       if (!active) return;
@@ -41,8 +40,8 @@ function ReportPreview({ report, language, close }: { report: Report; language: 
       setMessage("可选中下方文案手动复制。");
     }
   }
-  return <dialog className="report-dialog" ref={dialog} aria-label={t("战报预览")} onClose={close}>
-    <div className="report-heading"><h2>{t("战报预览")}</h2><button type="button" autoFocus onClick={() => dialog.current?.close()} aria-label={t("关闭")}><X size={20} /></button></div>
+  return <ModalDialog className="report-dialog" aria-label={t("战报预览")} onClose={close}>
+    <div className="report-heading"><h2>{t("战报预览")}</h2><button type="button" autoFocus onClick={closeDialog} aria-label={t("关闭")}><X size={20} /></button></div>
     {image ? <><img className="report-preview" src={image.url} alt={[report.account, report.title, report.label, report.value, report.detail, report.source].join(" · ")} />
       <div className="report-actions"><a className="button" href={image.url} download={image.file.name}>{t("下载 PNG")}</a>
         {typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function" && <button type="button" className="button" onClick={() => void share(true)}>{t("复制图片")}</button>}
@@ -54,7 +53,7 @@ function ReportPreview({ report, language, close }: { report: Report; language: 
     </details>}
     {message && <p role="status">{t(message)}</p>}
     {image && report.consensus?.yesterday === false && <SupportButton source="report_toast" />}
-  </dialog>;
+  </ModalDialog>;
 }
 
 type Selection = { report: Report; language: Language };

@@ -60,8 +60,8 @@ function fieldLabels(source: Source, history: boolean, estimated?: boolean) {
   };
 }
 
-export function PositionsTable({ rows, history, snapshot, profile, stale, canFollow }: {
-  rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean; canFollow:boolean;
+export function PositionsTable({ rows, history, snapshot, profile, stale, canFollow, marginExplained }: {
+  rows: Position[]; history: boolean; snapshot: Snapshot; profile: Profile; stale: boolean; canFollow: boolean; marginExplained?: boolean;
 }) {
   const { source, estimated, account } = snapshot;
   const { t, language } = useLanguage();
@@ -70,6 +70,8 @@ export function PositionsTable({ rows, history, snapshot, profile, stale, canFol
   const monitored = source !== "币安公开组合";
   const basis = !history && <p className="margin-basis">{account ? <>
     <span>{t("资金占比 = 单仓保证金 ÷ 合约账户权益")} <bdi>{marketValue(account.equity, money)} {account.currency}</bdi></span>
+    {!marginExplained && rows.some(row => (marginShare(row.margin, row.currency, account) ?? 0) > 1) &&
+      <span>{t("全仓、未实现浮亏或估算差异可能使占比超过 100%。")}</span>}
     {(monitored || rows.some(row => row.marginEstimated)) && <span>{t("≈ 表示估算")}</span>}
   </> : t("未获取合约账户权益，暂无法计算资金占比。")}</p>;
   return <>{basis}<div className="table-scroll" tabIndex={0} role="region" aria-label={history ? t("历史仓位表") : t("当前仓位表")}>

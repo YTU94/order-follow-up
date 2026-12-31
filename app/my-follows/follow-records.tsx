@@ -71,7 +71,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
       <button type="button" aria-pressed={tab === "CLOSED"} onClick={() => setTab("CLOSED")}>{text("已结束", "Closed")} {history.length}</button>
       {nextCursor && <small>{text("已加载记录", "Loaded records")}</small>}
     </div>}
-    {!displayed.length && <p className="my-follows-feedback" role="status">{workspace.loading ? text("正在读取跟单记录…", "Loading your follows…") :
+    {!displayed.length && <p className={workspace.loading ? "list-skeleton" : "my-follows-feedback"} role="status">{workspace.loading ? text("正在读取跟单记录…", "Loading your follows…") :
       tab === "CLOSED" ? text("暂无已结束的模拟跟单。", "No closed simulations yet.") :
       text("在上方选择仓位，开始一笔模拟跟单。", "Choose a position above to start a simulation.")}</p>}
     {displayed.length > 0 && <ul className="my-follows-list">

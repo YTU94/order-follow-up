@@ -93,7 +93,7 @@ export function PositionChanges({ profile, tab, feed, matches }: {
               timeLabel: t(timeLabel), at: row.at, href: reportHref(profile.key, row.instrument, "changes") }} /></td>
         </tr>;
       })}</tbody>
-    </table> : !failed && <p className="changes-message" role="status">{t(empty)}</p>}
+    </table> : !failed && <p className={page ? "changes-message" : "list-skeleton"} role="status">{t(empty)}</p>}
     {!trades && !failed && <>
       {page?.incomplete && rows.length > 0 && <p className="changes-message">{t("部分来源记录不完整，仅显示可确认的变动。")}</p>}
       {state === "stale" && <p className="changes-message">{t("来源同步有延迟，显示上次快照。")}</p>}

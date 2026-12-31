@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Copy, X } from "lucide-react";
 import { trackEvent } from "../lib/analytics/client";
 import type { Consensus, ConsensusTrader } from "../lib/consensus";
@@ -12,6 +12,7 @@ import type { Report } from "../lib/report-image";
 import { traderHref } from "../lib/site";
 import { findTopic, topicPath } from "../lib/topics";
 import { marketValue, timeText } from "./feed-ui";
+import { closeDialog, ModalDialog } from "./modal-dialog";
 import { useLanguage } from "./language";
 import { ReportButton } from "./report-button";
 
@@ -66,9 +67,7 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
 }) {
   const { t, language } = useLanguage();
   const en = language === "en";
-  const dialog = useRef<HTMLDialogElement>(null);
   const [copy, setCopy] = useState<"done" | "manual">();
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const { instrument, traders = [] } = item;
   const yesterday = report.consensus?.yesterday;
   const { bands, latest, counts, caption } = consensusDetailView(item, report, en, t);
@@ -76,10 +75,6 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
   const aligned = item.kind === "long" || item.kind === "short";
   const mix = aligned ? (item.long + item.short) + (en ? " traders" : " 人") : counts;
   const flat = item.kind === "flat";
-  function close() {
-    dialog.current?.close();
-    onClose();
-  }
   async function copySummary() {
     trackEvent({ event: "copy_consensus_summary", symbol: instrument });
     try {
@@ -90,12 +85,11 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
     }
   }
 
-  return <dialog ref={dialog} className="report-dialog consensus-dialog" aria-labelledby="consensus-title" onCancel={close}
-    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+  return <ModalDialog className="report-dialog consensus-dialog" aria-labelledby="consensus-title" onClose={onClose}>
     <div className="consensus-content">
       <header className="report-heading">
         <h2 id="consensus-title">{instrument} {t("多空共识明细")}</h2>
-        <button type="button" autoFocus aria-label={t("关闭")} onClick={close}><X size={20} /></button>
+        <button type="button" autoFocus aria-label={t("关闭")} onClick={closeDialog}><X size={20} /></button>
       </header>
       <div className="consensus-overview">
         <strong className={`direction ${item.kind}`}>{kind}{!flat && " · " + mix}</strong>
@@ -113,6 +107,8 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
         <p className="consensus-meta">{t("人数跨平台去重，均值按有开仓价的仓位等权计算。")}</p>
         <h3>{t("持仓交易员明细")}</h3>
         <TraderTable traders={traders} onClose={onClose} />
+        {traders.some(row => (row.positionRatio ?? 0) > 1) &&
+          <p className="consensus-meta">{t("全仓、未实现浮亏或估算差异可能使占比超过 100%。")}</p>}
         <p className="consensus-meta">{t("偏离按各仓位的标记价计算，正值表示做多价更低或做空价更高。")}</p>
       </>}
       {flat && <p className="consensus-meta">{report.consensus?.column} · {report.consensus?.rows.find(row => row.name === instrument)?.note}</p>}
@@ -131,5 +127,5 @@ export function ConsensusDialog({ item, kind, report, partial, refreshFailed, on
         <textarea readOnly rows={5} aria-label={t("复制共识摘要")} value={caption} onFocus={event => event.target.select()} />
       </div>}
     </div>
-  </dialog>;
+  </ModalDialog>;
 }

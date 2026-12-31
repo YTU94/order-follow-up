@@ -194,11 +194,24 @@ test("per-account baselines suppress backfill, refreshes and duplicates while re
 test("a first visit ignores a late batch of old changes and counts subsequent openings", () => {
   const old = Array.from({ length: 25 }, (_, i) => ({ id: String(i), at: 200 + i, kind: "open",
     instrument: "OLD" + i, side: "long", unit: "BTC", before: 0, after: 1, source: "公开平仓信号" }));
-  const visit = firstVisit(boundary({ checkedAt: 100 }, []), 300);
+  const visit = firstVisit({ checkedAt: 100, changes: [] }, 300);
   assert.deepEqual(visitPage({ changes: old }, visit, visit.last).rows, []);
   const next = { ...old[0], id: "next", at: 301 };
   const page = visitPage({ changes: [next, ...old] }, parseVisit(JSON.stringify(visit)), visit.last);
   assert.deepEqual(page.rows.map(r => [r.change.id, r.unread]), [["next", true]]);
+});
+
+test("the first inbox batch is read even when more than 100 changes share a timestamp", () => {
+  const changes = Array.from({ length: 140 }, (_, i) => ({ id: String(i), at: 300, kind: "open",
+    instrument: "OLD" + i, side: "long", unit: "BTC", before: 0, after: 1, source: "公开平仓信号" }));
+  const page = { changes, nextCursor: "older" };
+  const visit = parseVisit(JSON.stringify(firstVisit(page, 300)));
+  const first = visitPage(page, visit, visit.last);
+  assert.deepEqual(first.rows, []);
+  assert.equal(first.moreUnread, false);
+  const next = { ...changes[0], id: "next" };
+  const updated = visitPage({ changes: [next, ...changes] }, visit, visit.last);
+  assert.deepEqual(updated.rows.map(row => [row.change.id, row.unread]), [["next", true]]);
 });
 
 test("the inbox preserves legacy markers, individual reads and unread gaps between pages", () => {

@@ -87,8 +87,8 @@ function receive(key: string, incoming: Packet<ChangesPage>, cursor?: string) {
   let visit = saved(key) ?? old?.visit;
   const previous = old?.previous ?? visit?.last;
   if (!cursor && !document.hidden && !failed && incoming.state === "fresh" && incoming.snapshot) {
-    const latest = boundary(incoming.snapshot, visitChanges(incoming.snapshot));
-    visit = visit ? { ...visit, last: advance(visit.last, latest) } : firstVisit(latest, Date.now());
+    const page = incoming.snapshot;
+    visit = visit ? { ...visit, last: advance(visit.last, boundary(page, visitChanges(page))) } : firstVisit(page, Date.now());
     persist(key, visit);
   }
   if (visit) update(key, { visit, previous: previous ?? visit.last, packet, failed,

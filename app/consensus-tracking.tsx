@@ -6,6 +6,7 @@ import { costPrice } from "../lib/consensus-view";
 import { percent, sharePercent } from "../lib/numbers";
 import { useFeed } from "../lib/use-feed";
 import { useLanguage } from "./language";
+import { Select } from "./select";
 import { timeText } from "./feed-ui";
 import { labels } from "./consensus-strategy";
 
@@ -43,33 +44,37 @@ function Signal({ row }: { row: TrackedSignal }) {
 export function ConsensusTracking() {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const en = language === "en";
-  const { reading } = useFeed<Archive>("/api/consensus?tracking=1", open ? 60_000 : 300_000);
+  const { reading, load, busy } = useFeed<Archive>(open ? "/api/consensus?tracking=1" : null, 60_000);
   const archive = reading?.snapshot;
-  const stats = archive && reading.state === "fresh" && signalStats(archive.rows, 4);
+  const stats = archive && reading.state === "fresh" ? signalStats(archive.rows, 4) : null;
+  const samples = stats?.samples ?? 0;
   const rows = archive?.rows.filter(r => r.action.split("_").includes(filter) || !filter) ?? [];
   return <details className="consensus-sources signal-log" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{en ? "Signal tracking · 30-day backtest" : "信号跟踪 · 近 30 日回测"}{" "}
-      {stats && <span>{en ? `4h win rate ${sharePercent.format(stats.winRate)} · n=${stats.samples}` :
-        `4h 胜率 ${sharePercent.format(stats.winRate)} · 共 ${stats.samples} 次`}</span>}
+    <summary>{archive && reading.state === "fresh" && samples < 15
+      ? t("信号跟踪 · 已收录 {n} 次样本（积累中）").replace("{n}", String(samples))
+      : <>{t("信号跟踪 · 近 30 日回测")}
+        {stats && <span>{en ? `4h win rate ${sharePercent.format(stats.winRate)} · n=${samples}` :
+          `4h 胜率 ${sharePercent.format(stats.winRate)} · 共 ${samples} 次`}</span>}</>}
     </summary>
-    {open && (!reading ? <p>{en ? "Loading…" : "正在读取…"}</p> : !archive ?
-      <p>{en ? "Archive unavailable" : "归档暂不可用"}</p> : <>
+    {open && (!reading ? <p className="list-skeleton" role="status">{t("正在读取")}</p> : !archive ?
+      <p role="alert">{en ? "Archive unavailable" : "归档暂不可用"}{" "}
+        <button className="button" type="button" disabled={busy} onClick={() => load()}>{t("重试")}</button></p> : <>
       <div className="signal-filter">
         <span>{reading.state !== "fresh" && (en ? "Delayed · " : "同步延迟 · ")}
           {timeText(archive.updated,language)} UTC+8</span>
-        <select value={filter} onChange={e=>setFilter(e.target.value)} aria-label={en ? "Filter signals" : "筛选信号"}>
+        <Select variant="filter" value={filter} onChange={e=>setFilter(e.target.value)} aria-label={en ? "Filter signals" : "筛选信号"}>
           <option value="">{en ? "All signals" : "全部信号"}</option>
           <option value="strong">{en ? "Strong" : "强信号"}</option>
           <option value="mild">{en ? "Light" : "轻信号"}</option>
           <option value="long">{en ? "Long" : "做多"}</option>
           <option value="short">{en ? "Short" : "做空"}</option>
-        </select>
+        </Select>
       </div>
       {rows.length ? <>
-        <table><thead><tr><th>{en ? "Hold" : "持有"}</th><th>{en ? "Samples" : "样本"}</th>
-          <th>{en ? "Win rate" : "胜率"}</th><th>{en ? "Avg return" : "平均收益"}</th></tr></thead>
+        <table><thead><tr><th scope="col">{en ? "Hold" : "持有"}</th><th scope="col">{en ? "Samples" : "样本"}</th>
+          <th scope="col">{en ? "Win rate" : "胜率"}</th><th scope="col">{en ? "Avg return" : "平均收益"}</th></tr></thead>
           <tbody>{horizons.map(h => {
             const result = signalStats(rows, h);
             return <tr key={h}><td>{h}h</td><td>{result?.samples ?? 0} / {rows.length}</td>

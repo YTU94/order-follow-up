@@ -302,6 +302,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
                   {t(target.name)}
                 </label>)}
               </div>
+              {!targetIds.length && <span className="notification-full" role="alert">{t("请至少选择一个监控对象。")}</span>}
               <div className="notification-full notification-events" role="group" aria-label={say("通知事件", "Alert types")}>
                 <label><input type="checkbox" checked={notifyLifecycle} onChange={event => setLifecycle(event.currentTarget.checked)} />
                   {say("头仓 / 清仓 / 反手即时推（推荐，0 冷却、小单必推）", "Instant opens, closes and reversals (recommended, no cooldown or minimum size)")}</label>

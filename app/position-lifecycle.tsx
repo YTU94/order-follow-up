@@ -3,7 +3,7 @@
 import { restoreMarketData } from "../lib/market-storage";
 import { RelatedStatements } from "./trader-timeline";
 import { record } from "../lib/analytics/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { Profile } from "../lib/catalog";
 import type { Position } from "../lib/model";
@@ -11,6 +11,7 @@ import type { PositionLifecycle } from "../lib/position-lifecycle";
 import { fullNumber, number } from "../lib/numbers";
 import { ExchangeFooter } from "./exchange-referrals";
 import { marketValue, Status, timeText } from "./feed-ui";
+import { closeDialog, ModalDialog } from "./modal-dialog";
 import { useLanguage, type Language } from "./language";
 import "./position-lifecycle.css";
 
@@ -45,7 +46,7 @@ function SizeChart({ data }: { data: PositionLifecycle }) {
     <figcaption>{t("持仓数量变化")} <small>{t(data.unit)}</small></figcaption>
     <div className="size-axis"><div><span>{marketValue(maximum)}</span><span>0</span></div>
       <svg viewBox="0 0 500 122" role="img" aria-label={t("持仓数量变化")} preserveAspectRatio="none">
-        {[7, 61, 115].map(line => <path key={line} d={`M5 ${line}H495`} stroke="var(--line)" strokeDasharray={line === 115 ? undefined : "4 4"} />)}
+        {[7, 61, 115].map(line => <path key={line} d={`M5 ${line}H495`} stroke="var(--border)" strokeDasharray={line === 115 ? undefined : "4 4"} />)}
         <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         {changes.map(c => <path key={c.source + ":" + c.id} d={`M${x(c.at)} ${y(c.after)}h.01`}
           stroke="currentColor" strokeLinecap="round" strokeWidth="6" vectorEffect="non-scaling-stroke">
@@ -123,12 +124,10 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
   row: Pick<Position,"instrument"|"side"|"closedAt">; url: string; profile: Profile; onClose: () => void;
 }) {
   const { t } = useLanguage();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<PositionLifecycle | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
     const controller = new AbortController();
     fetch(url, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error(String(response.status));
@@ -143,16 +142,16 @@ export default function LifecycleDialog({ row, url, profile, onClose }: {
     });
     return () => controller.abort();
   }, [url, attempt, row.closedAt, profile.key]);
-  return <dialog ref={dialog} className="report-dialog lifecycle" onClose={onClose} aria-label={t("持仓过程")}>
+  return <ModalDialog className="report-dialog lifecycle" onClose={onClose} aria-label={t("持仓过程")}>
     <div className="report-heading">
       <div><small>{t(profile.name)} · {t(profile.platform)} / {t("持仓过程")}</small>
         <h2>{row.instrument} {row.side && <span className={"direction " + row.side}>{t(row.side === "long" ? "多仓" : "空仓")}</span>}
           <span>{t(row.closedAt ? "已平仓" : "持仓中")}</span></h2></div>
-      <button type="button" autoFocus aria-label={t("关闭")} onClick={() => dialog.current?.close()}><X size={20} /></button>
+      <button type="button" autoFocus aria-label={t("关闭")} onClick={closeDialog}><X size={20} /></button>
     </div>
     {data ? <Details data={data} /> : <p role="status">{t(error || "正在读取持仓过程…")} {error && <button className="button" type="button"
       onClick={() => { setError(""); setAttempt(n => n + 1); }}>{t("重试")}</button>}</p>}
     {data && process.env.NEXT_PUBLIC_TRADER_TIMELINE!=="off" && <RelatedStatements url={url} account={profile.key}/>}
     {data && !row.closedAt && <ExchangeFooter account={profile.key} exchange={profile.platform === "OKX" ? "okx" : "binance"} />}
-  </dialog>;
+  </ModalDialog>;
 }

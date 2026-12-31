@@ -82,7 +82,6 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
   const id = useId();
   const tip = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const pinned = useRef(false);
   const [open, setOpen] = useState(false);
   const action = r?.action ?? "insufficient";
   const label = t(labels[action]);
@@ -109,20 +108,14 @@ export function ConsensusStrategy({ name, mix, recommendation: r, yesterday }: {
       window.removeEventListener("resize", place);
     };
   }, [open]);
-  return <div className="strategy" data-action={action} onPointerLeave={e => {
-    if (e.pointerType === "mouse" && !pinned.current) tip.current?.hidePopover?.();
-  }}>
-    <span className="strategy-pill">{label} · {score}</span>
-    <button type="button" className="strategy-info" ref={trigger} popoverTarget={id} popoverTargetAction="show"
-      aria-label={name + " · " + t("策略参考")} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
-      // Closing a card can expose another info button under a stationary pointer.
-      onPointerMove={e => { if (e.pointerType === "mouse" && !open) tip.current?.showPopover?.(); }}
-      onClick={e => { e.stopPropagation(); pinned.current = true; }}><Info size={16} aria-hidden="true" /></button>
+  return <div className="strategy" data-action={action}>
+    <button type="button" className="strategy-info" ref={trigger} popoverTarget={id} popoverTargetAction="toggle"
+      aria-label={`${name} · ${label} · ${score} · ${t("策略参考")}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>
+      <span className="strategy-pill">{label} · {score}</span>
+      <Info size={16} aria-hidden="true" />
+    </button>
     <div id={id} role="dialog" aria-labelledby={id + "-title"} ref={tip} popover="auto" className="strategy-popup"
-      onToggle={e => {
-        setOpen(e.newState === "open");
-        if (e.newState === "closed") pinned.current = false;
-      }}>
+      onToggle={e => setOpen(e.newState === "open")}>
       {open && <>
         <div className="strategy-head">
           <h3 id={id + "-title"}>{name} · {label}</h3>
