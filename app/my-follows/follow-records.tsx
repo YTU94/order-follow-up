@@ -100,7 +100,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
               {pnl && <small className={tone}>{percent.format(pnl.ratio)}</small>}
             </div>
           </dl>
-          {open && <button className="button my-follow-close" type="button" disabled={Boolean(busy) || workspace.bindingPending}
+          {open && <button className="button my-follow-close" type="button" disabled={Boolean(busy)}
             aria-label={`${text("结束模拟", "End simulation")} · ${follow.symbol}`}
             onClick={() => void run(follow.id, () => workspace.close(follow.id))}>
             {busy === follow.id ? text("正在结束…", "Ending…") : text("结束模拟", "End simulation")}

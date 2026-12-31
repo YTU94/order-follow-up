@@ -166,9 +166,10 @@ testD1("subscriptions, delivery retries, all-trader deduplication, mute and resu
   assert.deepEqual(accepted.slice(-2), ["all-small","all-large"]);
   assert.equal((await enqueueAll("before-mute"))[0].meta.changes, 1);
 
-  await sql`INSERT INTO users(id,tg_chat_id,recovery_digest) VALUES('fixture',${String(chat)},${"a".repeat(64)})`;
+  const [owner] = await sql`SELECT id,tg_username FROM users WHERE tg_chat_id=${String(chat)}`;
+  assert.equal(owner.tg_username,"test");
   await sql`INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price,virtual_margin,created_at)
-    VALUES('follow','fixture','aoying-binance','fixture','BTCUSDT','long','30000','1000','-infinity')`;
+    VALUES('follow',${owner.id},'aoying-binance','fixture','BTCUSDT','long','30000','1000','-infinity')`;
   const enqueueExit = id => {
     const event = prepareEvent({ ...exits[0], eventId: id, at: new Date().toISOString() });
     return client.batch(enqueueD1([], [], [event]));

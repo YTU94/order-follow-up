@@ -1,3 +1,10 @@
+import { syncDeviceChannels } from "../lib/notifications/sync.ts";
+import { GET as me } from "../app/api/me/route.ts";
+import { GET as notifications } from "../app/api/notifications/route.ts";
+import { notificationDevice, notificationSession } from "../lib/notifications/auth.ts";
+import { encryptCredentials, decryptCredentials } from "../lib/notifications/credentials.ts";
+import { missingColumns } from "../cloudflare/database/account-identity.mjs";
+
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { testD1 } from "./d1-fixture.mjs";
@@ -135,4 +142,118 @@ testD1("dual-key host renews old cookies, and either recovery token works with o
   process.env.NOTIFICATION_CREDENTIALS_KEY_NEXT = "malformed";
   assert.equal(notificationDeviceAccount(newDevice), null);
   assert.throws(() => decryptCredentials(current, "-42", "bark"));
+});
+
+testD1("account migration resumes after a partial run and leaves existing users intact", async (t, {db}) => {
+  db.exec("ALTER TABLE users DROP COLUMN tg_first_name; ALTER TABLE users DROP COLUMN last_login_at");
+  db.prepare("INSERT INTO users(id,recovery_digest) VALUES(?,?)").run("original", digest("backup"));
+  const missing = () => missingColumns(db.prepare("PRAGMA table_info(users)").all());
+  assert.equal(missing().length, 2);
+  db.exec(missing()[0]);
+  assert.equal(missing().length, 1);
+  for (let i = 0; i < 2; i++) for (const sql of missing()) db.exec(sql);
+  assert.deepEqual(missing(), []);
+  assert.equal(db.prepare("SELECT id FROM users").get().id, "original");
+});
+
+testD1("anonymous /api/me never reads or writes D1, and logout expires both sessions without touching data", async (t, {client}) => {
+  const query = t.mock.method(client, "query"), batch = t.mock.method(client, "batch");
+  for (const cookie of ["", "__Host-pw_notification_login=pending", "__Host-pw_notification_session=fake; __Host-pw_follow_session=fake"]) {
+    const response = await me(request(null, cookie));
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.deepEqual(await response.json(), { state: "anonymous", user: null, assets: { webhooks: 0, tgMode: null, tgTopics: 0, openFollows: 0 } });
+  }
+  assert.equal((await POST(request({action:"logout"}, "", "https://other.invalid"))).status, 403);
+  const result = await POST(request({action:"logout"}));
+  assert.deepEqual(result.headers.getSetCookie().map(c => {
+    assert.match(c,/=; Max-Age=0; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
+    return c.split("=")[0];
+  }).sort(), ["__Host-pw_follow_binding","__Host-pw_follow_session","__Host-pw_notification_login","__Host-pw_notification_session"]);
+  assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
+});
+
+testD1("me counts channels, topics and open follows, syncs paired guests and exposes only safe Telegram fields", async (t,{ db, sql }) => {
+  t.mock.property(process, "env", { ...process.env, NOTIFICATION_CREDENTIALS_KEY: "34".repeat(32),
+    TELEGRAM_WEBHOOK_SECRET: "test", NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "fixture_bot" });
+  const chat = 912345678, device = "-123";
+  const profile = async cookie => (await me(request(null, cookie))).json();
+  const oldSession = "__Host-pw_notification_session=" + notificationSession(String(chat));
+  const guest = cookies(await POST(request({action:"init"})));
+  const deviceCookie = "__Host-pw_notification_device=" + notificationDevice(device);
+  const browser = guest + "; " + deviceCookie;
+  assert.equal((await profile(oldSession)).user.displayName, "Telegram 用户");
+  assert.equal((await profile(browser)).state, "anonymous");
+  const source = followAccountId(request(null,guest));
+  await sql`INSERT INTO user_follows(id,user_id,trader_id,position_ref,symbol,side,entry_price,status,closed_at)
+    VALUES('o',${source},'aoying','a','BTC','long','10','OPEN',NULL),('c',${source},'aoying','b','ETH','long','10','CLOSED','2026-01-01')`;
+  const saved = { url:"https://api.day.app/private-value" };
+  const sealed = encryptCredentials(saved,device,"bark");
+  for (const target of ["aoying","liuyuan"]) await sql`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision)
+    VALUES(${device},'bark',${sealed},'private-hash',${target},'rev')`;
+  assert.equal((await profile(deviceCookie)).state, "guest");
+  assert.deepEqual(await profile(browser), { state:"guest",user:null,assets:{webhooks:1,tgMode:null,tgTopics:0,openFollows:1} });
+  const binding = await POST(request({action:"bind"},browser));
+  const {url, confirmationCode} = await binding.json();
+  const from = { id:chat, first_name:"  \u202e阿\n明" + "🐳".repeat(70) + "  " };
+  const message = { chat:{id:chat,type:"private"},from,text:"/start "+new URL(url).searchParams.get("start") };
+  const {reply} = await processUpdate({update_id:1,message});
+  assert.ok(reply.text.includes(confirmationCode));
+  const data = reply.reply_markup.inline_keyboard[0][0].callback_data;
+  await processUpdate({update_id:2,callback_query:{id:"ok",from,message,data}});
+  const otherTab = await POST(request({action:"bind-status", confirmationCode:"mismatch"},cookies(binding)));
+  assert.equal((await otherTab.json()).status,"expired");
+  const bound = await POST(request({action:"bind-status",confirmationCode},cookies(binding)+"; "+deviceCookie));
+  const result = await bound.json();
+  assert.equal(result.status,"bound");
+  assert.equal(result.firstName,"阿明"+"🐳".repeat(62));
+  assert.equal(result.displayName,result.firstName);
+  assert.equal(result.avatarInitial,"阿");
+  assert.ok(Number.isFinite(Date.parse(result.lastLoginAt)));
+  assert.equal(result.backupToken,undefined);
+  const cloud = cookies(bound);
+  assert.doesNotMatch(cloud,/912345678/);
+  assert.equal((await profile(guest)).state,"anonymous");
+  assert.equal((await profile(deviceCookie)).state,"anonymous");
+  assert.equal((await (await notifications(request(null,cloud))).json()).channels.length,1);
+  const moved = db.prepare("SELECT chat_id,credentials FROM notification_channels").all();
+  assert.equal(moved.length,2);
+  for (const row of moved) {
+    assert.equal(row.chat_id,String(chat));
+    assert.deepEqual(decryptCredentials(row.credentials,row.chat_id,"bark"),saved);
+  }
+  from.username = "Alice";
+  await processUpdate({update_id:3,message:{...message,text:"/start sub_aoying"}});
+  await sql`INSERT INTO trader_subscriptions(chat_id,target_id,min_change_pct,cooldown_minutes) VALUES(${String(chat)},'all_traders','0',0)`;
+  const view = await profile(cloud);
+  assert.equal(view.state,"authenticated");
+  assert.equal(view.user.displayName,"@Alice");
+  assert.equal(view.user.avatarInitial,"A");
+  assert.equal(view.user.telegramBound,true);
+  assert.equal(view.user.telegramActive,true);
+  assert.deepEqual(view.assets,{webhooks:1,tgMode:"selected",tgTopics:1,openFollows:1});
+  assert.deepEqual(await profile(oldSession),view);
+  const account = await (await GET(request(null,cloud))).json();
+  assert.equal(account.displayName,"@Alice");
+  assert.doesNotMatch(JSON.stringify([view,account,result]),/912345678|chat.?id|digest|private-value|private-hash|backupToken|credentials/i);
+  await sql`UPDATE users SET is_tg_active=0 WHERE tg_chat_id=${String(chat)}`;
+  assert.equal((await profile(cloud)).user.telegramActive,false);
+  await POST(request({action:"logout"},cloud));
+  assert.equal((await profile(oldSession)).assets.openFollows,1);
+});
+
+testD1("cloud conflicts and unreadable guest credentials stay on the device without splitting a provider", async (t, {sql}) => {
+  t.mock.property(process,"env",{...process.env,NOTIFICATION_CREDENTIALS_KEY:"70".repeat(32)});
+  const cookie = "__Host-pw_notification_device=" + notificationDevice("-10");
+  for (const [owner,provider,target] of [["123","bark","btc"],["-10","bark","eth"],["-10","discord","btc"],
+    ["-10","discord","eth"],["-10","feishu","btc"]]) {
+    const sealed = provider === "discord" && target === "eth" ? "damaged" :
+      encryptCredentials({url:"https://example.invalid"},owner,provider);
+    await sql`INSERT INTO notification_channels(chat_id,provider,credentials,credential_hash,target_id,revision)
+      VALUES(${owner},${provider},${sealed},'fixture',${target},'revision')`;
+  }
+  for (let i=0;i<2;i++) await syncDeviceChannels(request(null,cookie),"123");
+  const rows = await sql`SELECT chat_id,provider FROM notification_channels ORDER BY id`;
+  assert.deepEqual(rows.map(row=>[row.chat_id,row.provider]), [
+    ["123","bark"],["-10","bark"],["-10","discord"],["-10","discord"],["123","feishu"]]);
 });

@@ -60,3 +60,8 @@ export async function readNotificationInput(request: Request, maxBytes = 4096): 
     reader.releaseLock();
   }
 }
+
+export function logoutCookies(request: Request) {
+  return [notificationCookie(request, "session", "", 0), notificationCookie(request, "login", "", 0),
+    privateCookie(request, "pw_follow_session", "", 0), privateCookie(request, "pw_follow_binding", "", 0)];
+}

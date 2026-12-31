@@ -1,16 +1,17 @@
+import { telegramNames } from "../account.ts";
 import { cooldownSeconds } from "../notifications/policy.ts";
 import { siteName } from "../site-config.ts";
 import { number } from "../numbers.ts";
 import { telegramConversion } from "../analytics/server.ts";
 import { requireD1, statement as st } from "../d1.ts";
-import { authorizeFollowBinding, prepareFollowConfirmation } from "../follows/identity.ts";
+import { authorizeFollowBinding, prepareFollowConfirmation, telegramUser } from "../follows/identity.ts";
 import { authorizeNotificationLogin } from "../notifications/auth.ts";
 import { telegramCommands } from "./commands.ts";
 import { answerInlineQuery } from "./inline.ts";
 import { allTradersTarget, appLink, deepLink, subscriptionTargetIds, subscriptionTargets, targetById, targetLink } from "./targets.ts";
 
 type Chat = { id?: number; type?: string };
-type User = { id?: number; username?: string; is_bot?: boolean };
+type User = { id?: number; username?: string; first_name?: string; is_bot?: boolean };
 export type Update = { update_id?: number; message?: { chat?: Chat; from?: User; text?: string };
   inline_query?: Parameters<typeof answerInlineQuery>[0];
   callback_query?: { id?: string; from?: User; data?: string; message?: { chat?: Chat } } };
@@ -33,12 +34,15 @@ export async function processUpdate(update: Update) {
   if (!Number.isSafeInteger(update.update_id)) return {};
   if (update.inline_query) return { reply: await answerInlineQuery(update.inline_query) };
   const cb = update.callback_query, chat = cb ? cb.message?.chat : update.message?.chat, from = cb ? cb.from : update.message?.from;
-  if (chat?.type !== "private" || !Number.isSafeInteger(chat.id) ||
+  if (chat?.type !== "private" || !Number.isSafeInteger(chat.id) || chat.id! <= 0 ||
     !from || from.is_bot || from.id !== chat.id || (cb && typeof cb.id !== "string")) return {};
   const input = cb?.data ?? update.message?.text;
   const textInput = typeof input === "string" ? input.slice(0,220).trim() : "";
   const id = String(chat.id);
+  const { username } = telegramNames(from.username, from.first_name);
+  const profile = () => telegramUser(id, from.username, from.first_name, undefined, String(update.update_id));
   if (!cb && textInput === "/start from_channel") {
+    await requireD1().batch([profile(), st`UPDATE telegram_subscribers SET is_active=1 WHERE chat_id=${id}`]);
     const buttons = subscriptionTargets.flatMap(({ slug, name }) => {
       const url = deepLink(slug);
       return url ? [{ text: name, url }] : [];
@@ -52,20 +56,21 @@ export async function processUpdate(update: Update) {
   if (followBinding && chat.id! > 0) {
     const pending = await prepareFollowConfirmation(followBinding[1], id);
     return { reply: { method: "sendMessage", chat_id: id, text: pending ?
-      `确认码 ${pending.code}。确认后，发起操作的浏览器可以访问此 Telegram 账号的模拟跟单记录。请只确认自己从「我的跟单」网页发起、且确认码一致的请求。` :
-      "此绑定链接已失效。请从自己的跟单页面重新发起绑定。", ...(pending ? {
+      `确认码 ${pending.code}。确认后，发起登录的浏览器可以管理你的通知渠道和模拟跟单。仅当你本人正在网站登录且两边确认码一致时，才点确认。` :
+      "此链接已失效。请从网站重新发起登录。", ...(pending ? {
         reply_markup: { inline_keyboard: [[{ text: "确认绑定或找回", callback_data: pending.callback }]] },
       } : {}) } };
   }
   const followConfirmation = cb && /^fbind_([\w-]{32})\.([\w-]{22})$/.exec(textInput);
   if (cb && followConfirmation && chat.id! > 0) {
-    const result = await authorizeFollowBinding(followConfirmation[1], followConfirmation[2], id, from.username);
+    const result = await authorizeFollowBinding(followConfirmation[1], followConfirmation[2], id, from.username, from.first_name);
     return { reply: { method: "answerCallbackQuery", callback_query_id: cb.id, show_alert: true, text: result ?
-      "跟单账号已关联。回到发起绑定的网页，即可查看记录。" : "此授权已失效。请从自己的跟单页面重新发起绑定。" } };
+      "已确认登录。回到原浏览器即可管理通知和跟单。" : "此授权已失效。请从网站重新发起登录。" } };
   }
   const login = !cb && /^\/start\s+hooks_([\w-]{1,58})$/.exec(textInput);
   if (login && chat.id! > 0) {
     const authorized = await authorizeNotificationLogin(login[1], id);
+    if (authorized) await requireD1().query(profile());
     return { reply: { method: "sendMessage", chat_id: id, text: authorized ?
       "已授权。请回到原来的网页，点击「完成授权，继续」。" : "这次授权已失效。请在网站重新生成登录链接。" } };
   }
@@ -73,7 +78,6 @@ export async function processUpdate(update: Update) {
   const { cmd, target, threshold } = parseAction(tagged ? "/start sub_"+tagged[1] : textInput, Boolean(cb));
   const targetId = target?.slug ?? "";
   const mode = cmd === "open_notif" ? "all" : cmd === "close_notif" ? "off" : null;
-  const username = typeof from.username === "string" ? from.username.slice(0,64) : null;
   const sqlite = requireD1();
   const updateId = String(update.update_id);
   const queries = [
@@ -95,7 +99,7 @@ export async function processUpdate(update: Update) {
       AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})`);
   if (cmd === "threshold") queries.push(st`UPDATE trader_subscriptions SET min_change_pct=${String(threshold)} WHERE chat_id=${id}
       AND target_id=${targetId} AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId})`);
-  queries.push(st`INSERT INTO telegram_updates(update_id) VALUES (${updateId}) ON CONFLICT DO NOTHING RETURNING update_id`,
+  queries.push(profile(), st`INSERT INTO telegram_updates(update_id) VALUES (${updateId}) ON CONFLICT DO NOTHING RETURNING update_id`,
     st`SELECT u.notification_mode,s.target_id,s.min_change_pct,s.cooldown_minutes FROM telegram_subscribers u
         LEFT JOIN trader_subscriptions s ON s.chat_id=u.chat_id AND s.target_id IN (SELECT value FROM json_each(${JSON.stringify(subscriptionTargetIds)}))
         WHERE u.chat_id=${id} ORDER BY s.created_at,s.id`);

@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { siteUrl } from "../lib/site";
 import { ReportProvider } from "./report-button";
 import { LanguageProvider } from "./language";
+import { AccountProvider } from "./account-context";
 import "./globals.css";
+import "./account.css";
 import "./usage.css";
 import "./mobile.css";
 import "./select.css";
@@ -25,7 +27,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={process.env.NEXT_PUBLIC_COMPACT_MOBILE === "off" ? undefined : "mobile-ui"}>
         <LanguageProvider>
           <AnalyticsPreferences enabled={process.env.NEXT_PUBLIC_CF_SITE==="1" && process.env.PRODUCT_ANALYTICS!=="off"}>
-            <ReportProvider>{children}</ReportProvider>
+            <AccountProvider><ReportProvider>{children}</ReportProvider></AccountProvider>
           </AnalyticsPreferences>
         </LanguageProvider>
       </body>

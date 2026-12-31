@@ -8,6 +8,7 @@ import { pageHref, siteName } from "../lib/site";
 import { PrivacyButton } from "./analytics-preferences";
 import { OriginLink } from "./feed-ui";
 import { LanguageSwitch, useLanguage } from "./language";
+import { AccountDot, DesktopAccount, MobileAccount } from "./account-menu";
 import { MobileNav } from "./mobile-nav";
 import { SupportButton } from "./support";
 import { VisitNotifications, type VisitFeed } from "./return-visit";
@@ -38,6 +39,24 @@ export function SiteFooter({ account }: { account?: string }) {
   </footer>;
 }
 
+export function MobileMore({ view }: { view?: DashboardView }) {
+  const { t } = useLanguage();
+  return <div className="mobile-more">
+    <button className="more-trigger" type="button" popoverTarget="more-menu">
+      {t("更多")}{view !== "admin" && <AccountDot />} <ChevronDown size={14} aria-hidden="true" />
+    </button>
+    <nav id="more-menu" popover="auto" aria-label={t("更多")} onClick={event => {
+      if (event.target instanceof Element && event.currentTarget.contains(event.target) && event.target.closest("a, button")) event.currentTarget.hidePopover();
+    }}>
+      {view !== "admin" && <MobileAccount />}
+      <MenuLink href="/" current={view === "overview"}>{t(siteName + "首页")}</MenuLink>
+      <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
+      <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>
+      <SupportButton source="mobile_menu" />
+    </nav>
+  </div>;
+}
+
 export function DashboardLayout({ view, account, actions, children, visitFeed }: {
   view: DashboardView; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
 }) {
@@ -66,21 +85,10 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
 
     <main id="content" className="main" tabIndex={-1}>
       <header className="top-bar">
-        <div className="mobile-more">
-          <button className="more-trigger" type="button" popoverTarget="more-menu">
-            {t("更多")} <ChevronDown size={14} aria-hidden="true" />
-          </button>
-          <nav id="more-menu" popover="auto" aria-label={t("更多")} onClick={event => {
-            if (event.target instanceof Element && event.target.closest("a, button")) event.currentTarget.hidePopover();
-          }}>
-            <MenuLink href="/" current={view === "overview"}>{t(siteName + "首页")}</MenuLink>
-            <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
-            <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>
-            <SupportButton source="mobile_menu" />
-          </nav>
-        </div>
+        <MobileMore view={view} />
         <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider" aria-hidden="true">/</span><strong>{t(label)}</strong></div>
-        <div className="top-actions"><LanguageSwitch />{actions}{view !== "admin" && <VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} />}</div>
+        <div className="top-actions"><LanguageSwitch />{actions}{view !== "admin" && <>
+          <DesktopAccount /><VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} /></>}</div>
       </header>
 
       <div className={view === "activity" ? "content activity-content" : "content"}>

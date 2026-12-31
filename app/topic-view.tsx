@@ -1,5 +1,6 @@
 "use client";
-import { SiteFooter } from "./dashboard-layout";
+import { DesktopAccount } from "./account-menu";
+import { MobileMore, SiteFooter } from "./dashboard-layout";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,7 @@ export function TopicView({ topic, accounts }: { topic: Topic; accounts: TopicAc
     <title>{title + " | " + t(siteName)}</title>
     <header className="topic-top"><nav aria-label={t("主导航")}><Link href="/">{t(siteName)}</Link><span> / </span><Link href="/#topics">{t("持仓专题")}</Link><span> / </span>
       <Link prefetch={false} href={myFollowsPath}>{t("我的跟单")}</Link></nav>
-      <div className="top-actions"><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /><VisitNotifications /></div></header>
+      <div className="top-actions"><MobileMore /><LanguageSwitch /><Refresh busy={busy} onClick={() => start(() => router.refresh())} /><DesktopAccount /><VisitNotifications /></div></header>
     <section className="topic-intro"><h1>{title}</h1><p>{description}</p>{topic.kind !== "strategy" && <SubscribeLink targetId={topic.slug} />}</section>
     <TopicDetails topic={topic} accounts={accounts} />
     <TopicLinks />

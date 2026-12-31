@@ -338,9 +338,9 @@ test("forms, verification challenges and counts stay on the private Worker even 
     }
     return new Response("private", { headers: {"Set-Cookie":"__Host-pw_usage=; Max-Age=0; Secure; Path=/"} });
   });
-  for (const path of ["follow-account","simulated-follows","notifications","notifications/login","analytics",
+  for (const path of ["me","follow-account","simulated-follows","notifications","notifications/login","analytics",
     "position-follows","trader-requests","simulated-follows/counts"]) {
-    for (const method of path.endsWith("counts") ? ["GET"] : ["GET","POST"]) {
+    for (const method of path === "me" || path.endsWith("counts") ? ["GET"] : ["GET","POST"]) {
       const init = method === "POST" ? { method, body:"{}", headers:{origin:host} } : {};
       const call = fetch => send("/api/" + path, init, fetch ? { PRIVATE_API:{fetch} } : {});
       const result = await call(service);
@@ -351,7 +351,7 @@ test("forms, verification challenges and counts stay on the private Worker even 
       assert.equal((await call(() => { throw Error("interrupted"); })).status, 503);
     }
   }
-  assert.equal(service.mock.callCount(), 15);
+  assert.equal(service.mock.callCount(), 16);
   assert.equal(external.mock.callCount(), 0);
 });
 
@@ -643,8 +643,8 @@ test("rate limits are per path and IP, before both private writes and lifecycle 
   const keys = [];
   const fetch = t.mock.fn(() => new Response());
   const env = { PRIVATE_API: { fetch }, API_LIMIT: { limit({ key }) { keys.push(key); return { success:false }; } } };
-  for (const path of ["/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]) {
-    const method = path.endsWith("lifecycle") ? "GET" : "POST";
+  for (const path of ["/api/me", "/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]) {
+    const method = path === "/api/me" || path.endsWith("lifecycle") ? "GET" : "POST";
     const response = await send(path + "?id=ignore", { method, headers: { origin: host, "cf-connecting-ip": "192.0.2.1" } }, env);
     assert.equal(response.status, 429);
     assert.equal(response.headers.get("cache-control"), "private, no-store");

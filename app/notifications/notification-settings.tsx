@@ -6,7 +6,8 @@ import type { NotificationProvider as Provider, WebhookResult } from "../../lib/
 import { record, trackEvent, usageHeaders } from "../../lib/analytics/client";
 
 import { botLink, deepLink } from "../../lib/telegram/targets";
-import { Send, Check, Radio, MessagesSquare, Bot, ArrowUpRight } from "lucide-react";
+import { useAccount } from "../account-context";
+import { Check, Radio, MessagesSquare, Bot, ArrowUpRight } from "lucide-react";
 import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Topic } from "../../lib/topics";
@@ -24,7 +25,7 @@ const providers = {
 const services = Object.keys(providers) as Provider[];
 type Channel = { notifyLifecycle?: boolean; notifyPositionChange?: boolean; id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
   lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
-type Session = { signedIn: boolean; channels: Channel[]; loginPending?: boolean };
+type Session = { signedIn: boolean; channels: Channel[] };
 type Feedback = { text: readonly [string, string]; success?: boolean; saved?: boolean };
 
 const errors: Record<string, Feedback["text"]> = {
@@ -33,8 +34,6 @@ const errors: Record<string, Feedback["text"]> = {
   invalid_keyword: [`钉钉关键词请填写单行文本，最多 ${maxDingTalkKeywordLength} 个字符。`, `Use a single line of up to ${maxDingTalkKeywordLength} characters for the DingTalk keyword.`],
   invalid_origin: ["请从本站重新打开通知设置。", "Reopen notification settings from this site."],
   login_required: ["会话已变更，请允许本站使用 Cookie 并刷新。", "Session changed. Allow cookies for this site and refresh."],
-  login_pending: ["请先在 Telegram 机器人里点「开始」，再回来继续。", "Tap Start in Telegram, then return here to continue."],
-  login_expired: ["授权已过期，请重新生成链接。", "Your sign-in link expired. Generate a new one."],
   channel_not_found: ["这个渠道已移除，请刷新后重试。", "This channel was removed. Refresh and try again."],
   test_rate_limited: ["测试发送过于频繁，请稍后重试。", "Please wait before sending another test."],
   service_unavailable: ["通知服务暂不可用，请稍后重试。", "Notifications are temporarily unavailable. Try again shortly."],
@@ -61,7 +60,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const [session, setSession] = useState<Session>();
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [loginUrl, setLoginUrl] = useState<string>();
+  const { refreshAccount, login, logout, sessionVersion } = useAccount();
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [provider, setProvider] = useState<Provider>("feishu");
@@ -76,7 +75,12 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const notice = useRef<HTMLParagraphElement>(null);
   const busy = useRef(false);
 
+  useEffect(() => { setFeedback(undefined); }, [sessionVersion]);
+
   useEffect(() => {
+    setSession(undefined);
+    setLoadError(false);
+    clearCredentials();
     const controller = new AbortController();
     fetch(path, { cache: "no-store", signal: controller.signal })
       .then(response => {
@@ -91,7 +95,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
       })
       .catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
-  }, [loadAttempt]);
+  }, [loadAttempt, sessionVersion]);
 
   useEffect(() => {
     if (feedback) notice.current?.focus();
@@ -132,7 +136,6 @@ export default function NotificationSettings({ targets, initial }: { targets: re
       const code = result?.error;
       if (code === "login_required" || code === "login_expired") {
         clearCredentials();
-        setLoginUrl(undefined);
         setSession(undefined);
         setLoadAttempt(value => value + 1);
       }
@@ -143,23 +146,6 @@ export default function NotificationSettings({ targets, initial }: { targets: re
       busy.current = false;
       setPending(false);
     }
-  }
-
-  async function startLogin() {
-    const result = await request<{ url: string }>(path + "/login", { action: "start" });
-    if (result?.url) {
-      setLoginUrl(result.url);
-      setSession(current => current && { ...current, loginPending: true });
-    }
-  }
-
-  async function finishLogin() {
-    const result = await request<{ signedIn: boolean }>(path + "/login", { action: "finish" });
-    if (!result?.signedIn) return;
-    setLoginUrl(undefined);
-    setSession(undefined);
-    setLoadAttempt(value => value + 1);
-    setFeedback({ text: ["登录成功。", "You’re signed in."], success: true });
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -179,6 +165,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     if (!result) return;
     edit(provider, result);
     setSession(result);
+    void refreshAccount();
     setFeedback({ text: ["通知设置已保存。", "Notification settings saved."], success: true, saved: true });
   }
 
@@ -186,6 +173,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     const result = await request<Session>(path, { action: "remove", id });
     if (!result) return;
     setSession(result);
+    void refreshAccount();
     if (existing?.id === id) edit(provider, result);
     setConfirmRemoval(undefined);
     setFeedback({ text: ["渠道已移除。", "Channel removed."], success: true });
@@ -197,16 +185,6 @@ export default function NotificationSettings({ targets, initial }: { targets: re
     if (label && Object.hasOwn(testLabels, label)) {
       setFeedback({ text: testLabels[label], success: label === "sent" });
     }
-  }
-
-  async function logout() {
-    const result = await request<Session>(path, { action: "logout" });
-    if (!result) return;
-    clearCredentials();
-    setConfirmRemoval(undefined);
-    setSession(undefined);
-    setLoadAttempt(value => value + 1);
-    setFeedback({ text: ["已返回本浏览器的订阅。", "Back to browser subscriptions."], success: true });
   }
 
   const existing = session?.channels.find(channel => channel.provider === provider);
@@ -335,7 +313,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
         <section className="panel notification-panel" aria-labelledby="notification-channels-title">
           <div className="notification-panel-title">
             <h2 id="notification-channels-title">{say("我的订阅", "My subscriptions")}</h2>
-            {session.signedIn && <button type="button" className="notification-text" disabled={pending} onClick={() => void logout()}>{say("退出登录", "Sign out")}</button>}
+            {session.signedIn && <button type="button" className="notification-text" disabled={pending} onClick={() => logout().catch(() => setFeedback({ text: errors.service_unavailable }))}>{t("退出登录")}</button>}
           </div>
           <p className="notification-scope">{session.signedIn
             ? say("正在管理 Telegram 账号下的订阅。", "Managing your Telegram account subscriptions.")
@@ -371,19 +349,8 @@ export default function NotificationSettings({ targets, initial }: { targets: re
             </li>;
           })}</ul> : <p className="notification-empty">{say("还没有订阅。保存渠道后可发送测试通知。", "No subscriptions yet. Save a channel to send a test.")}</p>}
           {!session.signedIn && <div className="notification-login">
-            <h3>{say("已有 Telegram 账号", "Existing Telegram account")}</h3>
-            <p>{session.loginPending
-              ? say("在 Telegram 机器人里点「开始」授权，再回到这个浏览器继续。", "Tap Start in Telegram to authorize, then return to this browser.")
-              : say("登录后可管理原有账号的渠道，退出后可回到本浏览器的订阅。", "Sign in to manage your existing channels. Sign out to return to browser subscriptions.")}</p>
-            <div className="notification-actions">
-              {loginUrl ? <a className="button notification-primary" href={loginUrl} target="_blank" rel="noopener noreferrer">
-                <Send size={16} aria-hidden="true" />{say("打开 Telegram", "Open Telegram")}
-              </a> : <button type="button" className="button"
-                disabled={pending} onClick={() => void startLogin()}>{session.loginPending ? say("重新获取授权链接", "Get a new sign-in link") : say("Telegram 登录", "Sign in with Telegram")}</button>}
-              {session.loginPending && <button type="button" className="button" disabled={pending} onClick={() => void finishLogin()}>
-                {say("完成授权，继续", "Finish sign-in")}
-              </button>}
-            </div>
+            <p>{t("登录后可跨设备管理通知和跟单。")}</p>
+            <button type="button" className="button" disabled={pending} onClick={login}>{t("用 Telegram 登录并同步云端")}</button>
           </div>}
         </section>}
       </div>

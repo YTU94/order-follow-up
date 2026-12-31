@@ -26,6 +26,14 @@ npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.
 
 按信号后下一整分钟的币安标记开盘价入场，4、12、24 小时分别取期末收盘价，做空将标的收益取反，均按 1 倍且未扣成本。每个期限独立统计已取得收益的样本，收益大于零计胜。另按 24 小时内的分钟高低点记录原始 TP 和 SL 各自首次触价，不提前结束固定期限观察。入场前已越过的水平排除，同分钟双触不判先后。首次入场后通常每 5 分钟更新，到期即时检查。缺线从断点重试，入场 48 小时后仍缺失标为 incomplete。已确认的结果保留，未观测的收益保持空值。
 
+## Telegram 账号资料
+
+网站顶部和移动端「更多」通过只读 `GET /api/me` 显示账号。无身份 Cookie 时不访问 D1。通知渠道按服务商去重，专题不含全量推送标记，跟单仅统计 OPEN。新登录沿用双端确认的 `bind` 与 `bind-status`，成功后以同一 HttpOnly 跟单会话管理通知和跟单。旧通知会话仍可使用。游客渠道在确认后按新归属重新加密，若云端已有同类渠道，保留原本机渠道。退出只清会话与本机恢复凭据，保留设备 Cookie 及云端数据。
+
+1. 核对 D1 绑定和 Private 版本，记录恢复点。新库使用 `schema.sql`。旧库执行 `node cloudflare/database/account-identity.mjs --remote`。脚本读取 `PRAGMA table_info(users)`，只执行 [增量 SQL](account-identity.sql) 中缺失的列，支持重复执行。两列允许 NULL，原账号下次与机器人交互时补齐。
+2. 先发布 `cloudflare/private/wrangler.jsonc`，保留既有变量、密钥、绑定和分钟定时器。新增 SQL 只在 Private 通过 D1_DB 执行，不授予 ArchiveReader、CollectorStore 新权限。用 `node cloudflare/database/statements.mjs` 核对哈希清单。
+3. 合并主干自动发布 Site，检查 `/api/me` 未登录响应无 Set-Cookie、使用 private, no-store，运行 `node scripts/verify-live.mjs site d1`。回退时先回退 Site，再回退 Private，保留两列和用户数据。
+
 ## 正式发布步骤
 
 现有 D1 使用 `event-page-indexes.sql` 补齐事件类型、平仓及变动分页索引。执行 `npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/event-page-indexes.sql` 后，先发布兼容旧查询的私有 Worker，再发布依赖新查询的网页 Worker。新库的 `schema.sql` 已包含这些索引。

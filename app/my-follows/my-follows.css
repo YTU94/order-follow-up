@@ -28,11 +28,7 @@
 .follow-binding { display: grid; justify-items: start; gap: 6px; }
 .follow-binding .follow-hint, .follow-binding .follow-error { margin: 0; }
 .follow-connect > .follow-hint { margin-bottom: 6px; }
-.follow-bind-button, .follow-open-telegram { display: inline-flex; align-items: center; gap: 6px; }
-.follow-pairing { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
-.follow-pairing p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
-.follow-pairing-code { letter-spacing: .12em; font-variant-numeric: tabular-nums; }
-.follow-pairing .follow-hint { flex-basis: 100%; }
+.follow-bind-button { display: inline-flex; align-items: center; gap: 6px; }
 .follow-advanced { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--text-sm); }
 .follow-advanced summary { cursor: pointer; width: fit-content; }
 .follow-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }

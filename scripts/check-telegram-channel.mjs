@@ -1,3 +1,4 @@
+import { testD1 } from "./d1-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -72,7 +73,7 @@ test("opt-in, channel id, daily Beijing schedule and dry-run", () => {
   assert.ok(preview.every(p => p.text.startsWith("【模拟测试】") && p.reply_markup.inline_keyboard.flat().length === 2));
 });
 
-test("private channel referral opens existing target links without changing group behavior", async () => {
+testD1("private channel referral opens existing target links without changing group behavior", async () => {
   const update = type => ({ update_id: 101, message: { chat: { id: 11, type }, from: { id: 11 }, text: "/start from_channel" } });
   assert.deepEqual(await processUpdate(update("group")), {});
   const buttons = (await processUpdate(update("private"))).reply.reply_markup.inline_keyboard.flat();
