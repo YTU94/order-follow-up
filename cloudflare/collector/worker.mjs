@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { channels, profiles, starChannel, xChannel } from "../../lib/catalog.ts";
 import { d1, statement as st } from "../../lib/d1.ts";
-import { hasChanges, hasHistory } from "../../lib/site.ts";
+import { defaultProfile, hasChanges, hasHistory } from "../../lib/site.ts";
 import { traderProgress } from "../../lib/trader-archive.ts";
 import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshBinancePublic, refreshXActivity } from "../../lib/upstream.ts";
@@ -44,15 +44,14 @@ export class Collector extends WorkerEntrypoint {
     return useDatabase(this.env, () => scope.run(new Map(), () => runJob(job, slot, async () => {
       if (job === "consensus") return trackConsensus(this.env, slot);
       if (job === "preflight") {
-        const okx = profiles.find(p => p.key === "aoying-okx");
         const [current, history, previous, telegram] = await Promise.all([
-          collectPositions(okx, "current"), collectPositions(okx, "history"), traderProgress(okx),
+          collectPositions(defaultProfile, "current"), collectPositions(defaultProfile, "history"), traderProgress(defaultProfile),
           this.env.PRIVATE_API.checkTelegram().catch(() => "private_rpc_failed"),
         ]);
         if (telegram !== true) return telegram || "telegram_failed";
         if (!previous) return "missing_baseline";
-        if (current.state !== "fresh") return "okx_current_failed";
-        return history.state === "fresh" ? "fresh" : "okx_history_failed";
+        if (current.state !== "fresh") return "current_failed";
+        return history.state === "fresh" ? "fresh" : "history_failed";
       }
       if (job === "x" || job === "btc7875") return (await refreshXActivity(job === "x" ? xChannel : starChannel)).state;
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);

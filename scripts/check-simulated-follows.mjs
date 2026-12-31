@@ -1,13 +1,13 @@
+import { addOkx } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET, POST } from "../app/api/simulated-follows/route.ts";
-import { profiles } from "../lib/catalog.ts";
 import { followMarks, simulatedEntry } from "../lib/follows/market.ts";
 import { markForFollow, simulatedPnl } from "../lib/follows/quotes.ts";
 import { followInstrument, followTarget } from "../lib/position-follow.ts";
 import { myFollowsHref, myFollowsPath } from "../lib/site.ts";
 
-const trader = profiles.find(profile => profile.key === "aoying-okx");
+const trader = addOkx();
 const updatedAt = "2026-12-14T06:00:00Z";
 const now = Date.parse(updatedAt) + 60_000;
 const position = { instrument: "BTCUSDT", side: "long", quantity: 15, openedAt: 1700000000000, closedAt: null, entry: 99, price: 110 };

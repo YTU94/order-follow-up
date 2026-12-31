@@ -1,3 +1,4 @@
+import { addOkx } from "../../scripts/okx-fixture.mjs";
 import { siteUrl } from "../../lib/site-config.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -426,6 +427,7 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
     for (const job of ["telegram","btc7875"]) assert.equal(rows.includes(job), slot === 1);
     for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
   }
+  addOkx(t);
   await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner) VALUES ('consensus','cloudflare'),('aoying-okx','cloudflare')`);
   const calls = [], extra = Promise.withResolvers();
   const ctx = {exports:{Collector:{async execute(job, slot, retry, primaryDone) {
@@ -512,7 +514,7 @@ test("admin health reads only keyed feeds, the job list and the write gate, and 
   let clock = now;
   t.mock.method(Date,"now",()=>clock);
   const health = await adminHealth(sql,env,true);
-  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error","error","error"]);
+  assert.deepEqual(health.accounts.map(a=>a.status),["ok","warn","warn","error","ok","ok","error","error"]);
   assert.equal(health.accounts[0].openPositionCount,1);
   assert.equal(health.accounts[6].openPositionCount,null);
   assert.equal(health.accounts[3].lagSeconds,601);
@@ -747,7 +749,7 @@ test("an OKX commit immediately dispatches through the private binding and an un
   const { Collector } = await import("../collector/worker.mjs");
   const { default: Private, Sender } = await import("../private/worker.mjs");
   const { collectTrader } = await import("../../lib/trader-collector.ts");
-  const profile = profiles.find(p => p.key === "aoying-okx");
+  const profile = addOkx(t);
   const chat = "981002", key = profile.key, created = dbTime(-60000);
   const settings = { webhook: "https://oapi.dingtalk.com/robot/send?access_token=" + "a".repeat(64), keyword:"DT",thresholdPct:5 };
   const env = { PRIVATE_MODE:"production", D1_DB:binding, CRON_SECRET:"fixture",
@@ -823,7 +825,7 @@ test("an OKX commit immediately dispatches through the private binding and an un
     },
     batch: list => { writes.push([elapsed,"batch"]); return store.batch(list); },
   };
-  Object.assign(collector.env,JSON.parse(readFileSync(new URL("../collector/wrangler.jsonc",import.meta.url),"utf8")).vars);
+  Object.assign(collector.env, { FAST_POSITION_ACCOUNTS:key, FAST_POSITION_SECONDS:"20" });
   assert.equal(await collector.execute(key,Math.round(clock/60000)),"fresh");
   assert.deepEqual(delays,[20000,20000]);
   assert.deepEqual(requests,[0,20000,40000]);

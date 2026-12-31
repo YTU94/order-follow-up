@@ -22,6 +22,14 @@ export function routeResponse(request: Request, url: URL, indexKey?: string, red
     url.protocol = "https:";
     return Response.redirect(url.href, 308);
   }
+  const retiredAccount = (path === "/" || path === "/history") && url.searchParams.getAll("account").join() === "aoying-okx";
+  if (retiredAccount || (path === "/trader/aoying" && url.searchParams.getAll("platform").join() === "okx")) {
+    const target = new URL(path === "/history" ? "/history" : "/trader/aoying", url);
+    for (const key of ["tab", "symbol"]) {
+      for (const value of url.searchParams.getAll(key)) target.searchParams.append(key, value);
+    }
+    return Response.redirect(target, 301);
+  }
   if (redirectAccount && isPage(path)) {
     const destination = legacyTraderUrl(url);
     if (destination) return Response.redirect(destination, 301);

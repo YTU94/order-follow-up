@@ -1,3 +1,4 @@
+import { addOkx } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { testD1 } from "./d1-fixture.mjs";
 import { allTradersTarget, deepLink, targetById, appLink } from "../lib/telegram/targets.ts";
@@ -38,7 +39,7 @@ const legacy = messageFor({ ...changes[0], position: undefined, targetName: "<tr
 assert.match(legacy.text, /【&lt;trader&gt;】.*【详情】<\/b>&lt;unsafe&gt; &amp;/s);
 assert.ok(legacy.reply_markup.inline_keyboard[0][0].url.endsWith("/trader/aoying"));
 
-const okx = profiles.find(p => p.key === "aoying-okx");
+const okx = addOkx();
 const source = "OKX 公开接口";
 const row = { id: "1", instrument: "ETH-USDT-SWAP", side: "short", unit: "张", quantity: 125,
   currency: "USDT", leverage: 10, entry: 3200, price: 3290, margin: 400, pnl: -112.5, roi: -.28125,

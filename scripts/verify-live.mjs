@@ -228,8 +228,8 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity', '/history?account=aoying-okx',
-  '/history?account=aoying-okx&tab=trades', '/history?account=liuyuan&tab=changes']) {
+for (const path of ['/sources', '/activity', '/history?account=aoying-binance',
+  '/history?account=aoying-binance&tab=trades', '/history?account=liuyuan&tab=changes']) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();

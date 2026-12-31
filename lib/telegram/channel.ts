@@ -239,6 +239,10 @@ export async function channelTick(settings: Settings, scheduledTime: number, now
     await save(true);
     return;
   }
+  for (const [scope, item] of Object.entries(state.pending)) {
+    const account = item.event?.traderId;
+    if (account && !profiles.some(p => p.key === account)) delete state.pending[scope];
+  }
   const priorAccounts = { ...state.accounts };
   const changes: Diff[] = diffs ?? (await sql.query(st`SELECT packet FROM watch_feed WHERE feed_key GLOB 'job/position-diff/*'
     ORDER BY collected_at LIMIT 20`)).map(item => d1Json(item.packet));

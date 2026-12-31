@@ -1,3 +1,4 @@
+import { addOkx, okxSchema } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { testD1 } from "./d1-fixture.mjs";
@@ -13,6 +14,7 @@ import { renderReport } from "../lib/report-image.ts";
 import { english } from "../lib/english.ts";
 import { binanceReplaySource } from "../lib/model.ts";
 
+addOkx();
 const now = Date.parse("2026-12-13T23:35:00Z");
 const midnight = Date.parse("2026-12-13T16:00:00Z");
 const iso = at => new Date(at).toISOString();
@@ -388,14 +390,13 @@ test("few losses trigger a bounded hard stop without inventing missing targets o
 
 test("archive to strategy card uses public settlements once, keeps yesterday independent and returns no raw history", async t => {
   const { DatabaseSync } = await import("node:sqlite");
-  const { readFileSync } = await import("node:fs");
   const { withD1, d1Timestamp } = await import("../lib/d1.ts");
   const { archiveReader } = await import("../lib/d1-public.ts");
   const { binancePeriods, tradeBookKey } = await import("../lib/copy-trades.ts");
   const { marketJson } = await import("../lib/market-storage.ts");
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
-  db.exec(readFileSync(new URL("../cloudflare/database/schema.sql", import.meta.url), "utf8"));
+  db.exec(okxSchema());
   const client = archiveReader({ async query({ text, params }) { return db.prepare(text).all(...params); } });
   const time = Date.now(), end = beijingMidnight(time);
   const feed = db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)");

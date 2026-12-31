@@ -1,3 +1,4 @@
+import { addOkx } from "./okx-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { testD1 } from "./d1-fixture.mjs";
@@ -7,6 +8,7 @@ import { GET, POST } from "../app/api/position-follows/route.ts";
 import { followTarget, signFollowRequests } from "../lib/position-follow.ts";
 
 testD1("save only authorized matches of a current trader position", async (t, { db, feed }) => {
+  addOkx(t);
   process.env.CRON_SECRET = "follow-fixture";
   t.after(() => {
     delete process.env.CRON_SECRET;

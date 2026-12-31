@@ -1,9 +1,8 @@
 import { decimal, timeMs, type Feed, type Position } from "./model.ts";
 
-export const accountCode = "10D55B51A3A16F9D";
 export const okxPaths = { current: "public-current-subpositions", history: "public-subpositions-history" };
 
-export function positionsFromOkx(payload: unknown, feed: Feed, code = accountCode): Position[] {
+export function positionsFromOkx(payload: unknown, feed: Feed, code: string): Position[] {
   const body = payload as { code?: string; data?: unknown[] } | null;
   if (body?.code !== "0" || !Array.isArray(body.data) || body.data.length > 100) throw new Error("Invalid OKX response");
 

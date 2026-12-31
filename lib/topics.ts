@@ -29,9 +29,9 @@ export const traderIntros: Readonly<Record<string, TraderIntro | undefined>> = {
     coverage: replayCoverage,
   },
   aoying: {
-    summary: "查看熬鹰资本（@thankUcrypto）在币安和 OKX 的最新持仓与加减仓变化，对照多空共识。",
+    summary: "查看熬鹰资本（@thankUcrypto）在币安的最新持仓与加减仓变化，对照多空共识。",
     trading: "熬鹰的币安组合标有 TradFi，简介中提到使用较高杠杆。",
-    coverage: "币安平仓以公开交易信号为主。OKX 优先读取交易所公开带单记录，监测数据单独标注来源。",
+    coverage: "币安平仓以公开交易信号为主，监测数据单独标注来源。",
   },
   btc_xingchen: {
     summary: "查看 btc星辰的最新持仓，结合多空共识跟踪加减仓变化。",

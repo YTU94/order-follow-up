@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { accountCode, positionsFromOkx } from "../lib/okx.ts";
+import { positionsFromOkx } from "../lib/okx.ts";
 
+const accountCode = "0123456789ABCDEF";
 const row = {
   subPosId: "649582930998104064", uniqueCode: accountCode, ccy: "USDT", instId: "ETH-USDT-SWAP",
   tpTriggerPx: "1980.45", slTriggerPx: "2100", subPos: "-4", posSide: "net", upl: "-0.12", margin: "", openAvgPx: "2029.13", markPx: "2027.31",
   openTime: "1701144639417", pnl: "0.35", pnlRatio: "0.05", closeAvgPx: "2001.2", closeTime: "1701145659000",
 };
 const payload = { code: "0", data: [row, row] };
-const [current] = positionsFromOkx(payload, "current");
-assert.equal(positionsFromOkx(payload, "current").length, 1);
+const [current] = positionsFromOkx(payload, "current", accountCode);
+assert.equal(positionsFromOkx(payload, "current", accountCode).length, 1);
 assert.equal(current.id, row.subPosId);
 assert.equal(current.side, "short");
 assert.equal(current.quantity, 4);
@@ -16,13 +17,13 @@ assert.equal(current.margin, null);
 assert.equal(current.pnl, -0.12);
 assert.equal(current.closedAt, null);
 assert.deepEqual([current.takeProfitPrice, current.stopLossPrice], [1980.45, 2100]);
-const [history] = positionsFromOkx(payload, "history");
+const [history] = positionsFromOkx(payload, "history", accountCode);
 assert.equal(history.price, 2001.2);
 assert.equal(history.pnl, 0.35);
 assert.equal(history.closedAt, 1701145659000);
-assert.deepEqual(positionsFromOkx({ code: "0", data: [] }, "current"), []);
-assert.throws(() => positionsFromOkx({ code: "59269", data: [] }, "current"));
-assert.throws(() => positionsFromOkx({ code: "0", data: [{ ...row, uniqueCode: "different" }] }, "current"));
+assert.deepEqual(positionsFromOkx({ code: "0", data: [] }, "current", accountCode), []);
+assert.throws(() => positionsFromOkx({ code: "59269", data: [] }, "current", accountCode));
+assert.throws(() => positionsFromOkx({ code: "0", data: [{ ...row, uniqueCode: "different" }] }, "current", accountCode));
 console.log("OKX position checks passed");
 
 const { profiles, channels, legacyPositionChannel } = await import('../lib/catalog.ts');
@@ -333,7 +334,7 @@ try {
 }
 console.log("Shuangfantian public closes, orders, reconstructed positions and 30-day win counts checked.");
 
-assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-okx", "aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1", "xingchen_yiqin"]);
+assert.deepEqual(siteProfiles.map(p => p.key), ["aoying-binance", "btc_xingchen", "liuyuan", "chaodi_jiedao", "shuangfantian", "sky", "smartstar1", "xingchen_yiqin"]);
 const yiqin = siteProfiles.find(p => p.name === "星辰社区-意钦");
 assert.equal(yiqin.url, "https://www.binance.com/zh-CN/copy-trading/lead-details/4788776444236355328");
 assert.ok(yiqin.reconstructPositions && hasHistory(yiqin));
@@ -398,7 +399,7 @@ const btcTopic = findTopic(["watch", "btc"]);
 assert.ok(["BTCUSDT", "BTC-USDT-SWAP", "BTCUSDC"].every(instrument => matchesTopic(btcTopic, { instrument, side: null })));
 assert.equal(matchesTopic(btcTopic, { instrument: "WBTCUSDT", side: "long" }), false);
 assert.equal(matchesTopic(findTopic(["strategy", "short"]), { instrument: "ETHUSDT", side: null }), false);
-assert.deepEqual(topicProfiles(findTopic(["trader", "aoying"])).map(p => p.key).sort(), ["aoying-binance", "aoying-okx"]);
+assert.deepEqual(topicProfiles(findTopic(["trader", "aoying"])).map(p => p.key).sort(), ["aoying-binance"]);
 assert.equal(findTopic(["watch", "btc", "extra"]), undefined);
 assert.equal(findTopic(["trader", "unknown"]), undefined);
 console.log("Topic paths, exact asset matching, direction and account groups checked.");
