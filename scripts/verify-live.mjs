@@ -66,8 +66,16 @@ assert.equal(homepage.status, 200);
 const homeHtml = await homepage.text();
 function checkRefresh(html, path) {
   const bar = html.match(/<header class="top-bar">(.*?)<\/header>/s)?.[1] ?? "";
-  assert.match(bar, /<button [^>]*aria-label="手动刷新 · ([^"]+)"[^>]*>.*?\1<\/button>/s, path);
-  assert.doesNotMatch(bar, /class="status-dot"/, path);
+  assert.match(bar, /<button [^>]*aria-label="手动刷新 · ([^"]+)"[^>]*><span class="status-dot" aria-hidden="true"><\/span>.*?\1<\/button>/s, path);
+  assert.equal(bar.match(/class="status-dot"/g)?.length, 1, path);
+}
+function checkNavigation(html, path) {
+  for (const name of ["navigation", "mobile-nav"]) {
+    const nav = html.match(new RegExp('<nav class="' + name + '"[^>]*>(.*?)</nav>', "s"))?.[1];
+    const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
+    assert.equal(current?.length, 1, path + " " + name);
+    assert.ok(current[0].includes('href="' + path + '"'), path + " " + name);
+  }
 }
 async function checkOverview(response, html, profile, trader) {
   checkRefresh(html, profile.key);
@@ -203,10 +211,7 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
   const html = await response.text();
   checkMetadata(html, path);
   assert.match(html, /name="robots" content="noindex/);
-  const nav = html.match(/<nav class="navigation"[^>]*>(.*?)<\/nav>/s)?.[1];
-  const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
-  assert.equal(current?.length, 1, path);
-  assert.ok(current[0].includes(`href="${path}"`));
+  checkNavigation(html, path);
   assert.ok(html.includes(`<h1 id="title">${title}</h1>`));
   const footer = html.match(/<footer class="footer">(.*?)<\/footer>/s)?.[1] ?? '';
   assert.match(footer, /href="\/sources"/);
@@ -225,12 +230,7 @@ for (const path of ['/sources', '/activity', '/history?account=aoying-okx',
   if (path === '/activity') {
     assert.match(html, /aria-current="location"[^>]*>发言与仓位时间轴<.*?>公开频道</s);
     assert.doesNotMatch(html, /class="channel-strip"|交易员信号/);
-    for (const name of ["navigation", "mobile-nav"]) {
-      const nav = html.match(new RegExp(`<nav class="${name}"[^>]*>(.*?)</nav>`, "s"))?.[1];
-      const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
-      assert.equal(current?.length, 1, name);
-      assert.ok(current[0].includes('href="/activity"'), name);
-    }
+    checkNavigation(html, path);
   }
   if (path === '/sources') {
     assert.ok(html.includes('5108371059752839168'));
@@ -249,7 +249,7 @@ for (const path of ['/sources', '/activity', '/history?account=aoying-okx',
     const label = tab === 'trades' ? '最近交易' : tab === 'changes' ? '仓位变动' : '平仓记录';
     assert.equal(html.match(/<a [^>]*aria-current="location"[^>]*>([^<]+)<\/a>/)?.[1], label, path);
     assert.equal(html.includes('class="position-changes"'), Boolean(tab), path);
-    if (tab && !html.includes('class="changes-message" role="status"')) {
+    if (tab && !/class="(?:changes-message|list-skeleton)" role="status"/.test(html)) {
       const table = html.match(/<table\b[^>]*aria-label="(?:最新交易记录|仓位变动记录)"[\s\S]*?<\/table>/)?.[0];
       assert.ok(table?.includes(tab === 'trades' ? '>成交数量</th>' : '>仓位变化</th>'), path);
       assert.match(table, /<th scope="row">[\s\S]*?<time dateTime="/i, path);
