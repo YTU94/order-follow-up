@@ -6,7 +6,7 @@ import { traderProgress } from "../../lib/trader-archive.ts";
 import { collectTrader } from "../../lib/trader-collector.ts";
 import { archiveActivity, collectPositions, changeFeed, feedKeys, positionFeed, refreshBinancePublic, refreshXActivity } from "../../lib/upstream.ts";
 import { readArchiveReport, recordArchive } from "../../lib/production-health.ts";
-import { trimArchive } from "../../lib/archive.ts";
+import { readStored, trimArchive } from "../../lib/archive.ts";
 import { jobs, selectJobs, runJob, supplementOwned } from "./jobs.mjs";
 import { trackConsensus } from "./consensus.mjs";
 import { scope } from "./runtime.mjs";
@@ -54,6 +54,15 @@ export class Collector extends WorkerEntrypoint {
         return history.state === "fresh" ? "fresh" : "history_failed";
       }
       if (job === "x" || job === "btc7875") return (await refreshXActivity(job === "x" ? xChannel : starChannel)).state;
+      if (job === "chat") {
+        // Both first pages share one messages request in this job's cache scope.
+        const states = await Promise.all(channels.filter(c => c.kind === "chat").map(async channel => {
+          const reading = await archiveActivity(channel);
+          // storedFeed can return an upstream response when D1 failed to save it.
+          return reading.state === "fresh" ? (await readStored(feedKeys.activity(channel))).state : reading.state;
+        }));
+        return states.includes("unavailable") ? "unavailable" : states.every(s => s === "fresh") ? "fresh" : "stale";
+      }
       if (job === "telegram") return this.env.PRIVATE_API.poll(slot);
       if (job === "daily") {
         const day = new Date(slot * 60000).toISOString().slice(0, 10);
@@ -146,7 +155,7 @@ export default {
     const running = tasks.filter(t => t.job !== "consensus").map(({ job }) => {
       const first = consensus && fastInterval(env, job) ? Promise.withResolvers() : null;
       const task = ctx.exports.Collector.execute(job, slot, false, first ? () => first.resolve() : undefined);
-      primary.push(first ? Promise.race([task, first.promise]) : task);
+      if (job !== "chat") primary.push(first ? Promise.race([task, first.promise]) : task);
       return task;
     });
     if (consensus) {

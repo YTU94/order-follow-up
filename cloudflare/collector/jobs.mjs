@@ -6,7 +6,7 @@ export function jobs(time) {
   const slot = Math.floor(time / 60000);
   const due = profiles.map(p => p.key);
   const initial = ["preflight"];
-  if (slot % 2 === 0) due.push("x");
+  if (slot % 2 === 0) due.push("x", "chat");
   else due.push("btc7875", "telegram");
   if (slot % 1440 === 91) due.push("daily");
   if (slot % 1440 > 91 && slot % 1440 < 1439) initial.push("daily");

@@ -118,6 +118,7 @@ Collector 与 Private 可用 `BN_READER_URL` 指定完整的 HTTPS 端点，未�
 | 币安官方补充数据 | 按 `binance/<账户键>` 归属采集成交簿和官方组合。已交接的监测账户可使用 90 秒内的官方组合数据，只有主任务从仓位推导事件。[鎏渊](https://www.binance.com/zh-CN/copy-trading/lead-details/5108371059752839168) 可补用公域监测快照，[爽翻天](https://www.binance.com/zh-CN/copy-trading/lead-details/5170016259600335617) 的实时仓位如未公开，沿用 Sky 的成交推算口径。两户的近 30 天平仓胜率按币安仓位 ID 去重，以完整平仓中平仓盈亏大于零的笔数除以完整平仓数，持平计入分母。历史缺页或样本盈亏缺失时显示缺失标记，币安业绩栏的胜率另列。 |
 | 币安成交推算 | [Sky株式会社](https://www.binance.com/zh-CN/copy-trading/lead-details/4532994172262753536)（`sky`）、[智能操作星1号](https://www.binance.com/zh-CN/copy-trading/lead-details/4892870556182209281)（`smartstar1`）和[星辰社区-意钦](https://www.binance.com/zh-CN/copy-trading/lead-details/4788776444236355328)（`xingchen_yiqin`）由各自主任务通过独立读取服务获取公域组合。币安隐藏实时仓位时，按公开订单和仓位历史推算。按[冷启动规则](TRADER_ONBOARDING.md)区分成交可核、暂估和待核仓位。行情来自币安合约标记价。推算仓位仅作展示，正式已平仓记录按币安仓位 ID 去重归档。 |
 | X 和订阅 | 熬鹰 X 在偶数分钟运行，星辰 X 与通知任务在奇数分钟运行。网页展示与通知时间受公开来源更新和投递耗时影响。 |
+| 禁言群消息与熬鹰发言 | 偶数分钟由 Collector 的 `chat` 任务共用一次上游请求，分别更新 `activity/mute` 和 `activity/statements`。采集租约允许 90 秒后重取，网页按最近检查时间保鲜 165 秒，上游异常仍显示延迟或不可用。 |
 | 日归档 | 每天 UTC 01:31 执行。每条流保留当天首份新鲜快照，先到的延迟快照可被替换。按 UTC 日期保留 90 天。 |
 | 共识基准 | 北京时间午夜前最后一份有效快照存入 `watch_daily` 的 `consensus/close/<账户>`。任务检查距截止时间不足 6 分钟，监测快照不足 4 分钟，交易所快照不足 6 分钟。 |
 
@@ -129,6 +130,8 @@ Collector 与 Private 可用 `BN_READER_URL` 指定完整的 HTTPS 端点，未�
 - 首页和专题使用 1200 × 630 的分享图。改封面或增加交易员时核对 [Noto Sans SC 字体子集](app/fonts/)与[字体许可](app/fonts/OFL.txt)。战报二维码使用 `utm_medium=qr`，普通仓位和共识分别用 `position_card` 和 `consensus_report` 标识来源。
 
 ## 补录公开动态
+
+首次启用聊天动态时，先发布 Collector，再对正式 D1 执行 [enable-chat.sql](cloudflare/collector/enable-chat.sql)。重复执行保留已有归属和租约。连续两轮核对 `cf_jobs` 的 `chat` 状态、两条 `watch_feed.collected_at` 与正式站 `/api/activity?channel=mute`、`/api/activity?channel=statements` 的 `snapshot.checkedAt`。`updatedAt` 是上游同步时间，无新消息时可与检查时间不同。
 
 熬鹰（@thankUcrypto）在偶数分钟、星辰（@btc7875）在奇数分钟采集，沿用每分钟一次的 Cron。两者独立使用 D1 租约。生产首次启用时，发布采集器后在目标 D1 执行 [enable-x.sql](cloudflare/collector/enable-x.sql)，确认两次连续写入。网页依赖新增只读查询，先发布保留旧查询的私有 Worker 再合并网页改动。回退采集器时将新增的 btc7875 任务置为 hold，保留快照和历史记录。
 

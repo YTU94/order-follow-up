@@ -19,7 +19,9 @@ async function collectActivity(channel: ActivitySource, offset: number, signal?:
       if (key === "position") return json(original + messagesPath(key, offset, 1), 90, signal);
       throw error;
     });
-    return qwerActivity(payload, channel, offset);
+    const reading = qwerActivity(payload, channel, offset);
+    if (channel.kind === "chat" && reading.snapshot) reading.snapshot.checkedAt = new Date().toISOString();
+    return reading;
   } catch (error) {
     console.warn(`${key} activity: ${error instanceof Error ? error.message : "source read failed"}`);
     return { state: "unavailable", snapshot: null };
@@ -35,7 +37,7 @@ export async function refreshXActivity(channel: XChannel = xChannel) {
 
 export function archiveActivity(channel: ActivitySource) {
   if (channel.kind === "post") return refreshXActivity(channel);
-  return storedFeed(feedKeys.activity(channel), 110, () => collectActivity(channel, 0), {
+  return storedFeed(feedKeys.activity(channel), channel.kind === "chat" ? 90 : 110, () => collectActivity(channel, 0), {
     onSaved: channel.key === "statements" ? (current, last) => storeStatements(channel.key, current, last) : undefined,
   });
 }
@@ -72,7 +74,9 @@ export async function activityFeed(channel: ActivitySource, offset: number) {
   if (channel.kind === "post" && (process.env.CF_ARCHIVE_READER === "1" || d1())) return xPage(channel, offset);
   if (process.env.CF_ARCHIVE_READER === "1") {
     if (!offset) {
-      const saved = await readStored<ActivityReading>(feedKeys.activity(channel));
+      // The next two-minute poll must be able to claim the lease before the displayed sample expires.
+      const saved = await readStored<ActivityReading>(feedKeys.activity(channel), channel.kind === "chat" ? ({ snapshot }) =>
+        Date.now() - Date.parse(snapshot?.checkedAt ?? snapshot?.updatedAt ?? "") <= 165_000 : undefined);
       if (saved.snapshot) return saved;
     }
     // Both origin hosts share the same deadline on an archive miss.
