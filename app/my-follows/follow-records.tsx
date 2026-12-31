@@ -8,6 +8,7 @@ import { money, percent, valueText } from "../../lib/numbers";
 import type { Report } from "../../lib/report-image";
 import { myFollowsPath } from "../../lib/site";
 import { marketValue, timeText } from "../feed-ui";
+import { useAccount, useAccountName } from "../account-context";
 import { useLanguage } from "../language";
 import { ReportButton } from "../report-button";
 import { FollowBinding } from "./follow-editor";
@@ -16,6 +17,8 @@ import "./follow-records.css";
 
 export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedFollowWorkspace; marks: FollowMark[] }) {
   const { language, t } = useLanguage();
+  const { account } = useAccount();
+  const name = useAccountName();
   const text = (zh: string, en: string) => language === "en" ? en : zh;
   const [tab, setTab] = useState<SimulatedFollow["status"]>("OPEN");
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,7 +61,8 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
   return <section className="panel my-follows" id="my-follows" aria-labelledby="my-follows-title" aria-busy={workspace.loading || Boolean(busy)}>
     <div className="panel-heading my-follows-heading">
       <div><h2 id="my-follows-title">{title}</h2>
-        <p>{text("用公开标记价估算模拟盈亏。", "Simulated P&L uses public mark prices.")}</p>
+        <p>{account.user ? t("正在管理 {name}（Telegram）的云端跟单").replace("{name}", () => name)
+          : text("用公开标记价估算模拟盈亏。", "Simulated P&L uses public mark prices.")}</p>
       </div>
       <div className="my-follows-actions">
         <FollowBinding workspace={workspace} />
@@ -85,7 +89,7 @@ export function MySimulatedFollows({ workspace, marks }: { workspace: SimulatedF
             <strong>{follow.symbol}</strong>
             <span className={`direction ${follow.side}`}>{follow.side === "long" ? text("多", "Long") : text("空", "Short")}</span>
             <small>{[profile?.name, profile && t(profile.platform), timeText(open ? follow.createdAt : follow.closedAt, language)].filter(Boolean).join(" · ")}</small>
-            {open && follow.notifyOnExit && <small>{workspace.data.telegramActive ? text("已开启逃顶提醒", "Exit alerts enabled") : text("绑定 Telegram 后接收提醒", "Connect Telegram to receive alerts")}</small>}
+            {open && follow.notifyOnExit && <small>{account.user?.telegramActive ? text("已开启逃顶提醒", "Exit alerts enabled") : text("绑定 Telegram 后接收提醒", "Connect Telegram to receive alerts")}</small>}
           </div>
           <dl className="my-follow-values">
             <div><dt>{text("模拟本金", "Virtual margin")}</dt><dd>{marketValue(follow.virtualMargin)} U</dd></div>

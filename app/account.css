@@ -28,7 +28,7 @@
 .account-person, .account-card, .account-assets a, .account-health { display: flex; align-items: center; gap: 10px; }
 .account-person div, .account-card > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .account-person strong, .account-person small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-welcome h2 { overflow-wrap: anywhere; }
+.account-welcome h2, .notification-scope, .my-follows-heading p { overflow-wrap: anywhere; }
 .account-person strong { font-size: var(--text-base); }
 .account-card { width: 100%; padding: 12px; margin: 6px 0; border: 0; border-radius: 12px; background: var(--surface-subtle); text-align: start; color: var(--ink); }
 .account-card strong { max-width: 100%; font-size: var(--text-md); }

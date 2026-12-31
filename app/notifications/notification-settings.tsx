@@ -6,7 +6,7 @@ import type { NotificationProvider as Provider, WebhookResult } from "../../lib/
 import { record, trackEvent, usageHeaders } from "../../lib/analytics/client";
 
 import { botLink, deepLink } from "../../lib/telegram/targets";
-import { useAccount } from "../account-context";
+import { useAccount, useAccountName } from "../account-context";
 import { Check, Radio, MessagesSquare, Bot, ArrowUpRight } from "lucide-react";
 import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -23,7 +23,7 @@ const providers = {
   bark: { name: ["Bark", "Bark"], example: "https://api.day.app/…" },
 } as const satisfies Record<Provider, { name: readonly [string, string]; example: string }>;
 const services = Object.keys(providers) as Provider[];
-type Channel = { notifyLifecycle?: boolean; notifyPositionChange?: boolean; id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
+type Channel = { needsRepair?: boolean; notifyLifecycle?: boolean; notifyPositionChange?: boolean; id: string; provider: Provider; keyword?: string | null; targetIds: string[]; minChangePct: number;
   lastStatus: WebhookResult["status"] | null; lastStatusAt: string | null };
 type Session = { signedIn: boolean; channels: Channel[] };
 type Feedback = { text: readonly [string, string]; success?: boolean; saved?: boolean };
@@ -60,7 +60,8 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   const [session, setSession] = useState<Session>();
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const { refreshAccount, login, logout, sessionVersion } = useAccount();
+  const { account, refreshAccount, login, logout, sessionVersion } = useAccount();
+  const name = useAccountName();
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [provider, setProvider] = useState<Provider>("feishu");
@@ -188,7 +189,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
   }
 
   const existing = session?.channels.find(channel => channel.provider === provider);
-  const needsAddress = !existing || existing.keyword === null;
+  const needsAddress = !existing || existing.needsRepair || existing.keyword === null;
 
   const byAsset = assets.some(asset => targetIds.includes(asset.slug));
   const wechat = provider === "pushplus";
@@ -316,8 +317,8 @@ export default function NotificationSettings({ targets, initial }: { targets: re
             {session.signedIn && <button type="button" className="notification-text" disabled={pending} onClick={() => logout().catch(() => setFeedback({ text: errors.service_unavailable }))}>{t("退出登录")}</button>}
           </div>
           <p className="notification-scope">{session.signedIn
-            ? say("正在管理 Telegram 账号下的订阅。", "Managing your Telegram account subscriptions.")
-            : say("无需登录。清除 Cookie 会失去管理权限，推送仍会继续。请先移除渠道。", "No login needed. Clearing cookies removes access but leaves alerts active. Remove channels first.")}</p>
+            ? t("正在管理 {name}（Telegram）的云端订阅").replace("{name}", () => account.user ? name : t("Telegram 用户"))
+            : t("当前订阅仅保存在本浏览器，登录 Telegram 后将自动合并到云端账号，防止清理 Cookie 后失控。")}</p>
           {session.channels.length ? <ul className="notification-channels">{session.channels.map(channel => {
             const names = channel.targetIds.map(id => t(targets.find(item => item.slug === id)?.name ?? id));
             return <li key={channel.id}>
@@ -325,6 +326,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
               <p>{names.join(say("、", ", "))}
                 {channel.notifyLifecycle !== false && say(" · 头仓 / 清仓 / 反手", " · Opens / closes / reversals")}
                 {channel.notifyPositionChange !== false && <> {say("· 加减仓", "· Size change")} ≥ {number.format(channel.minChangePct)}%</>}</p>
+              {channel.needsRepair && <p role="alert">{t("无法读取原配置，请编辑并重新填写渠道地址和密钥。")}</p>}
               {channel.lastStatus && <p>
                 {say("上次通知", "Last notification")} <strong>{deliveryLabels[channel.lastStatus][language === "en" ? 1 : 0]}</strong>
                 {channel.lastStatusAt && <time dateTime={channel.lastStatusAt}>{timeText(channel.lastStatusAt, language)}</time>}
@@ -336,7 +338,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
                   </button>
                   <button type="button" className="notification-text" disabled={pending} onClick={() => setConfirmRemoval(undefined)}>{say("取消", "Cancel")}</button>
                 </> : <>
-                  <button type="button" className="button" disabled={pending} onClick={() => void test(channel.id)}
+                  <button type="button" className="button" disabled={pending || channel.needsRepair} onClick={() => void test(channel.id)}
                     aria-label={say(`向 ${providerName(channel.provider)} 发送测试`, `Send a test to ${providerName(channel.provider)}`)}>{say("发送测试", "Send test")}</button>
                   <button type="button" className="notification-text" disabled={pending} onClick={() => {
                     edit(channel.provider);
@@ -349,7 +351,7 @@ export default function NotificationSettings({ targets, initial }: { targets: re
             </li>;
           })}</ul> : <p className="notification-empty">{say("还没有订阅。保存渠道后可发送测试通知。", "No subscriptions yet. Save a channel to send a test.")}</p>}
           {!session.signedIn && <div className="notification-login">
-            <p>{t("登录后可跨设备管理通知和跟单。")}</p>
+            <p>{t("同一服务商已有云端配置时，保留云端配置，本机旧渠道停止推送。")}</p>
             <button type="button" className="button" disabled={pending} onClick={login}>{t("用 Telegram 登录并同步云端")}</button>
           </div>}
         </section>}

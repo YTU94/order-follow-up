@@ -28,7 +28,11 @@ npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.
 
 ## Telegram 账号资料
 
-网站顶部和移动端「更多」通过只读 `GET /api/me` 显示账号。无身份 Cookie 时不访问 D1。通知渠道按服务商去重，专题不含全量推送标记，跟单仅统计 OPEN。新登录沿用双端确认的 `bind` 与 `bind-status`，成功后以同一 HttpOnly 跟单会话管理通知和跟单。旧通知会话仍可使用。游客渠道在确认后按新归属重新加密，若云端已有同类渠道，保留原本机渠道。退出只清会话与本机恢复凭据，保留设备 Cookie 及云端数据。
+网站顶部和移动端「更多」通过只读 `GET /api/me` 显示账号。无身份 Cookie 时不访问 D1。通知渠道按服务商去重，专题不含全量推送标记，跟单仅统计 OPEN。
+- `users.id` 是主账号。已绑定的 `pw_follow_session` 优先于旧通知会话，HTTPS 使用 `__Host-` 前缀。旧通知会话在有效期内仍可读，若尚未升级或已登录设备残留游客渠道，浏览器收到 `X-Account-Upgrade` 后同源 POST `/api/follow-account` 的 `upgrade`，补齐账号并换发主会话。两个已绑定的 Telegram 账号互不合并。
+- 所有新登录使用 `bind_` 和双端六位码。旧 `hooks_` 链接仅在原有效期内可兑换一次。原浏览器确认后，同一 D1 batch 完成令牌兑换、跟单合并、通知账号登记与设备迁移。成功后清掉设备、配对与旧通知 Cookie。退出只清会话和本机恢复凭据，云端数据保留。
+- 同一服务商以云端为准，删除游客的全部同类目标和待投递任务。其余按新归属重新加密，保留渠道 ID、revision 和队列。不可读的密文随记录转移，须在通知渠道重新填写。合并数按实际迁移的服务商和跟单记录计，冲突另计。已发往第三方的请求无法撤回。
+- 本次会话统一沿用已有表和私有路由。已完成账号资料迁移的站点跳过下方第 1 步的加列操作，保留现有 SQL 哈希。
 
 1. 核对 D1 绑定和 Private 版本，记录恢复点。新库使用 `schema.sql`。旧库执行 `node cloudflare/database/account-identity.mjs --remote`。脚本读取 `PRAGMA table_info(users)`，只执行 [增量 SQL](account-identity.sql) 中缺失的列，支持重复执行。两列允许 NULL，原账号下次与机器人交互时补齐。
 2. 先发布 `cloudflare/private/wrangler.jsonc`，保留既有变量、密钥、绑定和分钟定时器。新增 SQL 只在 Private 通过 D1_DB 执行，不授予 ArchiveReader、CollectorStore 新权限。用 `node cloudflare/database/statements.mjs` 核对哈希清单。

@@ -1,5 +1,5 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { d1, requireD1, d1Timestamp, statement as st } from "../d1.ts";
+import { timingSafeEqual } from "node:crypto";
+import { requireD1, d1Timestamp, statement as st } from "../d1.ts";
 import { notificationKey, signNotificationToken, verificationKeys } from "./credentials.ts";
 
 export const loginLifetimeSeconds = 10 * 60;
@@ -25,14 +25,6 @@ export function notificationLoginCode(cookie: string | undefined) {
   if (!match || !activeUntil(match[1], loginLifetimeSeconds)) return null;
   const material = `${match[1]}_${signNotificationToken("pair", cookie).slice(0, 22)}`;
   return `${material}_${signNotificationToken("proof", material).slice(0, 22)}`;
-}
-
-export function startNotificationLogin() {
-  const bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
-  if (!bot || !/^[a-z0-9_]{5,32}$/i.test(bot) || !d1() || !process.env.TELEGRAM_WEBHOOK_SECRET) return null;
-  const cookie = `${(seconds() + loginLifetimeSeconds).toString(36)}.${randomBytes(24).toString("base64url")}`;
-  const code = notificationLoginCode(cookie);
-  return code ? { cookie, url: `https://t.me/${bot}?start=hooks_${code}` } : null;
 }
 
 export async function authorizeNotificationLogin(code: string, chatId: string) {
