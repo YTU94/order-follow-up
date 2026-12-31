@@ -2,6 +2,9 @@ import { testD1 } from "../../scripts/d1-fixture.mjs";
 import { useDatabase } from "../database/runtime.mjs";
 import { readBinance } from "../../lib/binance-reader.mjs";
 import test from "node:test";
+import { registerHooks } from "node:module";
+import { archiveReader } from "../../lib/d1-public.ts";
+import { withD1 } from "../../lib/d1.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { jobs, runJob } from "./jobs.mjs";
@@ -20,6 +23,7 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
     const { due, initial, retryDay } = jobs(slot * 60000);
     assert.equal(retryDay, slot >= 100 && slot % 20 === 0 ? "1970-01-01" : undefined);
     assert.deepEqual(initial, slot > 91 && slot < 1439 ? ["preflight","daily"] : ["preflight"]);
+    assert.equal(due.includes("chat"), slot % 2 === 0);
     assert.notEqual(due.includes("x"), due.includes("telegram"));
     assert.equal(due.includes("btc7875"), slot % 2 === 1);
     if (due.includes("daily")) assert.equal(slot, 91);
@@ -30,11 +34,12 @@ test("UTC minutes cover every profile, stagger X and notifications, and archive 
   assert.equal(counts["aoying-binance"], 1440);
   const { vars } = JSON.parse(readFileSync(new URL("wrangler.jsonc", import.meta.url), "utf8"));
   assert.ok(!vars.FAST_POSITION_ACCOUNTS?.split(",").includes("aoying-okx"));
+  assert.equal(counts.chat, 720);
   assert.equal(counts.x, 720);
   assert.equal(counts.btc7875, 720);
   assert.equal(counts.telegram, 720);
   assert.equal(counts.daily, 1);
-  assert.deepEqual(Object.keys(counts).sort(), [...profiles.map(p => p.key), "x", "btc7875", "telegram", "daily"].sort());
+  assert.deepEqual(Object.keys(counts).sort(), [...profiles.map(p => p.key), "x", "btc7875", "telegram", "daily", "chat"].sort());
 });
 
 test("a missing D1 binding fails before work begins", () => {
@@ -51,6 +56,80 @@ testD1("unclaimed slots cannot run and a failed slot is recorded without reporti
   assert.equal(await runJob("x", slot, work), "skipped");
   assert.equal(db.prepare("SELECT state FROM cf_jobs WHERE job='x'").get().state, "failed");
   assert.equal(work.mock.callCount(), 1);
+});
+
+testD1("one chat poll updates both feeds; expired leases, outages and operator holds stay distinct", async (t, { db, client }) => {
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      if (name === "cloudflare:workers") return { url:"data:text/javascript,export class WorkerEntrypoint {}", shortCircuit:true };
+      if (name === "react") return { url:new URL("./runtime.mjs", import.meta.url).href, shortCircuit:true };
+      return next(name,context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { Collector } = await import("./worker.mjs");
+  const { GET } = await import("../../app/api/activity/route.ts");
+  const env = { COLLECTOR_MODE:"production", D1_COLLECTOR:client };
+  const worker = Object.assign(new Collector(), { env });
+  const enable = readFileSync(new URL("./enable-chat.sql", import.meta.url), "utf8");
+  db.exec(enable);
+  db.exec("UPDATE d1_cutover SET accepting_writes=1");
+  const slot = Math.round(Date.now() / 60000);
+  const run = () => worker.execute("chat", slot);
+  const now = Date.now();
+  const source = { status:"ok", lastSyncAt:now - 300000,
+    messages:[{id:"s", text:"BTC 观察", postedAt:now - 360000, senderName:"Allincrypto 熬鹰资本"}],
+    muteMessages:[{id:"m", text:"禁言群消息", postedAt:now - 360000}] };
+  let down = false;
+  const calls = t.mock.method(globalThis,"fetch", async () =>
+    down ? new Response(null,{status:503}) : Response.json(source));
+  assert.equal(await run(), "fresh");
+  assert.equal(await run(), "skipped");
+  assert.equal(calls.mock.callCount(), 1);
+  const rows = () => db.prepare("SELECT feed_key, packet, collected_at FROM watch_feed ORDER BY feed_key").all();
+  const first = rows();
+  assert.deepEqual(first.map(r=>r.feed_key), ["activity/mute","activity/statements"]);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM public_statements WHERE channel='statements'").get().n, 1);
+  const reader = archiveReader(client);
+  const read = key => withD1(reader, () => GET(new Request("https://example.test/api/activity?channel=" + key)));
+  t.mock.property(process,"env",{...process.env,CF_ARCHIVE_READER:"1"});
+  db.exec("UPDATE watch_feed SET refresh_after='-infinity'");
+  for (const [key,id] of [["mute","m"],["statements","s"]]) {
+    const data = await (await read(key)).json();
+    assert.equal(data.state,"fresh");
+    assert.equal(data.snapshot.items[0].id,id);
+    assert.equal(Date.parse(data.snapshot.updatedAt),source.lastSyncAt);
+    assert.ok(Date.parse(data.snapshot.checkedAt) >= now);
+  }
+  t.mock.timers.enable({apis:["Date"], now:now + 166000});
+  const expired = await read("mute");
+  assert.equal((await expired.json()).state,"stale");
+  assert.ok(!expired.headers.has("CDN-Cache-Control"));
+  assert.equal(calls.mock.callCount(),1);
+  t.mock.timers.reset();
+  delete process.env.CF_ARCHIVE_READER;
+  down = true;
+  db.exec("UPDATE cf_jobs SET slot=-1");
+  assert.equal(await run(),"stale");
+  assert.equal(calls.mock.callCount(),2);
+  assert.deepEqual(rows().map(r=>r.collected_at),first.map(r=>r.collected_at));
+  for (const row of rows()) assert.equal(JSON.parse(row.packet).state,"stale");
+  down = false;
+  const reset = () => db.exec("UPDATE cf_jobs SET slot=-1; UPDATE watch_feed SET refresh_after='-infinity'");
+  reset();
+  db.exec(`CREATE TRIGGER prevent_mute_write BEFORE UPDATE OF packet ON watch_feed
+    WHEN NEW.feed_key='activity/mute' BEGIN SELECT RAISE(ABORT,'fixture'); END;`);
+  assert.equal(await run(),"stale");
+  assert.deepEqual(rows().map(r=>JSON.parse(r.packet).state),["stale","fresh"]);
+  db.exec("DROP TRIGGER prevent_mute_write; UPDATE watch_feed SET lease_id=NULL, lease_until='-infinity'");
+  reset();
+  assert.equal(await run(),"fresh");
+  assert.equal(calls.mock.callCount(),4);
+  assert.deepEqual(rows().map(r=>JSON.parse(r.packet).state),["fresh","fresh"]);
+  db.exec("UPDATE cf_jobs SET owner='hold', slot=-1");
+  db.exec(enable);
+  assert.equal(await run(),"skipped");
+  assert.equal(calls.mock.callCount(),4);
 });
 
 test("the configured Binance reader endpoint applies to signed requests", async () => {

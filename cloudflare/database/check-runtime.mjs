@@ -428,7 +428,7 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
   t.after(() => hooks.deregister());
   const {default: worker} = await import("../collector/worker.mjs");
   await client.query(st`INSERT INTO cf_jobs(job,owner) VALUES
-    ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('btc7875','cloudflare'),('x','hold')`);
+    ('sky','cloudflare'),('shuangfantian','vercel'),('trader-recovery','cloudflare'),('telegram','cloudflare'),('btc7875','cloudflare'),('x','hold'),('chat','cloudflare')`);
   const env = {COLLECTOR_MODE:"production", D1_COLLECTOR:collectorDatabase(binding)};
   for (const slot of [0, 1]) {
     const calls = [];
@@ -438,6 +438,7 @@ test("the scheduled handler dispatches owned jobs through ctx.exports and skips 
     const rows = calls.map(([job]) => job);
     assert.equal(new Set(rows).size, rows.length);
     assert.ok(rows.includes("sky"));
+    assert.equal(rows.includes("chat"),slot===0);
     for (const job of ["telegram","btc7875"]) assert.equal(rows.includes(job), slot === 1);
     for (const job of ["trader-recovery","shuangfantian","x"]) assert.ok(!rows.includes(job));
   }
