@@ -1,3 +1,5 @@
+import { logFailure } from "../log-failure.ts";
+import { readTraderArchiveHealth } from "../trader-archive.ts";
 import { profiles } from "../catalog.ts";
 import { notificationJson as json, readNotificationInput, sameOrigin } from "../notifications/http.ts";
 import { siteUrl } from "../site-config.ts";
@@ -20,7 +22,7 @@ async function probe(path: string) {
     const result = await fetch(siteUrl + path, { redirect: "manual", signal: AbortSignal.timeout(8000), cache: "no-store" });
     status = result.status;
     await result.body?.cancel();
-  } catch { /* A timeout or transport error has no HTTP status. */ }
+  } catch (error) { logFailure("admin_probe_failed", path.split("?")[0], error); }
   return { path, status, ms: Date.now() - start };
 }
 
@@ -30,7 +32,10 @@ export async function adminApi(request: Request, env: AdminEnv, service?: Privat
   const url = new URL(request.url);
   const path = url.pathname;
   const secret = env.ADMIN_SECRET;
-  const fail = (status: number, error: string) => json({ error }, status);
+  const fail = (status: number, error: string, cause?: unknown) => {
+    if (status >= 500) logFailure(error, secret?.trim() ? path : "/api/admin", cause);
+    return json({ error }, status);
+  };
   if (!secret?.trim()) return fail(503, "admin_disabled");
   const login = path === "/api/admin/login";
   if (!login && !await isAdmin(request.headers, env)) return fail(401, "unauthorized");
@@ -38,6 +43,7 @@ export async function adminApi(request: Request, env: AdminEnv, service?: Privat
     if (path === "/api/admin/health") {
       if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "method");
       if (!service) return fail(503, "service_unavailable");
+      if (url.searchParams.get("counts") === "1") return json(await readTraderArchiveHealth(false));
       // Share only the projection between isolates. Never cache a session or a client response.
       const force = url.searchParams.get("force") === "1";
       const cache = await globalThis.caches?.open?.("poswatch-admin-health-v1").catch(() => undefined);
@@ -47,7 +53,7 @@ export async function adminApi(request: Request, env: AdminEnv, service?: Privat
         if (hit && Date.now() - Date.parse(hit.checkedAt) < 30000) return json(hit);
       }
       const data = await service.adminHealth(force);
-      if (cache) await cache.put(key, Response.json(data, { headers: { "Cache-Control": "max-age=30" } })).catch(() => {});
+      if (cache) await cache.put(key, Response.json(data, { headers: { "Cache-Control": "max-age=30" } })).catch(error => logFailure("admin_cache_write_failed", path, error));
       return json(data);
     }
     if (request.method !== "POST") return fail(405, "method");
@@ -69,8 +75,9 @@ export async function adminApi(request: Request, env: AdminEnv, service?: Privat
       if (!profile) return fail(400, "invalid_account");
       if (!service) return fail(503, "service_unavailable");
       const state = await service.retryAccount(profile.key);
+      if (state !== "fresh" && state !== "skipped") logFailure("admin_retry_failed", path);
       return json({ state }, state === "fresh" ? 200 : state === "skipped" ? 409 : 502);
     }
     return fail(404, "unknown_action");
-  } catch { return fail(503, "service_unavailable"); }
+  } catch (error) { return fail(503, "service_unavailable", error); }
 }

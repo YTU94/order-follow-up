@@ -613,7 +613,7 @@ for (const total of [0, 600, 601, 801]) test(`replay collector reconciles cached
         assert.ok(results.reduce((n,r)=>n+r.meta.rows_read,0)<100);
         return results;
       }};
-      const res = await withD1(measured,()=>GET(new Request("https://example.test/api/health?check=traders&summary=1")));
+      const res = await withD1(measured,()=>GET(new Request("https://example.test/api/health?check=traders")));
       const { snapshots,events,closes,...summary }=health;
       assert.deepEqual((await res.json()).accounts[profile.key],JSON.parse(JSON.stringify(summary)));
     }
@@ -829,4 +829,133 @@ test("an OKX commit immediately dispatches through the private binding and an un
   assert.deepEqual(requests,[0,20000,40000]);
   assert.deepEqual(writes,[[0,"cf_jobs"],[0,"batch"],[40000,"cf_jobs"]]);
   assert.equal(pending.length,1);
+});
+
+test("anonymous notification reads and invalid saves never touch D1, a valid save owns its test and edits", async t => {
+  const { GET, POST } = await import("../../app/api/notifications/route.ts");
+  const { notificationDeviceAccount } = await import("../../lib/notifications/auth.ts");
+  const requests = [];
+  const measured = {
+    query(stmt) { requests.push(stmt.text); return client.query(stmt); },
+    batch(stmts) { requests.push(...stmts.map(stmt => stmt.text)); return client.batch(stmts); },
+  };
+  const url = siteUrl + "/api/notifications";
+  const get = (cookie = "") => withD1(measured, () => GET(new Request(url, { headers:{ cookie } })));
+  const post = (body, cookie = "") => withD1(measured, () => POST(new Request(url, {
+    method:"POST", headers:{ cookie, origin:siteUrl, "content-type":"application/json" },
+    body:JSON.stringify({ device:true, ...body }),
+  })));
+  const save = { action:"save", provider:"bark", targetIds:["aoying"], url:"https://api.day.app/abcdefghijklmnopq" };
+  const empty = await get();
+  assert.equal(empty.headers.has("set-cookie"), false);
+  assert.deepEqual(await empty.json(), { signedIn:false, channels:[], loginPending:false });
+  for (const changes of [{ targetIds:[] }, { url:"https://example.invalid/webhook" }, { minChangePct:0 },
+    { notifyLifecycle:false, notifyPositionChange:false }]) {
+    const response = await post({ ...save, ...changes });
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  for (const action of ["test","remove","save"]) assert.equal((await post({ ...save, action, id:"2" })).status, 401);
+  assert.deepEqual(requests, []);
+  const saved = await post(save);
+  assert.equal(saved.status, 200);
+  assert.match(requests[0], /^UPDATE notification_device_sequence/);
+  const cookie = saved.headers.get("set-cookie").split(";")[0];
+  assert.equal(notificationDeviceAccount(cookie.split("=")[1]), "-1");
+  const body = await saved.json();
+  assert.deepEqual(await (await get(cookie)).json(), body);
+  const id = body.channels[0].id;
+  const originalFetch = fetch;
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", async (target, options) => {
+    if (target !== "https://api.day.app/push") return originalFetch(target, options);
+    deliveries.push(JSON.parse(options.body));
+    return Response.json({ code:200 });
+  });
+  assert.deepEqual(await (await post({ action:"test", id }, cookie)).json(), { status:"sent" });
+  assert.equal(deliveries.length, 1);
+  assert.equal((await post({ ...save, id, url:"", minChangePct:7 }, cookie)).status, 200);
+  assert.equal(requests.filter(sql => sql.includes("notification_device_sequence")).length, 1);
+});
+
+async function privateWorker(t) {
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      return name === "cloudflare:workers" ? {url:"data:text/javascript,export class WorkerEntrypoint {}",shortCircuit:true} : next(name,context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { default: Private } = await import("../private/worker.mjs");
+  const env = { PRIVATE_MODE:"production", DATABASE_BACKEND:"d1", D1_DB:binding, CRON_SECRET:"fixture",
+    TELEGRAM_WEBHOOK_SECRET:"fixture", TELEGRAM_BOT_TOKEN:"fixture" };
+  return Object.assign(new Private(), { env, ctx:{} });
+}
+
+test("private polls distinguish short mirror backoff from prolonged staleness and stalled jobs", async t => {
+  const api = await privateWorker(t);
+  const check = async status => {
+    const result = await api.fetch(new Request(siteUrl + "/api/health?check=polls"));
+    assert.equal(result.status, status);
+    return result.json();
+  };
+  const packet = age => JSON.stringify({ poll:{ checkedAt:dbTime(-5000), failures:2 }, snapshot:{ updatedAt:dbTime(-age) } });
+  for (const job of ["x","btc7875","telegram"]) {
+    const state = job === "telegram" ? "idle" : "fresh";
+    await client.query(st`INSERT OR REPLACE INTO cf_jobs(job,owner,state,prior_state,finished_at,prior_at)
+      VALUES(${job},'cloudflare',${state},${state},${dbTime(-10000)},${dbTime(-130000)})`);
+  }
+  await client.query(st`INSERT OR REPLACE INTO watch_feed(feed_key,packet) VALUES('activity/x',${packet(300000)})`);
+  await client.query(st`UPDATE cf_jobs SET state='stale' WHERE job='x'`);
+  const degraded = await check(200);
+  assert.deepEqual(degraded.degraded, ["x"]);
+  assert.equal(degraded.infrastructureOk, true);
+  await client.query(st`UPDATE watch_feed SET packet=${packet(1900000)} WHERE feed_key='activity/x'`);
+  assert.equal((await check(503)).infrastructureOk, true);
+  await client.query(st`UPDATE cf_jobs SET state='unavailable' WHERE job='x'`);
+  assert.equal((await check(503)).infrastructureOk, true);
+  await client.query(st`UPDATE cf_jobs SET state='fresh', prior_state='stale' WHERE job='x'`);
+  assert.deepEqual((await check(200)).degraded, []);
+  await client.query(st`UPDATE cf_jobs SET state='failed' WHERE job='telegram'`);
+  assert.equal((await check(503)).infrastructureOk, false);
+  await client.query(st`UPDATE cf_jobs SET state='idle',finished_at=${dbTime(-300000)} WHERE job='telegram'`);
+  assert.equal((await check(503)).infrastructureOk, false);
+});
+
+test("daily cleanup drains bounded batches, protecting current snapshots, open trades and active signals", async t => {
+  const api = await privateWorker(t);
+  const old = dbTime(-130 * 86400000);
+  const positions = [{ instrument:"BTCUSDT", side:"long", openedAt:Date.parse(old) }];
+  await client.batch([
+    st`UPDATE d1_cutover SET accepting_writes=1`,
+    st`INSERT OR REPLACE INTO cf_jobs(job,owner,slot,leased_until) VALUES ('daily','cloudflare',41,${dbTime(60000)})`,
+    st`INSERT INTO watch_feed(feed_key,packet) VALUES('job/trader-position-archive/expiry',
+      ${JSON.stringify({ current:{ snapshot:{ positions } } })})`,
+    st`INSERT INTO position_snapshots(account_key,source,observed_at,snapshot) VALUES
+      ('expiry','fixture','2001-01-01','{}'),('expiry','fixture',${old},'{}'),('expiry','recent',${dbTime(0)},'{}')`,
+    st`INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event)
+      SELECT 'expiry','fixture',CAST(value AS TEXT),'close',${old},'{}' FROM json_each(${JSON.stringify(Array.from({length:501},(_,i)=>i))})`,
+    st`INSERT INTO position_events(account_key,source,source_event_id,kind,event_at,event) VALUES
+      ('expiry','fixture','old','open',${old},'{"change":{"instrument":"ETHUSDT","side":"long"}}'),
+      ('expiry','fixture','active','open',${old},'{"change":{"instrument":"BTCUSDT","side":"long"}}'),
+      ('expiry','fixture','recent','close',${dbTime(0)},'{}')`,
+    st`INSERT INTO consensus_signals(asset,symbol,direction,issued_at,entry_at,next_at,decision,status,ended_at) VALUES
+      ('expiry','old','long',1,60000,60000,'{}','complete',60000),
+      ('expiry','open','long',2,60000,60000,'{}','complete',NULL),
+      ('expiry','tracking','long',3,60000,60000,'{}','tracking',60000),
+      ('expiry','recent','long',4,60000,60000,'{}','incomplete',${Date.now()})`,
+  ]);
+  await assert.rejects(api.cleanup(40), /lease expired/);
+  const batches = [];
+  api.env.D1_DB = { prepare: sql => binding.prepare(sql), async batch(statements) {
+    const result = await binding.batch(statements);
+    batches.push(result.map(r => r.meta.changes));
+    return result;
+  } };
+  await api.cleanup(41);
+  assert.deepEqual(batches.slice(1).map(rows => Math.max(...rows)), [250, 250, 2]);
+  assert.deepEqual(await client.query(st`SELECT observed_at FROM position_snapshots WHERE account_key='expiry' AND source='fixture'`), [{ observed_at:old }]);
+  assert.deepEqual(await client.query(st`SELECT source_event_id FROM position_events WHERE account_key='expiry' ORDER BY source_event_id`),
+    [{source_event_id:"active"}, {source_event_id:"recent"}]);
+  assert.deepEqual(await client.query(st`SELECT symbol FROM consensus_signals WHERE asset='expiry' ORDER BY symbol`),
+    [{symbol:"open"}, {symbol:"recent"}, {symbol:"tracking"}]);
 });

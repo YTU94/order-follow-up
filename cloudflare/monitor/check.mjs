@@ -31,6 +31,9 @@ test("reject missing, duplicate or stale samples and a stale or incomplete daily
 test("reject mismatched versions, commits and incomplete polls", () => {
   const check = changes => validate("polls", { ...polls, ...changes }, { sha: "sha", version: "id" });
   check({});
+  check({ x: "stale", infrastructureOk: true, degraded: ["x"] });
+  assert.throws(() => check({ x: "stale" }));
+  assert.throws(() => check({ infrastructureOk: false }));
   for (const change of [{ versionId: "old" }, { commit: "other" }, { btc7875: undefined }, { telegram: "failed" }]) {
     assert.throws(() => check(change));
   }
@@ -53,11 +56,26 @@ test("both production schedules use read-only health checks and persistent failu
   request.mock.mockImplementation(() => new Response(null, { status: 503 }));
   const sent = [];
   const env = { HEALTH_EMAIL: "test@example.invalid", EMAIL: { send: message => sent.push(message) } };
-  await assert.rejects(worker.scheduled({ cron: config.triggers.crons[1] }, env), /Health check failed: archive/);
+  const delays = [];
+  t.mock.method(globalThis, "setTimeout", (resume, delay) => { delays.push(delay); resume(); });
+  const errors = t.mock.method(console, "error", () => {});
+  const run = () => worker.scheduled({ cron: config.triggers.crons[1] }, env);
+  await run();
+  assert.deepEqual(delays, [10000, 40000, 90000]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, env.HEALTH_EMAIL);
   assert.equal(sent[0].from, config.send_email[0].allowed_sender_addresses[0]);
   assert.ok(sent[0].subject.includes(siteName));
   assert.ok(sent[0].text.includes(siteUrl + "/api/health?check=archive"));
-  assert.equal(request.mock.callCount(), 7);
+  assert.equal(request.mock.callCount(), 8);
+  env.EMAIL.send = async () => { throw Error("sensitive-operator-address"); };
+  await run();
+  assert.equal(errors.mock.calls.at(-1).arguments[0].event, "health_email_failed");
+  assert.doesNotMatch(JSON.stringify(errors.mock.calls.at(-1).arguments), /sensitive/);
+  delete env.HEALTH_EMAIL;
+  await assert.rejects(run(), /configuration/);
+  request.mock.mockImplementationOnce(() => new Response(null, { status: 503 }));
+  request.mock.mockImplementation(() => Response.json(archive));
+  await run();
+  assert.equal(delays.at(-1), 10000);
 });

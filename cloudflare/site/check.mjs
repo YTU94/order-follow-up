@@ -652,3 +652,55 @@ test("admin health shares only a 30-second projection after authentication, incl
   t.mock.timers.tick(30000);
   assert.equal(await read(),3);
 });
+
+test("rate limits are per path and IP, before both private writes and lifecycle reads", async t => {
+  const keys = [];
+  const fetch = t.mock.fn(() => new Response());
+  const env = { PRIVATE_API: { fetch }, API_LIMIT: { limit({ key }) { keys.push(key); return { success:false }; } } };
+  for (const path of ["/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]) {
+    const method = path.endsWith("lifecycle") ? "GET" : "POST";
+    const response = await send(path + "?id=ignore", { method, headers: { origin: host, "cf-connecting-ip": "192.0.2.1" } }, env);
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(keys.at(-1), path + ":192.0.2.1");
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  env.API_LIMIT.limit = () => ({ success:true });
+  assert.equal((await send("/api/notifications", {}, env)).status, 200);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("public health bypasses rendering and full counts require admin authentication", async t => {
+  t.mock.property(process, "env", { ...process.env, CF_ARCHIVE_READER: "1" });
+  const sql = [];
+  const env = { ADMIN_SECRET: "fixture", PRIVATE_API: {}, DATABASE_BACKEND: "d1", D1_ARCHIVE: {
+    query(stmt) { sql.push(stmt.text); return []; },
+    batch(list) { return list.map(stmt => ({ results: this.query(stmt) })); },
+  } };
+  for (const check of ["collectors", "traders", "traders&summary=0", "traders&counts=1"]) {
+    const result = await send("/api/health?check=" + check, {}, env);
+    assert.equal(result.headers.get("X-Aoying-Source"), "d1");
+    assert.equal(result.headers.get("Cache-Control"), "private, no-store");
+    const data = await result.json();
+    if (check === "collectors") assert.ok(data.tasks.length);
+    else assert.equal("snapshots" in data.accounts.sky, false);
+  }
+  assert.equal((await send("/api/health", {}, env)).status, 400);
+  const counts = "/api/admin/health?counts=1";
+  assert.equal((await send(counts, {}, env)).status, 401);
+  assert.match(sql.join(" "), /EXISTS.*position_snapshots/);
+  assert.doesNotMatch(sql.join(" "), /count\(|position_events/i);
+  const { loginCookie } = await import("../../lib/admin/auth.ts");
+  const cookie = loginCookie("fixture", "fixture").split(";")[0];
+  const data = await (await send(counts, { headers: { cookie } }, env)).json();
+  assert.equal(data.accounts.sky.closes, 0);
+  assert.match(sql.at(-1), /count\(\*\)/);
+});
+
+test("5xx logs omit URLs, cookie values and untrusted exception text", async t => {
+  const log = t.mock.method(console, "error", () => {});
+  const env = { PRIVATE_API: { fetch() { throw Error("D1_ERROR: https://hooks.invalid/secret"); } } };
+  const response = await send("/api/notifications?token=secret", { headers: { cookie: "secret" } }, env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(log.mock.calls[0].arguments, [{ event: "private_request_failed", path: "/api/notifications", error: "D1_ERROR" }]);
+});

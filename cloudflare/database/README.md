@@ -6,6 +6,18 @@
 
 新增账户统一执行[接入与验收流程](../../TRADER_ONBOARDING.md)，使用[初始化模板](trader-baseline.sql)与[只读对账](check-trader.sql)。新增回放账户时，按 [schema.sql](schema.sql) 为四个 `site_` 仓位视图追加账户键。首次接入 `smartstar1` 时，新增同名 `hold` 任务和 `job/trader-position-archive/smartstar1` 基线，记录初始化时间 `checkedAt` 和 `current = {"state":"unavailable","snapshot":null}`。已有记录不得覆盖。读取端、私有服务和采集器就绪后，仅启用该任务，核对两轮采样及历史去重。
 
+## 历史保留和索引发布
+
+现有 D1 在低峰期执行以下增量迁移。四个索引均可重复创建，新库已包含在 [schema.sql](schema.sql)。平仓索引包含公开视图的 `message_id IS NULL` 条件列，按账户、来源和平仓 ID 查找。其余三个索引用于按时间分批清理。
+
+```sh
+npx wrangler d1 execute aoying-position-watch-d1 -c cloudflare/private/wrangler.jsonc --remote --file=cloudflare/database/arch-p0-indexes.sql
+```
+
+1. 核对迁移和 `node cloudflare/database/statements.mjs`。本次仅调整生命周期的时间参数，归档和采集 SQL 授权清单不变。无开仓时间时，从仓位采样或平仓时间向前查 90 天。
+2. 按[发布手册](../site/README.md#发布与采集交接)记录原版本和绑定。先发 Private，核实旧 Site 和 Collector 仍能读写，再发 Collector 并核对连续两轮入库。合并 PR 后等待 Workers Builds 自动发布 Site，核对正式域名版本和流量，最后发 Monitor。回退顺序相反，保留索引。
+3. UTC 01:31 的日任务持有租约且允许写入时，清理超过 120 天的快照、事件及结束已超过 120 天且不再跟踪的共识信号。每表每批最多删除 250 行，每天最多 64 批。保留各账户各来源的最新快照和能按合约、方向、开仓时间关联的活跃开仓事件。回退代码不会恢复已删除的数据。
+
 ## 共识信号归档与回测
 
 首次上线在 D1 执行 [consensus.sql](consensus.sql)，只新增表、索引和 `consensus` 任务，保留原有任务归属。依次更新币安读取端、Private 和 Collector，再合并网页。回退保留表和游标。检查 `cf_jobs` 连续两轮状态和 `/api/consensus?tracking=1` 的入场价、观察进度。首页「多空共识汇总」当前页签下的「信号跟踪」按信号发出时间展示近 30 日，支持按强弱、多空筛选。

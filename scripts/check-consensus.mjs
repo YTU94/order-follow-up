@@ -487,3 +487,27 @@ test("closed minute bars give independent TP and SL timestamps and fixed horizon
     }
   }
 });
+
+test("simultaneous snapshot misses share one read per key and release failed reads", async () => {
+  const { savedPositions } = await import("../lib/saved-positions.ts");
+  const { withD1 } = await import("../lib/d1.ts");
+  const cache = { get: async () => null, set: async () => {} };
+  const reads = [];
+  let fail = false;
+  await withD1({ async query(stmt) {
+    reads.push(stmt);
+    if (fail) throw Error("fixture");
+    return [];
+  } }, async () => {
+    await Promise.all(Array.from({ length: 12 }, () => Promise.all([
+      savedPositions(cache), savedCloses(now, cache), savedCloses(now + dayMs, cache),
+    ])));
+    assert.equal(reads.filter(q => q.text.includes("watch_feed")).length, 1);
+    assert.deepEqual(reads.filter(q => q.text.includes("watch_daily")).map(q => q.params[0]), ["2026-12-13", "2026-12-14"]);
+    fail = true;
+    await assert.rejects(savedCloses(now, cache), /fixture/);
+    fail = false;
+    await Promise.all([savedCloses(now, cache), savedPositions(cache)]);
+    assert.equal(reads.length, 6);
+  });
+});

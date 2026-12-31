@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { POST as login } from "../app/api/notifications/login/route.ts";
 import { GET as channels, POST as changeChannel } from "../app/api/notifications/route.ts";
-import { notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
+import { notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials } from "../lib/notifications/credentials.ts";
 import { processUpdate } from "../lib/telegram/webhook.ts";
 
@@ -48,7 +48,6 @@ test("browser-paired Telegram registration is single-use and channel access is p
   neonConfig.fetchFunction = async (_url, { body }) => {
     const { query, params } = JSON.parse(body);
     if (query.includes("to_regclass('notification_device_ids')")) return response([["ready", 16]], [["t"]]);
-    if (query.includes("nextval('notification_device_ids')")) return response([["id", 20]], [["-42"]]);
     databaseCalls++;
     if (query.includes("INSERT INTO notification_logins")) {
       assert.match(query, /notification_logins.chat_id=EXCLUDED.chat_id/);
@@ -81,6 +80,12 @@ test("browser-paired Telegram registration is single-use and channel access is p
 
   assert.equal((await login(post({ action: "start" }, { origin: "https://other.invalid" }))).status, 403);
   assert.equal((await changeChannel(post({ action: "save" }))).status, 401);
+  const forged = post({ action: "logout" }, { origin: "https://other.invalid" });
+  forged.headers.set("host", "other.invalid");
+  assert.equal((await changeChannel(forged)).status, 403);
+  assert.equal((await changeChannel(new Request("http://position-watch.invalid/api/notifications", {
+    method: "POST", headers: { origin: endpoint, "x-forwarded-proto": "https" },
+  }))).status, 403);
   const started = await login(post({ action: "start" }));
   assert.equal(started.status, 200);
   assert.equal(started.headers.get("cache-control"), "private, no-store");
@@ -96,7 +101,10 @@ test("browser-paired Telegram registration is single-use and channel access is p
   const tampered = start.slice(0, -1) + (start.endsWith("X") ? "Y" : "X");
   assert.match((await telegram(tampered)).reply.text, /已失效/);
   assert.equal(databaseCalls, 0);
-  const device = (await channels(get())).headers.getSetCookie()[0].split(";")[0];
+  const empty = await channels(get());
+  assert.equal(empty.headers.has("set-cookie"), false);
+  assert.deepEqual(await empty.json(), { signedIn: false, channels: [], loginPending: false });
+  const device = "__Host-pw_notification_device=" + notificationDevice("-42");
   const value = device.split("=")[1];
   assert.equal(notificationDeviceAccount(value), "-42");
   assert.equal(notificationDeviceAccount(value.replace("-42", "-41")), null);

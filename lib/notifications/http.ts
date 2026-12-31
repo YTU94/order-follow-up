@@ -1,17 +1,11 @@
-function protocol(request: Request) {
-  return request.headers.get("x-forwarded-proto") === "https" ? "https:" : new URL(request.url).protocol;
-}
-
 export function sameOrigin(request: Request) {
-  const url = new URL(request.url);
-  const host = request.headers.get("host") ?? url.host;
-  return request.headers.get("origin") === `${protocol(request)}//${host}`;
+  return request.headers.get("origin") === new URL(request.url).origin;
 }
 
 type Cookie = "login" | "session" | "device";
 
 function secureCookies(request: Request) {
-  return protocol(request) === "https:";
+  return new URL(request.url).protocol === "https:";
 }
 
 function privateCookieName(request: Request, name: string) {

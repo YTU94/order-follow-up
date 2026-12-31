@@ -1,3 +1,5 @@
+import { logFailure } from "../../lib/log-failure.ts";
+import { GET as health } from "../../app/api/health/route.ts";
 import { canonicalResponse } from "../../lib/canonical.ts";
 import { indexNowResponse } from "../../lib/indexnow.ts";
 import { adminApi } from "../../lib/admin/api.ts";
@@ -17,7 +19,7 @@ const archive = new Map([
   ["/api/consensus", consensus], ["/api/positions", positions], ["/api/positions/lifecycle", lifecycle],
   ["/api/trader-timeline", timeline], ["/api/activity", activity],
 ]);
-const reads = new Set(["/api/health", "/api/simulated-follows/counts"]);
+const limited = new Set(["/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]);
 const forms = new Set([
   "/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/simulated-follows", "/api/analytics",
   "/api/position-follows", "/api/trader-requests",
@@ -70,6 +72,10 @@ export function site(renderer, commit) {
     const direct = canonicalResponse(request, url) ?? indexNowResponse(url.pathname, request.method, env.INDEXNOW_KEY);
     if (direct) return direct;
     const path = url.pathname;
+    function unavailable(event, error) {
+      logFailure(event, path.startsWith("/api/admin/") ? "/api/admin" : path, error);
+      return reject(503);
+    }
     if (path === "/api/telemetry") {
       if (request.method !== "POST") return reject(405);
       if (env.PRODUCT_ANALYTICS === "off" || request.headers.get("Origin") !== url.origin) return reject(204);
@@ -77,7 +83,7 @@ export function site(renderer, commit) {
         const key = request.headers.get("cf-connecting-ip") ?? "unknown";
         if (env.TELEMETRY_LIMIT && !(await env.TELEMETRY_LIMIT.limit({ key })).success) return reject(204);
         return await telemetry(request);
-      } catch { return reject(204); }
+      } catch (error) { logFailure("telemetry_failed", path, error); return reject(204); }
     }
     if (path === "/admin" || path.startsWith("/api/admin/")) {
       if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
@@ -85,19 +91,22 @@ export function site(renderer, commit) {
         url.protocol = "https:";
         return Response.redirect(url.href, 308);
       }
-      if (!env.ADMIN_SECRET?.trim()) return reject(503);
+      if (!env.ADMIN_SECRET?.trim()) return unavailable("admin_disabled");
       try {
         if (path === "/api/admin/login" && request.method === "POST" && env.ADMIN_LOGIN_LIMIT) {
           const key = request.headers.get("cf-connecting-ip") ?? "unknown";
           if (!(await env.ADMIN_LOGIN_LIMIT.limit({ key })).success) return reject(429);
         }
-        if (path !== "/admin") return privateResponse(await adminApi(request, env, env.PRIVATE_API), request.method);
+        if (path !== "/admin") {
+          const handle = () => adminApi(request, env, env.PRIVATE_API);
+          return privateResponse(await (env.D1_ARCHIVE ? withD1(env.D1_ARCHIVE, handle) : handle()), request.method);
+        }
         if (request.method !== "GET" && request.method !== "HEAD") return reject(405);
         const result = privateResponse(await renderer.fetch(request, env, ctx), request.method);
         result.headers.set("X-Robots-Tag", "noindex, nofollow");
         result.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
         return result;
-      } catch { return reject(503); }
+      } catch (error) { return unavailable("admin_failed", error); }
     }
     if (path.startsWith("/activity/") && (request.method === "GET" || request.method === "HEAD")) {
       const redirect = retiredActivityRedirect(url);
@@ -110,16 +119,25 @@ export function site(renderer, commit) {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);
     }
-    const read = archive.get(path);
+    const healthCheck = path === "/api/health";
+    const check = healthCheck && url.searchParams.get("check");
+    const read = healthCheck && check !== "polls" && check !== "archive" ? health : archive.get(path);
     const post = request.method === "POST";
     const form = forms.has(path);
     const page = pages.test(path);
     const webhook = path === "/api/telegram/webhook" && env.PRIVATE_API && env.BOT_INBOUND === "on";
-    if (!read && !form && !reads.has(path) && !page && !webhook) return reject(404);
+    if (!read && !form && !healthCheck && path !== "/api/simulated-follows/counts" && !page && !webhook) return reject(404);
     if (post) {
       if (!form && !webhook) return reject(405);
       if (!webhook && request.headers.get("Origin") !== url.origin) return reject(403);
     } else if (webhook || (request.method !== "GET" && request.method !== "HEAD")) return reject(405);
+
+    if (limited.has(path) && env.API_LIMIT) {
+      try {
+        const key = path + ":" + (request.headers.get("cf-connecting-ip") ?? "unknown");
+        if (!(await env.API_LIMIT.limit({ key })).success) return reject(429);
+      } catch (error) { return unavailable("api_limit_failed", error); }
+    }
 
     const cover = path.match(/^\/(watch|trader)\/([\w-]+)\/(?:opengraph|twitter)-image$/) ??
       path.match(/^\/cards\/(watch|trader|strategy)\/([\w-]+)$/);
@@ -129,20 +147,19 @@ export function site(renderer, commit) {
       return env.ASSETS.fetch(new Request(asset, { method: request.method }));
     }
 
-    const check = path === "/api/health" && url.searchParams.get("check");
-    if (page || read || check === "traders" || check === "collectors") {
+    if (page || read) {
       try {
         const native = env.DATABASE_BACKEND === "d1";
         const binding = env.CF_READER_DATABASE_URL;
-        if (process.env.CF_ARCHIVE_READER !== "1" || (native && !env.D1_ARCHIVE)) return reject(503);
+        if (process.env.CF_ARCHIVE_READER !== "1" || (native && !env.D1_ARCHIVE)) return unavailable("reader_unavailable");
         if (!native) {
           const dsn = new URL(binding);
           if (binding !== process.env.DATABASE_URL || !["postgres:", "postgresql:"].includes(dsn.protocol) || !dsn.password ||
               dsn.username !== "aoying_cf_public_reader" || !dsn.hostname.endsWith(".neon.tech") ||
-              dsn.searchParams.get("sslmode") !== "require") return reject(503);
+              dsn.searchParams.get("sslmode") !== "require") return unavailable("reader_invalid");
         }
         const backend = native ? "d1" : "neon";
-        const shared = publicRequest(request, url);
+        const shared = !healthCheck && publicRequest(request, url);
         if (shared && path === "/") {
           const destination = legacyTraderUrl(url);
           if (destination) return Response.redirect(destination.href, 301);
@@ -181,7 +198,7 @@ export function site(renderer, commit) {
             const copy = response.clone();
             copy.headers.set(storedAt, String(Date.now()));
             copy.headers.set("Cache-Control", "public, max-age=" + (freshSeconds + (allowStale ? staleSeconds : 0)));
-            const write = cache.put(key, copy).catch(() => {});
+            const write = cache.put(key, copy).catch(error => logFailure("cache_write_failed", path, error));
             if (ctx && !background) ctx.waitUntil(write);
             else await write;
           }
@@ -192,7 +209,7 @@ export function site(renderer, commit) {
           const age = Math.max(0, Math.floor((Date.now() - Number(hit.headers.get(storedAt))) / 1000));
           const fresh = age < freshSeconds;
           if (fresh || (allowStale && age < freshSeconds + staleSeconds && ctx)) {
-            if (!fresh && request.method === "GET") ctx.waitUntil(fromOrigin(true).catch(() => {}));
+            if (!fresh && request.method === "GET") ctx.waitUntil(fromOrigin(true).catch(error => logFailure("cache_refresh_failed", path, error)));
             const response = new Response(request.method === "HEAD" ? null : hit.body, hit);
             response.headers.delete(storedAt);
             response.headers.set("Age", String(age));
@@ -202,12 +219,12 @@ export function site(renderer, commit) {
           }
         }
         return await fromOrigin();
-      } catch {
-        return reject(503);
+      } catch (error) {
+        return unavailable("site_read_failed", error);
       }
     }
     // Never replay failed requests or forward cookies to a different host.
-    if (!env.PRIVATE_API) return reject(503);
+    if (!env.PRIVATE_API) return unavailable("private_unavailable");
     try {
       if (check === "polls" && url.searchParams.has("sha")) {
         const versionId = env.CF_VERSION_METADATA?.id;
@@ -220,6 +237,6 @@ export function site(renderer, commit) {
       }
       return privateResponse(await env.PRIVATE_API.fetch(request), request.method);
     }
-    catch { return reject(503); }
+    catch (error) { return unavailable("private_request_failed", error); }
   } };
 }

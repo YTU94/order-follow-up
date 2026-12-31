@@ -164,6 +164,10 @@ export default function NotificationSettings({ targets, initial }: { targets: re
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!session?.signedIn && navigator.cookieEnabled === false) {
+      setFeedback({ text: errors.login_required });
+      return;
+    }
     const values = new FormData(event.currentTarget);
     const url = String(values.get("url") ?? "").trim();
     const secret = String(values.get("secret") ?? "").trim();
