@@ -4,7 +4,7 @@ import { checkLegacy } from './seo-check-and-submit.mjs';
 import { developerTelegram, officialX, siteName, siteNameEn, tgChannelUrl } from '../lib/site-config.ts';
 import { profiles, channels, usesBinanceHistory } from '../lib/catalog.ts';
 import { topics, topicPath } from '../lib/topics.ts';
-import { defaultProfile, hasHistory, pageHref, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
+import { defaultProfile, hasHistory, historyHref, pageHref, pageTitle, resolveSection, siteUrl, traderHref } from '../lib/site.ts';
 
 const base = new URL(process.argv[2] === 'site' ? siteUrl : process.argv[2] ?? 'http://localhost:3000');
 const expectedArchive = process.argv[3];
@@ -228,8 +228,12 @@ for (const [path, title] of [['/notifications', '通知渠道'], ['/my-follows',
     assert.match(page, /type="checkbox"[^>]*name="target"/);
   }
 }
-for (const path of ['/sources', '/activity', '/history?account=aoying-binance',
-  '/history?account=aoying-binance&tab=trades', '/history?account=liuyuan&tab=changes']) {
+const retired = await get('/trader/aoying?platform=okx');
+assert.equal(retired.status, 301);
+assert.equal(retired.headers.get('location'), base.origin + '/trader/aoying');
+assert.equal((await get('/api/positions?account=aoying-okx&feed=current')).status, 400);
+for (const path of ['/sources', '/activity', historyHref(defaultProfile.key, 'closed'),
+  historyHref(defaultProfile.key, 'trades'), historyHref('liuyuan', 'changes')]) {
   const response = await get(path);
   assert.equal(response.status, 200);
   const html = await response.text();
