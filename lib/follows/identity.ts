@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { telegramNames, telegramProfile, type TelegramProfile } from "../account.ts";
 import { requireD1, statement as st } from "../d1.ts";
 import { notificationKey, verificationKeys } from "../notifications/credentials.ts";
 import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
@@ -6,14 +7,13 @@ import { privateCookie, readPrivateCookie } from "../notifications/http.ts";
 const followCookie = "pw_follow_session";
 const bindingCookie = "pw_follow_binding";
 export const followSessionCookieNames = [`__Host-${followCookie}`, followCookie] as const;
-export const followBindingCookieNames = [`__Host-${bindingCookie}`, bindingCookie] as const;
 const sessionMaxAge = 400 * 24 * 60 * 60;
 export const followBindingSeconds = 300;
 const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const sessionPattern = new RegExp(`^(${uuid})\\.([1-9]\\d{0,11})\\.([A-Za-z0-9_-]{43})$`);
 const scope = "position-watch/follows";
 
-type FollowAccount = { id: string; telegramBound: boolean; telegramActive: boolean };
+type FollowAccount = { id: string; chatId: string | null; profile: TelegramProfile | null };
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -57,14 +57,14 @@ export function followBackupToken(id: string) {
 
 function accountFrom(row: Record<string, unknown> | undefined): FollowAccount | null {
   if (!row || typeof row.id !== "string") return null;
-  const telegramBound = row.telegram_bound === true || row.telegram_bound === 1;
-  return { id: row.id, telegramBound, telegramActive: telegramBound && (row.is_tg_active === true || row.is_tg_active === 1) };
+  return { id: row.id, chatId: typeof row.tg_chat_id === "string" ? row.tg_chat_id : null,
+    profile: row.tg_chat_id ? telegramProfile(row) : null };
 }
 
 export async function activeFollowAccount(id: string | null): Promise<FollowAccount | null> {
   if (!id) return null;
   const sqlite = requireD1();
-  const [row] = await sqlite.query(st`SELECT id,tg_chat_id IS NOT NULL AS telegram_bound,is_tg_active
+  const [row] = await sqlite.query(st`SELECT id,tg_chat_id,tg_username,tg_first_name,is_tg_active,last_login_at
     FROM users WHERE id=${id} AND merged_into IS NULL`);
   return accountFrom(row);
 }
@@ -73,20 +73,20 @@ export async function createFollowAccount(): Promise<FollowAccount> {
   const id = randomUUID();
   const sqlite = requireD1(), hash = digest(followBackupToken(id));
   await sqlite.query(st`INSERT INTO users(id,recovery_digest) VALUES (${id},${hash})`);
-  return { id, telegramBound: false, telegramActive: false };
+  return { id, chatId: null, profile: null };
 }
 
 export async function restoreFollowAccount(token: unknown): Promise<FollowAccount | null> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const hash = digest(token);
   const sqlite = requireD1();
-  const rows = await sqlite.query(st`SELECT id,tg_chat_id IS NOT NULL AS telegram_bound,is_tg_active
+  const rows = await sqlite.query(st`SELECT id,tg_chat_id,tg_username,tg_first_name,is_tg_active,last_login_at
     FROM users WHERE (recovery_digest=${hash} OR recovery_digest_alt=${hash}) AND merged_into IS NULL LIMIT 2`);
   return rows.length === 1 ? accountFrom(rows[0]) : null;
 }
 
 export function publicFollowAccount(account: FollowAccount | null) {
-  return { signedIn: account !== null, telegramBound: account?.telegramBound ?? false, telegramActive: account?.telegramActive ?? false };
+  return { signedIn: account !== null, telegramBound: false, telegramActive: false, ...account?.profile };
 }
 
 export function followBotUsername() {
@@ -119,23 +119,36 @@ export async function prepareFollowConfirmation(token: string, chatId: string) {
   return { code: comparisonCode(key, token), callback: `fbind_${token}.${proof}` };
 }
 
-export async function authorizeFollowBinding(token: string, proof: string, chatId: string, username?: string) {
+// Never upgrade a reusable guest recovery token into a Telegram credential.
+export function telegramUser(chatId: string, username?: string, firstName?: string, binding?: string, updateId?: string) {
+  const names = telegramNames(username, firstName);
+  const id = randomUUID();
+  return st`INSERT INTO users(id,tg_chat_id,tg_username,tg_first_name,recovery_digest,last_login_at)
+    SELECT ${id},${chatId},${names.username},${names.firstName},${digest(randomBytes(32).toString("hex"))},strftime('%Y-%m-%dT%H:%M:%f000Z')
+    WHERE (${binding ?? null} IS NULL OR EXISTS (SELECT 1 FROM tg_bind_tokens b JOIN users u ON u.id=b.anonymous_user_id
+      WHERE b.token=${binding ?? null} AND b.expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z') AND b.bound_user_id IS NULL
+        AND u.merged_into IS NULL AND (u.tg_chat_id IS NULL OR u.tg_chat_id=${chatId})))
+      AND NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id=${updateId ?? null})
+    ON CONFLICT(tg_chat_id) DO UPDATE SET tg_username=excluded.tg_username,tg_first_name=excluded.tg_first_name,
+      is_tg_active=1,last_login_at=excluded.last_login_at`;
+}
+
+export async function authorizeFollowBinding(token: string, proof: string, chatId: string, username?: string, firstName?: string) {
   const key = notificationKey();
   if (!key || !/^[A-Za-z0-9_-]{32}$/.test(token) || !/^[A-Za-z0-9_-]{22}$/.test(proof) || !/^[1-9]\d{0,15}$/.test(chatId)) return null;
   const expected = sign(key, "telegram-confirm", `${token}.${chatId}`).slice(0, 22);
   if (!timingSafeEqual(Buffer.from(proof), Buffer.from(expected))) return null;
-  const name = typeof username === "string" && /^[A-Za-z0-9_]{1,64}$/.test(username) ? username : null;
   const sqlite = requireD1();
   const hash = digest(token);
   const pair = st`WITH pair AS (SELECT anonymous_user_id AS source,bound_user_id AS destination FROM tg_bind_tokens
       WHERE token=${hash} AND tg_chat_id=${chatId} AND expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z')
         AND bound_user_id<>anonymous_user_id)`;
   const results = await sqlite.batch([
-    st`UPDATE tg_bind_tokens SET tg_chat_id=${chatId},bound_user_id=COALESCE((SELECT id FROM users WHERE tg_chat_id=${chatId}),anonymous_user_id)
+    telegramUser(chatId, username, firstName, hash),
+    st`UPDATE tg_bind_tokens SET tg_chat_id=${chatId},bound_user_id=(SELECT id FROM users WHERE tg_chat_id=${chatId})
         WHERE token=${hash} AND expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z') AND bound_user_id IS NULL
           AND EXISTS (SELECT 1 FROM users WHERE id=anonymous_user_id AND merged_into IS NULL AND (tg_chat_id IS NULL OR tg_chat_id=${chatId}))`,
-    st`UPDATE users SET tg_chat_id=${chatId},tg_username=${name},is_tg_active=1
-        WHERE changes()>0 AND id=(SELECT bound_user_id FROM tg_bind_tokens WHERE token=${hash} AND tg_chat_id=${chatId})`,
+    st`UPDATE telegram_subscribers SET is_active=1 WHERE chat_id=${chatId} AND changes()>0`,
     { ...pair, text: `${pair.text}
         UPDATE user_follows AS active SET notify_on_exit=1 FROM pair
         WHERE active.user_id=pair.destination AND active.status='OPEN' AND EXISTS (SELECT 1 FROM user_follows incoming
@@ -162,17 +175,21 @@ export function followBindingPending(request: Request) {
   return Boolean(bindingProof(request) && followAccountId(request));
 }
 
-export async function finishFollowBinding(request: Request) {
+export async function finishFollowBinding(request: Request, code?: unknown) {
   const paired = bindingProof(request);
   const source = followAccountId(request);
-  if (!paired || !source) return { status: "expired" } as const;
+  const key = notificationKey();
+  // Cookies are shared by tabs. Do not finish another tab's freshly generated QR login.
+  if (!paired || !source || !key || (code !== undefined && code !== comparisonCode(key, paired[1]))) {
+    return { status: "expired" } as const;
+  }
   const sqlite = requireD1();
   const token = digest(paired[1]), proof = digest(paired[2]);
   const [, result] = await sqlite.batch([
     st`UPDATE tg_bind_tokens SET redeemed_at=strftime('%Y-%m-%dT%H:%M:%f000Z')
         WHERE token=${token} AND browser_digest=${proof} AND anonymous_user_id=${source} AND bound_user_id IS NOT NULL
           AND redeemed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z')`,
-    st`SELECT b.bound_user_id,u.id,u.tg_chat_id IS NOT NULL AS telegram_bound,u.is_tg_active
+    st`SELECT b.bound_user_id,u.id,u.tg_chat_id,u.tg_username,u.tg_first_name,u.last_login_at,u.is_tg_active
         FROM tg_bind_tokens b LEFT JOIN users u ON u.id=b.bound_user_id AND u.merged_into IS NULL
         WHERE b.token=${token} AND b.browser_digest=${proof} AND b.anonymous_user_id=${source} AND b.expires_at>strftime('%Y-%m-%dT%H:%M:%f000Z')`,
   ]);

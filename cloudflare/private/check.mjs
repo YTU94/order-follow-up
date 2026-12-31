@@ -28,7 +28,7 @@ try {
   const scheduled = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*+*+*+*+*");
   assert.equal(scheduled.status, 200, await scheduled.text());
   for (const [path, method, status] of [
-    ["notifications/login", "GET", 405], ["position-follows", "GET", 200], ["trader-requests", "GET", 200],
+    ["me", "GET", 200], ["notifications/login", "GET", 405], ["position-follows", "GET", 200], ["trader-requests", "GET", 200],
     ["analytics", "POST", 403], ["notifications/login", "POST", 403], ["telegram/webhook", "POST", 401],
     ["cron/collect", "POST", 405], ["database/legacy", "POST", 405],
   ]) {

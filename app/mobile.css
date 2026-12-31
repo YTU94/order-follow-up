@@ -71,8 +71,8 @@
   .mobile-ui .more-trigger,.mobile-ui .mobile-toggle,.mobile-ui .profile-request-link {
     display:flex; align-items:center; gap:4px; min-height:44px; min-width:44px; padding:0; color:var(--blue); background:none; border:0; font-size: var(--text-sm); font-weight: 600; cursor:pointer
   }
-  .mobile-more:has(:popover-open) svg { transform:rotate(180deg) }
-  .mobile-more nav { position:fixed; inset:52px auto auto 12px; margin:0; width:min(220px,100vw - 24px); max-height:calc(100dvh - 64px); color:var(--ink); background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-md); border-radius:14px; padding:6px 14px }
+  .mobile-more:has(:popover-open) .more-trigger svg { transform:rotate(180deg) }
+  .mobile-more nav { position:fixed; inset:52px auto auto 12px; margin:0; width:min(308px,100vw - 24px); max-height:calc(100dvh - 64px); color:var(--ink); background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-md); border-radius:14px; padding:6px 14px }
   .mobile-more a { display:flex; align-items:center; min-height:44px; font-size: var(--text-md) }
   .mobile-more a[aria-current] { color:var(--blue); font-weight: 700 }
   .mobile-ui .content { display:flex; flex-direction:column; padding:6px 12px 0 }

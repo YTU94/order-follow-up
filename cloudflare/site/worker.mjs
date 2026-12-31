@@ -17,7 +17,7 @@ const archive = new Map([
   ["/api/consensus", consensus], ["/api/positions", positions], ["/api/positions/lifecycle", lifecycle],
   ["/api/trader-timeline", timeline], ["/api/activity", activity],
 ]);
-const limited = new Set(["/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]);
+const limited = new Set(["/api/me", "/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/analytics", "/api/positions/lifecycle"]);
 const forms = new Set([
   "/api/notifications", "/api/notifications/login", "/api/follow-account", "/api/simulated-follows", "/api/analytics",
   "/api/position-follows", "/api/trader-requests",
@@ -111,7 +111,7 @@ export function site(renderer, commit) {
     const form = forms.has(path);
     const page = isPage(path);
     const webhook = path === "/api/telegram/webhook" && env.PRIVATE_API && env.BOT_INBOUND === "on";
-    if (!read && !form && !healthCheck && path !== "/api/simulated-follows/counts" && !page && !webhook) return reject(404);
+    if (!read && !form && !healthCheck && path !== "/api/me" && path !== "/api/simulated-follows/counts" && !page && !webhook) return reject(404);
     if (post) {
       if (!form && !webhook) return reject(405);
       if (!webhook && request.headers.get("Origin") !== url.origin) return reject(403);

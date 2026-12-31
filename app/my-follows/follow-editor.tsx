@@ -6,6 +6,7 @@ import type { AltchaWidgetElement } from "altcha";
 import { signFollowRequests, type FollowTarget } from "../../lib/position-follow";
 import { ExchangeFooter } from "../exchange-referrals";
 import { marketValue, timeText } from "../feed-ui";
+import { useAccount } from "../account-context";
 import { useLanguage } from "../language";
 import { followError, followKey, type SimulatedFollowWorkspace } from "./follow-state";
 
@@ -122,35 +123,16 @@ function VerifiedFollowForm({ trader, target }: { trader: string; target: Follow
 
 export function FollowBinding({ workspace, inline = false }: { workspace: SimulatedFollowWorkspace; inline?: boolean }) {
   const { t } = useLanguage();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const { binding, bindingPending, status } = workspace;
-
-  async function begin() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try { await workspace.beginBinding(); }
-    catch (failure) { setError(followError(failure)); }
-    finally { setBusy(false); }
-  }
-
-  const label = workspace.data.telegramBound && !workspace.data.telegramActive ? "重新启用 Telegram 提醒" :
-    inline && !workspace.data.telegramBound ? "一键绑定 Telegram" : "TG 一键找回记录";
+  const { login, logout } = useAccount();
+  const [error, setError] = useState(false);
+  const { telegramBound, telegramActive } = workspace.data;
   return <div className="follow-binding">
-    {binding ? <div className="follow-pairing">
-      <p>{t("核对 Telegram 中的验证码，再点「确认绑定或找回」。")}</p>
-      <strong className="follow-pairing-code" aria-label={t("Telegram 验证码")}>{binding.confirmationCode}</strong>
-      <a className="button follow-open-telegram" href={binding.url} target="_blank" rel="noreferrer">
-        <Send size={14} aria-hidden="true" />{t("打开 Telegram")}
-      </a>
-      <span className="follow-hint" role="status">{t("确认后回到此页，记录将自动同步。")}</span>
-    </div> : bindingPending ? <p className="follow-hint" role="status">{t("正在等待 Telegram 确认。")}</p> : null}
-    {!binding && <button className="button follow-bind-button" type="button" onClick={() => void begin()} disabled={busy}>
-      <Send size={14} aria-hidden="true" />{t(busy ? "正在准备链接…" : bindingPending ? "重新生成绑定链接" : label)}
+    {(!telegramBound || !telegramActive) && <button className="button follow-bind-button" type="button" onClick={login}>
+      <Send size={14} aria-hidden="true" />{telegramBound ? t("重新启用 Telegram 提醒") : inline ? t("一键绑定 Telegram") : t("TG 一键找回记录")}
     </button>}
-    {error && <p className="follow-error" role="alert">{t(error)}</p>}
-    {status && <p className="follow-hint" role="status">{t(status)}</p>}
+    {telegramBound && !inline && <button className="button" type="button" onClick={() => logout().catch(() => setError(true))}>{t("退出登录")}</button>}
+    {error && <p className="follow-error" role="alert">{t("退出失败，请重试。")}</p>}
+    {workspace.status && <p className="follow-hint" role="status">{t(workspace.status)}</p>}
   </div>;
 }
 

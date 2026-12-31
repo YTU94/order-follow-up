@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { pageMetadata } from "../../lib/page-metadata";
 import { cookies } from "next/headers";
 import { profiles } from "../../lib/catalog";
-import { followBindingCookieNames, followSessionCookieNames } from "../../lib/follows/identity";
+import { followSessionCookieNames } from "../../lib/follows/identity";
 import { followMarks, simulatedEntry } from "../../lib/follows/market";
 import { followTarget, type FollowTarget } from "../../lib/position-follow";
 import { savedPositions } from "../../lib/saved-positions";
@@ -40,6 +40,5 @@ export default async function MyFollowsPage({ searchParams }: {
   } : undefined;
 
   return <FollowWorkspace groups={groups} selected={selected} unavailable={Boolean(!selected && (query.trader || query.position))}
-    marks={followMarks(saved, now)} sessionHint={followSessionCookieNames.some(name => browserCookies.has(name))}
-    bindingHint={followBindingCookieNames.some(name => browserCookies.has(name))} />;
+    marks={followMarks(saved, now)} sessionHint={followSessionCookieNames.some(name => browserCookies.has(name))} />;
 }

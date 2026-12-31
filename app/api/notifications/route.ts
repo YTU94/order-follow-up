@@ -1,10 +1,11 @@
+import { activeFollowAccount, followAccountId } from "../../../lib/follows/identity.ts";
 import { logFailure } from "../../../lib/log-failure.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
 import { requireD1, statement as st } from "../../../lib/d1.ts";
 import { deviceLifetimeSeconds, notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../../../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials, notificationKey } from "../../../lib/notifications/credentials.ts";
 import { defaultDingTalkKeyword, dingTalkKeyword } from "../../../lib/notifications/dingtalk.ts";
-import { notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
+import { logoutCookies, notificationCookie, notificationJson as json, readNotificationCookie, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
 import { notificationOptions } from "../../../lib/notifications/policy.ts";
 import { notificationProviders, parseNotificationCredentials, sendWebhookTest, type NotificationProvider } from "../../../lib/notifications/providers.ts";
 import { subscriptionTargetIds, targetById } from "../../../lib/telegram/targets.ts";
@@ -49,12 +50,16 @@ async function overview(request: Request, chatId: string) {
     })) }, 200, device ? [notificationCookie(request, "device", notificationDevice(chatId), deviceLifetimeSeconds)] : []);
 }
 
+async function telegramAccount(request: Request) {
+  return notificationSessionAccount(readNotificationCookie(request, "session")) ??
+    (await activeFollowAccount(followAccountId(request)))?.chatId;
+}
+
 export async function GET(request: Request) {
-  const chatId = notificationSessionAccount(readNotificationCookie(request, "session")) ??
-    notificationDeviceAccount(readNotificationCookie(request, "device"));
-  if (!chatId) return json({ signedIn: false, channels: [],
-    loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) });
   try {
+    const chatId = await telegramAccount(request) ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
+    if (!chatId) return json({ signedIn: false, channels: [],
+      loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) });
     return await overview(request, chatId);
   } catch (error) {
     logFailure("notification_read_failed", "/api/notifications", error);
@@ -146,14 +151,12 @@ async function testChannel(chatId: string, id: string) {
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
   const input = await readNotificationInput(request);
-  if (input?.action === "logout") return json({ signedIn: false, channels: [], loginPending: false }, 200, [
-    notificationCookie(request, "session", "", 0), notificationCookie(request, "login", "", 0),
-  ]);
-  const session = notificationSessionAccount(readNotificationCookie(request, "session"));
-  const chatId = session ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
-  // A login/logout in another tab must not redirect an edit to the other account.
-  if (session ? input?.device === true : input?.device !== true) return json({ error: "login_required" }, 401);
+  if (input?.action === "logout") return json({ signedIn: false, channels: [], loginPending: false }, 200, logoutCookies(request));
   try {
+    const session = await telegramAccount(request);
+    const chatId = session ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
+    // A login/logout in another tab must not redirect an edit to the other account.
+    if (session ? input?.device === true : input?.device !== true) return json({ error: "login_required" }, 401);
     if (input?.action === "save" && (chatId || input.id == null)) return await saveChannel(request, chatId, input);
     if (!chatId) return json({ error: "login_required" }, 401);
     if (!input || !["test", "remove"].includes(String(input.action)) || typeof input.id !== "string" ||

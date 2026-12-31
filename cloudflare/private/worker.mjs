@@ -8,6 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import * as analytics from "../../app/api/analytics/route.ts";
 import * as login from "../../app/api/notifications/login/route.ts";
 import * as notifications from "../../app/api/notifications/route.ts";
+import * as me from "../../app/api/me/route.ts";
 import * as account from "../../app/api/follow-account/route.ts";
 import * as follows from "../../app/api/simulated-follows/route.ts";
 import * as counts from "../../app/api/simulated-follows/counts/route.ts";
@@ -31,7 +32,7 @@ import { collectorDatabase } from "../database/gateway.mjs";
 const routes = new Map([
   ["/api/health", { GET: request => health(new URL(request.url)) }],
   ["/api/analytics", analytics], ["/api/notifications/login", login], ["/api/notifications", notifications],
-  ["/api/follow-account", account], ["/api/simulated-follows", follows], ["/api/simulated-follows/counts", counts],
+  ["/api/me", me], ["/api/follow-account", account], ["/api/simulated-follows", follows], ["/api/simulated-follows/counts", counts],
   ["/api/position-follows", positions], ["/api/trader-requests", requests], ["/api/telegram/webhook", webhook],
 ]);
 

@@ -118,6 +118,7 @@ INSERT INTO notification_device_sequence VALUES (1,0);
 
 CREATE TABLE users (
   id TEXT PRIMARY KEY, tg_chat_id TEXT UNIQUE CHECK (CAST(tg_chat_id AS INTEGER)>0), tg_username TEXT,
+  tg_first_name TEXT, last_login_at TEXT,
   is_tg_active INTEGER NOT NULL DEFAULT 1 CHECK (is_tg_active IN (0,1)),
   recovery_digest TEXT NOT NULL UNIQUE CHECK (length(recovery_digest)=64 AND recovery_digest NOT GLOB '*[^0-9a-f]*'),
   merged_into TEXT REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED,

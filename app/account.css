@@ -1,0 +1,71 @@
+.account-trigger { anchor-name: --account; padding: 5px 10px; gap: 7px; font-size: var(--text-sm); }
+.account-trigger:hover, .account-trigger:has(+ :popover-open) { background: var(--surface-hover); color: var(--blue); border-color: var(--border-hover); }
+.account-label, .account-card strong { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.account-dot.active { background: var(--positive); }
+.account-avatar {
+  display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 13px;
+  background: var(--blue-bg); color: var(--blue); font-size: var(--text-lg); font-weight: 700;
+}
+.account-trigger .account-avatar { width: 26px; height: 26px; border-radius: 8px; font-size: var(--text-md); }
+.account-trigger .account-avatar + .account-dot { margin: 19px 0 0 -14px; box-shadow: 0 0 0 2px var(--surface); }
+.account-panel, .telegram-login {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 18px;
+  box-shadow: var(--shadow-lg); padding: 20px; max-height: 90dvh; overflow: auto; font-size: var(--text-md); text-align: start;
+}
+.account-popover {
+  position: fixed; margin: 0; inset: 64px 24px auto auto; width: min(350px, 100vw - 24px);
+  max-height: calc(100dvh - 84px); box-shadow: var(--shadow-md);
+}
+@supports (position-area: bottom span-left) {
+  .account-popover {
+    position-anchor: --account; position-area: bottom span-left; inset: auto; margin: 8px 0;
+    position-try-fallbacks: flip-inline, flip-block; justify-self: end; align-self: start;
+  }
+}
+.account-panel:popover-open, .account-sheet[open], .telegram-login[open] { display: grid; gap: 15px; }
+.account-panel p, .telegram-login p, .account-person small, .account-card small { font-size: var(--text-sm); line-height: 1.55; color: var(--muted); }
+.account-person, .account-card, .account-assets a, .account-health { display: flex; align-items: center; gap: 10px; }
+.account-person div, .account-card > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.account-person strong, .account-person small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-welcome h2 { overflow-wrap: anywhere; }
+.account-person strong { font-size: var(--text-base); }
+.account-card { width: 100%; padding: 12px; margin: 6px 0; border: 0; border-radius: 12px; background: var(--surface-subtle); text-align: start; color: var(--ink); }
+.account-card strong { max-width: 100%; font-size: var(--text-md); }
+.account-card b, .account-card > svg { color: var(--blue); font-size: var(--text-sm); }
+.account-health { justify-self: start; padding: 5px 10px; border-radius: 8px; gap: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--positive); background: var(--positive-bg); }
+.account-health.offline { min-height: 44px; background: var(--warning-bg); color: var(--warning); }
+.account-assets { border-block: 1px solid var(--border); padding-block: 4px; }
+.account-assets a { padding: 8px 4px; min-height: 46px; color: var(--secondary); border-radius: 9px; }
+.account-assets a:hover, .account-card:hover, .account-close:hover { background: var(--surface-hover); }
+.account-assets a span { flex: 1; }
+.account-assets strong { font-size: var(--text-sm); color: var(--ink); }
+.account-assets svg { color: var(--muted); flex: none; }
+.account-close { position: absolute; inset: 6px 6px auto auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.button.account-primary, .button.account-logout { min-height: 44px; white-space: normal; }
+.button.account-primary { color: var(--surface); background: var(--blue); border-color: var(--blue); }
+.button.account-primary:hover { background: var(--blue-hover); }
+.button.account-logout { color: var(--danger); }
+.button.account-logout:hover { background: var(--danger-bg); }
+.account-panel [role=alert], .telegram-login [role=alert] { color: var(--danger); }
+.telegram-login { width: min(404px, 100vw - 24px); padding: 26px; text-align: center; }
+.telegram-login h2 { font-size: var(--text-lg); padding-inline: 22px; }
+.account-qr img { display: block; margin: 0 auto 8px; border: 1px solid var(--border); border-radius: 12px; }
+.account-code { padding: 14px 16px; background: var(--surface-subtle); border-radius: 12px; }
+.follow-pairing-code { font-size: var(--text-2xl); letter-spacing: .14em; font-variant-numeric: tabular-nums; padding-left: .14em; color: var(--blue); }
+.account-code p { margin-top: 6px; }
+.account-welcome { display: grid; justify-items: center; gap: 14px; padding-block: 24px; color: var(--positive); }
+.topic-top .top-actions { flex-wrap: wrap; }
+@media (max-width: 635px) {
+  .mobile-ui .account-trigger, .account-qr { display: none; }
+  .account-sheet {
+    width: 100%; max-width: 100%; max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); margin: auto 0 0;
+    padding: 22px 18px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 20px 20px 0 0;
+  }
+  .account-sheet .account-person { padding-right: 34px; }
+  .telegram-login { padding: 22px 18px; }
+  .topic-top .top-actions { width: 100%; gap: 6px; }
+  .topic-top .mobile-more { margin-right: auto; }
+  .topic-top .refresh { font-size: 0; gap: 0; }
+  .topic-top .mobile-more nav { inset-block-start: 96px; max-height: calc(100dvh - 108px); }
+}

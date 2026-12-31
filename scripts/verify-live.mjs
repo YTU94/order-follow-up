@@ -101,6 +101,12 @@ if (base.origin === siteUrl) {
   assert.doesNotMatch(page, /暂时无法读取申请记录/);
   assert.ok(!homeHtml.includes("aoying-position-watch.yuanjiankang94.workers.dev"));
   assert.doesNotMatch(homeHtml, /static\.cloudflareinsights\.com|\/_vercel\/(?:insights|speed-insights)/);
+  const identity = await get("/api/me");
+  assert.equal(identity.status, 200);
+  assert.equal(identity.headers.get("cache-control"), "private, no-store");
+  assert.equal(identity.headers.get("x-aoying-source"), "cloudflare");
+  assert.equal(identity.headers.has("set-cookie"), false);
+  assert.deepEqual(await identity.json(), {state:"anonymous", user:null, assets:{webhooks:0,tgMode:null,tgTopics:0,openFollows:0}});
   for (const path of ["position-follows", "trader-requests", "health?check=polls", "health?check=archive"]) {
     const response = await get("/api/" + path);
     assert.equal(response.status, 200, path);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccount } from "../account-context";
 import { Select } from "../select";
 import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 import { useRouter } from "next/navigation";
@@ -16,13 +17,20 @@ import { SimulatedFollowEditor } from "./follow-editor";
 type FollowGroup = { trader: string; name: string; platform: string; positions: FollowTarget[] };
 type SelectedFollow = { trader: string; target: FollowTarget; referencePrice: number | null; stale: boolean };
 
-export function FollowWorkspace({ groups, selected, unavailable, marks, sessionHint, bindingHint }: {
-  groups: FollowGroup[]; selected?: SelectedFollow; unavailable: boolean; marks: FollowMark[]; sessionHint: boolean; bindingHint: boolean;
-}) {
+type WorkspaceProps = {
+  groups: FollowGroup[]; selected?: SelectedFollow; unavailable: boolean; marks: FollowMark[]; sessionHint: boolean;
+};
+
+export function FollowWorkspace(props: WorkspaceProps) {
+  const { sessionVersion } = useAccount();
+  return <Workspace key={sessionVersion} {...props} />;
+}
+
+function Workspace({ groups, selected, unavailable, marks, sessionHint }: WorkspaceProps) {
   const { t, language } = useLanguage();
   const router = useRouter();
   const [busy, start] = useTransition();
-  const workspace = useSimulatedFollows(true, sessionHint, bindingHint);
+  const workspace = useSimulatedFollows(sessionHint);
   const hasOpenFollows = workspace.data.follows.some(row => row.status === "OPEN");
   const selection = selected ? myFollowsHref(selected.trader, selected.target.ref) : "";
 
