@@ -151,10 +151,13 @@ test("sliding robot budget leaves the 21st lifecycle event queued", t => fixture
 
 test("subscription flags survive reopening, edits keep a 5% threshold and keyword, new channels default to 10%", t => fixture(t, async ({ db }) => {
   const url = "https://example.com/api/notifications";
-  const device = (await GET(new Request(url))).headers.getSetCookie()[0].split(";")[0];
+  assert.equal((await GET(new Request(url))).headers.has("set-cookie"), false);
+  let device = "";
   const request = data => POST(new Request(url,{ method:"POST", headers:{Cookie:device,Origin:"https://example.com","Content-Type":"application/json"},
     body: JSON.stringify({action:"save",device:true,provider:"dingtalk",targetIds:["aoying"],...data}) }));
-  const initial = (await (await request({url:webhook,keyword:"提醒"})).json()).channels[0];
+  const created = await request({url:webhook,keyword:"提醒"});
+  device = created.headers.getSetCookie()[0].split(";")[0];
+  const initial = (await created.json()).channels[0];
   assert.equal(initial.minChangePct,10);
   assert.equal(initial.notifyLifecycle && initial.notifyPositionChange,true);
   const edit = { id:initial.id,url:"",minChangePct:5,notifyLifecycle:false };

@@ -57,7 +57,7 @@ node scripts/verify-trader.mjs smartstar1 --once
 node scripts/verify-trader.mjs smartstar1
 ```
 
-将示例键换成新账户。验收报告必须分别列出下列结果。
+将示例键换成新账户。公网摘要只核对快照存在性。核对币安历史平仓总数时，脚本可从环境变量 `PW_ADMIN_COOKIE` 读取有效的管理会话 Cookie，向正式站 `/api/admin/health?counts=1` 取数。缺少会话时仍检查逐页去重，总数需用只读 SQL 单独对账。请勿将 Cookie 写入代码或验收报告。验收报告必须分别列出下列结果。
 
 - **采集**以 `collection`、两次独立行情和成交簿时间、历史推进、唯一平仓数及归档为准。记录最新成交、入库时间及两者时差，检查中间遗漏和上游延迟。
 - **仓位**以 `positions.quality`、`evidence`、`fields` 为准。回放账户逐笔复算保证金和浮盈，检查资金占比、开仓或首次可见增仓。任一项缺失即未通过字段验收，记录缺项原因。`complete` 表示数量可核且金额齐全、未借用历史杠杆，`partial` 表示仍有暂估或缺项，`empty` 需核对 `lastSettlement`、后续成交和来源权限。字段齐全不表示实仓已确认。首个真实变化前标记生产增量待观察。

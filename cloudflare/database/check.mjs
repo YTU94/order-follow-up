@@ -325,3 +325,28 @@ test("onboarding seeds only a held job, preserves live progress and verifies all
     }
   } finally { db.close(); }
 });
+
+test("close lookup seeks by JSON ID and a missing openedAt bounds events and samples to 90 days", async t => {
+  const { readPositionLifecycle } = await import("../../lib/trader-archive.ts");
+  const { profiles } = await import("../../lib/catalog.ts");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("./arch-p0-indexes.sql", import.meta.url), "utf8"));
+  const profile = profiles.find(p => p.key === "aoying-okx");
+  const at = Date.parse("2026-11-01T00:00:00Z");
+  const row = { id:"123", instrument:"BTC-USDT-SWAP", side:"long", unit:"BTC", quantity:1, closedAt:null, source:"OKX 公开接口" };
+  const snapshot = { positions:[row], updatedAt:new Date(at).toISOString(), source:row.source };
+  db.prepare("INSERT INTO watch_feed(feed_key,packet) VALUES(?,?)").run("job/trader-position-archive/" + profile.key,
+    JSON.stringify({ current:{ state:"fresh", snapshot } }));
+  const queries = [];
+  const reader = archiveReader({ async query(stmt) {
+    queries.push(stmt);
+    return db.prepare(stmt.text).all(...stmt.params);
+  } });
+  assert.ok(await withD1(reader, () => readPositionLifecycle(profile, "current", row)));
+  const [position, events, samples] = queries;
+  const plan = db.prepare("EXPLAIN QUERY PLAN " + position.text).all(...position.params);
+  assert.match(plan.map(p => p.detail).join(" "), /position_events_close_id.*<expr>=\?/);
+  for (const lower of [events.params[1], samples.params[2]]) assert.equal(at - Date.parse(lower), 90 * 86400000);
+});

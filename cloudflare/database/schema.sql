@@ -39,6 +39,12 @@ CREATE TABLE position_snapshots (
   snapshot TEXT NOT NULL CHECK (json_valid(snapshot)), PRIMARY KEY (account_key,source,observed_at)
 ) STRICT;
 
+CREATE INDEX IF NOT EXISTS position_events_close_id
+  ON position_events(account_key,source,kind,message_id,event->>'$.close.id',event_at DESC,archive_id DESC)
+  WHERE source_event_id IS NOT NULL AND kind='close';
+CREATE INDEX IF NOT EXISTS position_events_expiry ON position_events(event_at);
+CREATE INDEX IF NOT EXISTS position_snapshots_expiry ON position_snapshots(observed_at);
+
 CREATE TABLE public_statements (
   channel TEXT NOT NULL, post_id TEXT NOT NULL, trader TEXT NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL,
   excerpt INTEGER NOT NULL CHECK (excerpt IN (0,1)), linkable INTEGER NOT NULL CHECK (linkable IN (0,1)),
@@ -222,3 +228,4 @@ CREATE TABLE IF NOT EXISTS consensus_signals (
 CREATE UNIQUE INDEX IF NOT EXISTS consensus_active ON consensus_signals(asset) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS consensus_due ON consensus_signals(status,attempted_at);
 CREATE INDEX IF NOT EXISTS consensus_time ON consensus_signals(issued_at);
+CREATE INDEX IF NOT EXISTS consensus_ended ON consensus_signals(ended_at) WHERE status<>'tracking';

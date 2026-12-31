@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { logFailure } from "../../../lib/log-failure.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
 import { databaseAvailable, db } from "../../../lib/db.ts";
 import { d1, statement as st } from "../../../lib/d1.ts";
@@ -26,17 +27,18 @@ function savedOptions(credentials: string, chatId: string, provider: Notificatio
   try {
     const settings = decryptCredentials(credentials, chatId, provider);
     return { ...notificationOptions(settings), ...(provider === "dingtalk" && { keyword: dingTalkKeyword(settings.keyword) }) };
-  } catch {
+  } catch (error) {
+    logFailure("notification_decrypt_failed", "/api/notifications", error);
     return { ...notificationOptions({}), ...(provider === "dingtalk" && { keyword: null }) };
   }
 }
 
-async function overview(request: Request, chatId: string, fresh = false) {
+async function overview(request: Request, chatId: string) {
   const device = chatId.startsWith("-");
   const sqlite = d1();
   let rows: { id: string | number; provider: string; target_ids: string[]; min_change_pct: string | number;
     last_status: string | null; last_status_at: string | null; credentials: string }[] = [];
-  if (!fresh && sqlite) {
+  if (sqlite) {
     const channels = await sqlite.query(st`SELECT CAST(id AS TEXT) AS id,provider,target_id,min_change_pct,last_status,last_status_at,credentials
       FROM notification_channels WHERE chat_id=${chatId} ORDER BY provider,notification_channels.id`);
     const grouped = new Map<string,{id:string;provider:string;target_ids:string[];min_change_pct:number;
@@ -56,7 +58,7 @@ async function overview(request: Request, chatId: string, fresh = false) {
       }
     }
     rows = [...grouped.values()];
-  } else if (!fresh) rows = await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
+  } else rows = await db()`SELECT min(id) AS id,provider,array_agg(target_id ORDER BY id) AS target_ids,
       min(min_change_pct) AS min_change_pct, (array_agg(last_status ORDER BY last_status_at DESC NULLS LAST))[1] AS last_status,
       max(last_status_at) AS last_status_at,
       (array_agg(credentials ORDER BY id))[1] AS credentials
@@ -71,23 +73,21 @@ async function overview(request: Request, chatId: string, fresh = false) {
 }
 
 export async function GET(request: Request) {
-  if (!notificationKey() || !databaseAvailable()) return json({ error: "service_unavailable" }, 503);
   const chatId = notificationSessionAccount(readNotificationCookie(request, "session")) ??
     notificationDeviceAccount(readNotificationCookie(request, "device"));
+  if (!chatId) return json({ signedIn: false, channels: [],
+    loginPending: Boolean(notificationLoginCode(readNotificationCookie(request, "login"))) });
   try {
+    if (!databaseAvailable()) throw Error("D1 unavailable");
     await prepareChannels();
-    if (chatId) return await overview(request, chatId);
-    // Reserve a browser ID before the first write so blocked cookies cannot create unmanaged subscriptions.
-    const sqlite = d1();
-    const [row] = await (sqlite ? sqlite.query(st`UPDATE notification_device_sequence SET last_id=last_id-1
-      WHERE id=1 RETURNING CAST(last_id AS TEXT) AS id`) : db()`SELECT nextval('notification_device_ids') AS id`);
-    return await overview(request, String(row.id), true);
-  } catch {
+    return await overview(request, chatId);
+  } catch (error) {
+    logFailure("notification_read_failed", "/api/notifications", error);
     return json({ error: "service_unavailable" }, 503);
   }
 }
 
-async function saveChannel(request: Request, chatId: string, input: Record<string, unknown>) {
+async function saveChannel(request: Request, chatId: string | null, input: Record<string, unknown>) {
   const { targetIds = [input.targetId], notifyLifecycle, notifyPositionChange } = input;
   if ([notifyLifecycle, notifyPositionChange].some(flag => flag != null && typeof flag !== "boolean") ||
       (notifyLifecycle === false && notifyPositionChange === false)) return json({ error: "invalid_input" }, 400);
@@ -101,7 +101,7 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
   const address = provider === "pushplus" ? input.token : input.url ?? input.webhook;
   const sqlite = d1(), sql = sqlite ? null : db();
   let existing;
-  if (address === "" && !input.secret && typeof input.id === "string") {
+  if (chatId && address === "" && !input.secret && typeof input.id === "string") {
     [existing] = await (sqlite ? sqlite.query(st`SELECT credentials,credential_hash,min_change_pct FROM notification_channels
       WHERE chat_id=${chatId} AND provider=${provider} AND CAST(id AS TEXT)=${input.id}`) :
       sql!`SELECT credentials,credential_hash,min_change_pct FROM notification_channels WHERE chat_id=${chatId}::bigint AND provider=${provider} AND id::text=${input.id}`);
@@ -111,7 +111,7 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
   if (typeof minChangePct !== "number" || !Number.isInteger(minChangePct) || minChangePct < 1 || minChangePct > 100) {
     return json({ error: "invalid_input" }, 400);
   }
-  const stored = existing ? decryptCredentials(existing.credentials, chatId, provider) : undefined;
+  const stored = existing && chatId ? decryptCredentials(existing.credentials, chatId, provider) : undefined;
   const settings = stored ?? parseNotificationCredentials(provider, address, input.secret);
   if (!settings) return json({ error: "invalid_destination" }, 400);
   if (provider === "dingtalk" && input.keyword !== undefined) {
@@ -125,9 +125,15 @@ async function saveChannel(request: Request, chatId: string, input: Record<strin
   }
   const flags = notificationOptions(settings);
   if (!flags.notifyLifecycle && !flags.notifyPositionChange) return json({ error: "invalid_input" }, 400);
+  if (!notificationKey() || !databaseAvailable()) throw Error("Notification service unavailable");
+  await prepareChannels();
+  if (!chatId) {
+    const [row] = await (sqlite ? sqlite.query(st`UPDATE notification_device_sequence SET last_id=last_id-1
+      WHERE id=1 RETURNING CAST(last_id AS TEXT) AS id`) : sql!`SELECT nextval('notification_device_ids') AS id`);
+    chatId = String(row.id);
+  }
   const credentialHash = hashCredentials(settings, chatId, provider);
   const credentials = credentialHash === existing?.credential_hash ? existing.credentials : encryptCredentials(settings, chatId, provider);
-  await prepareChannels();
   // Serialize edits, keeping the queue and cooldown for each unchanged trader.
   let saved;
   if (sqlite) {
@@ -199,9 +205,10 @@ export async function POST(request: Request) {
   const session = notificationSessionAccount(readNotificationCookie(request, "session"));
   const chatId = session ?? notificationDeviceAccount(readNotificationCookie(request, "device"));
   // A login/logout in another tab must not redirect an edit to the other account.
-  if (!chatId || (session ? input?.device === true : input?.device !== true)) return json({ error: "login_required" }, 401);
+  if (session ? input?.device === true : input?.device !== true) return json({ error: "login_required" }, 401);
   try {
-    if (input?.action === "save") return await saveChannel(request, chatId, input);
+    if (input?.action === "save" && (chatId || input.id == null)) return await saveChannel(request, chatId, input);
+    if (!chatId) return json({ error: "login_required" }, 401);
     if (!input || !["test", "remove"].includes(String(input.action)) || typeof input.id !== "string" ||
         !/^[1-9]\d{0,18}$/.test(input.id) || BigInt(input.id) > 9223372036854775807n) return json({ error: "invalid_input" }, 400);
     if (input.action === "test") return await testChannel(chatId, input.id);
@@ -212,8 +219,8 @@ export async function POST(request: Request) {
       WHERE selected.chat_id=${chatId}::bigint AND selected.id=${input.id}::bigint
         AND c.chat_id=selected.chat_id AND c.provider=selected.provider`;
     return await overview(request, chatId);
-  } catch {
-    console.warn("Notification channel operation failed");
+  } catch (error) {
+    logFailure("notification_write_failed", "/api/notifications", error);
     return json({ error: "service_unavailable" }, 503);
   }
 }

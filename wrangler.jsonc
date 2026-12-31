@@ -20,6 +20,7 @@
   "vars": { "BOT_INBOUND": "on", "DATABASE_BACKEND": "d1" },
   "ratelimits": [
     { "name": "ADMIN_LOGIN_LIMIT", "namespace_id": "298142", "simple": { "limit": 10, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "298144", "simple": { "limit": 120, "period": 60 } },
     { "name": "TELEMETRY_LIMIT", "namespace_id": "298143", "simple": { "limit": 60, "period": 60 } }
   ],
   "services": [

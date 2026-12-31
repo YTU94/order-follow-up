@@ -54,7 +54,13 @@ export async function readSavedPositions(): Promise<SavedPositions> {
   return positions;
 }
 
-export async function savedPositions(cache?: SnapshotCache) {
+let pendingPositions: Promise<SavedPositions> | undefined;
+
+export function savedPositions(cache?: SnapshotCache) {
+  return pendingPositions ??= loadPositions(cache).finally(() => { pendingPositions = undefined; });
+}
+
+async function loadPositions(cache?: SnapshotCache) {
   try {
     cache ??= getCache();
     const saved = await cache.get(cacheKey);
@@ -101,10 +107,21 @@ export async function savedTraderCloses(accounts: Profile[], now: number, live =
   return rows;
 }
 
-export async function savedCloses(now: number, cache?: SnapshotCache) {
+const pendingCloses = new Map<string, ReturnType<typeof loadCloses>>();
+
+export function savedCloses(now: number, cache?: SnapshotCache) {
   const midnight = beijingMidnight(now);
   const days = [beijingDate(midnight - dayMs), beijingDate(midnight - 2 * dayMs)];
   const key = "positions/consensus-close/v2/" + days[0];
+  let pending = pendingCloses.get(key);
+  if (!pending) {
+    pending = loadCloses(key, days, now - midnight, cache).finally(() => pendingCloses.delete(key));
+    pendingCloses.set(key, pending);
+  }
+  return pending;
+}
+
+async function loadCloses(key: string, days: string[], sinceMidnight: number, cache?: SnapshotCache) {
   const closes = { yesterday: {} as SavedPositions, previous: {} as SavedPositions };
   if (!databaseAvailable()) return closes;
   try {
@@ -125,7 +142,7 @@ export async function savedCloses(now: number, cache?: SnapshotCache) {
     saved[account] = savedSnapshot(progress.current, progress.checkedAt);
   }
   // Let writes already in flight at midnight settle before caching for longer.
-  const ttl = now - midnight < 120_000 ? 30 : 3600;
+  const ttl = sinceMidnight < 120_000 ? 30 : 3600;
   await cache?.set(key, storeMarketData(closes), { ttl }).catch(() => undefined);
   return closes;
 }

@@ -214,6 +214,8 @@ test("Trader health separates queue liveness from sample age, history failures a
   fixture(t, ({queries}) => {
     ++transactions;
     assert.equal(queries.length, 2);
+    assert.match(queries[1].query, /EXISTS/);
+    assert.doesNotMatch(queries[1].query, /count\(/i);
     return { results: [
       result([["feed_key",25],["packet",3802]], [...accounts].map(([key,p])=>["job/trader-position-archive/"+key, JSON.stringify(p)])),
       result([["account_key",25],["snapshots",23]], [...accounts.keys()].map(key=>[key,key === "shuangfantian" ? "0" : "1"])),
@@ -280,6 +282,8 @@ test("onboarding distinguishes a new heartbeat from a new sample and rejects par
   const account = {ready:true,snapshots:1,currentState:"fresh",checkedAt:stamp(),sampledAt:stamp(),
     history:"fresh",historyCheckedAt:stamp(),source:"币安成交推算",coverage};
   const first = checkSample(p,account,tasks,now);
+  assert.deepEqual(checkSample(p,{...account,snapshots:undefined},tasks,now), first);
+  assert.throws(()=>checkSample(p,{...account,snapshots:0},tasks,now));
   assert.ok(!advanced(first,{...first,checkedAt:stamp(-60000)}));
   assert.ok(advanced(first,Object.fromEntries(Object.keys(first).map(k=>[k,stamp(-120000)]))));
   for (const fields of [{orderTotal:801},{completePeriods:false},{missingPrices:1},{pending:1}]) {

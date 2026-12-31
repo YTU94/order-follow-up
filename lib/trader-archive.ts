@@ -27,6 +27,7 @@ export async function archivedOpenPeriods(key: string, portfolio: string): Promi
 
 export const archivedTraders = profiles;
 export const traderCheckMaxAge = 6 * 60_000;
+export const archiveRetentionMs = 120 * dayMs;
 export function isTraderArchiveCursor(cursor: string) {
   return /^db:[1-9]\d{0,18}$/.test(cursor) && BigInt(cursor.slice(3)) <= 9_223_372_036_854_775_807n;
 }
@@ -111,8 +112,14 @@ export async function saveTraderArchive(
     const key = jobKey(profile.key);
     const expected = previous ? savedPackets.get(previous) ?? marketJson(previous) : null;
     const closing = progress.current.snapshot?.updatedAt;
-    const holdings = snapshots.map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
-    const updates = events.map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
+    // Repeated exchange backfills must not recreate rows removed by the daily sweep.
+    const cutoff = Date.parse(progress.checkedAt) - archiveRetentionMs;
+    const holdings = snapshots.filter(snapshot => snapshot.updatedAt === closing || Date.parse(snapshot.updatedAt) >= cutoff)
+      .map(snapshot => [snapshot.source, d1Timestamp(snapshot.updatedAt), marketJson(snapshot)]);
+    const updates = events.filter(event => event.at >= cutoff || (event.kind === "open" &&
+      progress.current.snapshot?.positions.some(p => p.instrument === event.change?.instrument &&
+        p.side === event.change.side && p.openedAt != null && p.openedAt <= event.at)))
+      .map(event => [event.source, event.id, event.kind, d1Timestamp(new Date(event.at).toISOString()), marketJson(event)]);
     const packet = marketJson(progress);
     // All writes in this batch compare the same original packet. Advance it last.
     const writes = [];
@@ -226,6 +233,9 @@ export async function readTraderArchiveHealth(summary = false) {
     publicStatement(summary ? "traderHealthSnapshots" : "traderHealthCounts", JSON.stringify(archivedTraders.map(p => p.key))),
   ])).map(result => result.results) : await db().transaction(sql => [
     sql`SELECT feed_key, packet FROM watch_feed WHERE feed_key = ANY(${archivedTraders.map(p => jobKey(p.key))}::text[])`,
+    summary ? sql`SELECT keys.account_key,
+      EXISTS (SELECT 1 FROM position_snapshots s WHERE s.account_key = keys.account_key) AS snapshots
+      FROM unnest(${archivedTraders.map(p => p.key)}::text[]) AS keys(account_key)` :
     sql`SELECT keys.account_key,
       (SELECT count(*)::int FROM position_snapshots s WHERE s.account_key = keys.account_key) AS snapshots,
       (SELECT count(*)::int FROM position_events e WHERE e.account_key = keys.account_key AND e.source_event_id IS NOT NULL) AS events,
@@ -450,7 +460,8 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   }
   // OKX subpositions have their own IDs. Account-level net changes cannot be assigned to one subposition.
   const subPosition = target.source === "OKX 公开接口";
-  const from = new Date(target.openedAt ?? 0).toISOString();
+  const start = target.openedAt || at - 90 * dayMs;
+  const from = new Date(start).toISOString();
   const until = new Date(at + (history ? matchWindowMs : 0)).toISOString();
   const events = sqlite ? (await sqlite.query(publicStatement("lifecycleEvents", profile.key, d1Timestamp(from), d1Timestamp(until), ref.instrument, position.side, subPosition, target.source, ref.id))).map(row => ({ source:row.source, closed_at:row.closed_at, change:d1Json(row.change) })) : await sql!`
     SELECT source, event->'change' AS change, event->'close'->>'closedAt' AS closed_at
@@ -476,7 +487,7 @@ export async function readPositionLifecycle(profile: Profile, feed: Feed,
   if (result.coverage === "complete") return result;
 
   // Sparse archives can contain quantity samples from before change collection was enabled.
-  const sampleFrom = new Date(Math.max(target.openedAt ?? 0, since)).toISOString(), sampleUntil = new Date(at).toISOString();
+  const sampleFrom = new Date(Math.max(start, since)).toISOString(), sampleUntil = new Date(at).toISOString();
   const samples = sqlite ? (await sqlite.query(publicStatement("lifecycleSamples", profile.key, snapshotSource(target.source), d1Timestamp(sampleFrom), d1Timestamp(sampleUntil), subPosition, ref.instrument, position.side, position.unit, subPosition, position.id))).map(row => ({ at: Date.parse(row.observed_at), sample: d1Json(row.sample) })) : await sql!`
     WITH recent AS (
       SELECT observed_at, snapshot FROM position_snapshots

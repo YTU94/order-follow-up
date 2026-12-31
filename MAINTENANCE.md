@@ -93,7 +93,7 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 
 新增账户按[交易员接入流程](TRADER_ONBOARDING.md)核对两次独立采样、字段覆盖和日归档。
 
-[独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安采集、交易员持仓与轮询，每天 10:17 核对当日归档。重试后仍异常时，同轮合并为一封运维邮件，Cron 标记失败。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `traders`、`archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
+[独立巡检 Worker](cloudflare/monitor/worker.mjs) 只访问正式站的只读健康接口，按北京时间每小时第 08、23、38、53 分钟核对币安采集、交易员持仓与轮询，每天 10:17 核对当日归档。单项失败后依次等待 10、40、90 秒复查，仍异常的项目同轮合并为一封运维邮件。巡检目标异常和邮件投递失败记录结构化日志，不将已处理的异常抛给 Cron。缺少发信配置会报错。手动复查运行 `node cloudflare/monitor/live.mjs collectors`，参数也可用 `traders`、`archive` 或 `polls`。检查发布版本另用[发布脚本](cloudflare/site/README.md#发布与采集交接)。
 
 独立发布使用 `npx wrangler deploy --no-autoconfig -c cloudflare/monitor/wrangler.jsonc`。首次发布用 `--secrets-file` 从仓库外注入已验证的运维地址 `HEALTH_EMAIL`，发件地址须保留[已核验的白名单](cloudflare/monitor/wrangler.jsonc)。无公网入口、生产数据库绑定或订阅凭据。排障时核对 Cron 执行记录、发信状态与收件箱。监控故障只回退监控 Worker。
 
@@ -102,8 +102,8 @@ node --env-file=.env.local scripts/check-telegram.mjs --db
 | 检查 | 如何判断 |
 | --- | --- |
 | 币安采集停更 `/api/health?check=collectors` | 从 D1 读取各户已保存的成交簿快照时间。成交簿超过 6 分钟报 `book`，Eth孙满仓、爽翻天、Sky株式会社、智能操作星1号或星辰社区-意钦的历史样本超过 10 分钟报 `history`。缺项同样返回 503，并列出任务和时间。无新成交但成功读取也会更新时间。排查时先核对任务归属、租约与两轮实际写入。 |
-| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。定时巡检附加 `&summary=1`，只核对快照是否存在，省去 `snapshots`、`events` 和 `closes` 三项总数，时效和就绪判定保持一致。 |
-| 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。X 处于 `stale` 时仍可查看旧快照，健康检查报告异常。Telegram 的 `idle` 表示当前无活跃投递任务。 |
+| 账户采集 `/api/health?check=traders` | `alive` 表示任务最近运行过。对照 `checkedAt` 和 `sampledAt` 区分任务检查时间与仓位采样时间。回放账户另查 `coverage` 的订单和周期覆盖、缺价、待确认与可核数量。截断或缺价会使 `ready=false`，继续检查当前来源、历史就绪状态和归档数。公网始终只检查快照是否存在，时效和就绪判定保持一致。登录管理端后用 `/api/admin/health?counts=1` 按需读取 `snapshots`、`events` 和 `closes` 三项总数。 |
+| 连续轮询 `/api/health?check=polls` | 核对熬鹰、星辰和 Telegram 最近两轮状态与间隔。两个 X 账号各自的检查时间、最后成功时间、连续失败次数和最新帖入库延迟在 `sources` 下。`infrastructureOk` 表示调度连续且 Telegram 正常。X 处于 `stale` 且上次成功不足 30 分钟时，`degraded` 列出受影响的源，巡检记录预警。快照超时或不可用、调度中断、Telegram 失败均返回 503。Telegram 的 `idle` 表示当前无活跃投递任务。 |
 | 每日归档 `/api/health?check=archive` | 按 UTC 日期查看 `feeds`、`fresh`、`stale`、`unavailable` 和 `archived`。不支持的数据流不计入总数，缺项、不可用或全部延迟会导致检查失败。 |
 
 HTTP 503 时先核对具体检查项、服务绑定及 [`cf_jobs` 归属和租约](cloudflare/site/README.md#交接与回退)。交接时先设为 `hold`，等待旧请求结束，再切换所有者并复核连续两轮。保留游标、事件和去重记录。

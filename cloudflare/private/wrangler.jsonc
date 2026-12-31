@@ -9,7 +9,7 @@
   "triggers": { "crons": ["* * * * *"] },
   "placement": { "mode": "smart" },
   "observability": {
-    "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true,
+    "enabled": true, "head_sampling_rate": 1, "redact_query_string": true,
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "services": [{ "binding": "ADMIN_COLLECTOR", "service": "aoying-position-watch-collector", "entrypoint": "Collector" }],
