@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { anonymousAccount, type AccountView } from "../lib/account";
+import { useLanguage } from "./language";
 import { TelegramLoginDialog } from "./telegram-login-dialog";
 import { backup, clearBackup, postAccount } from "./account-client";
 
@@ -14,6 +15,13 @@ const AccountContext = createContext<AccountContextValue | null>(null);
 
 export function useAccount() {
   return useContext(AccountContext)!;
+}
+
+export function useAccountName() {
+  const { account: { user, state } } = useAccount();
+  const { t } = useLanguage();
+  if (user) return user.username || user.firstName ? user.displayName : t("Telegram 用户");
+  return state === "guest" ? t("游客 · 未同步") : t("未登录");
 }
 
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -34,8 +42,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
     const controller = pending.current = new AbortController();
     try {
-      const response = await fetch("/api/me", { cache: "no-store",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+      const read = () => fetch("/api/me", { cache: "no-store", signal });
+      let response = await read();
+      if (response.ok && response.headers.has("X-Account-Upgrade")) {
+        await postAccount("upgrade", signal);
+        clearBackup(backup());
+        setSessionVersion(v => v + 1);
+        response = await read();
+      }
       if (!response.ok) throw Error();
       const view: AccountView = await response.json();
       if (controller.signal.aborted) return;

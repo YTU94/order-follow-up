@@ -2,7 +2,7 @@ import { storeMarketData } from "../../../lib/market-storage.ts";
 import { round2 } from "../../../lib/numbers.ts";
 import { conversion } from "../../../lib/analytics/server.ts";
 import { profiles } from "../../../lib/catalog.ts";
-import { followAccountId, followSessionCookie } from "../../../lib/follows/identity.ts";
+import { currentSession, upgradeSession, followSessionCookie } from "../../../lib/follows/identity.ts";
 import { followMarks, simulatedEntry } from "../../../lib/follows/market.ts";
 import { markForFollow } from "../../../lib/follows/quotes.ts";
 import { closeSimulatedFollow, createSimulatedFollow, emptyFollowOverview, followId, followOverview,
@@ -10,18 +10,19 @@ import { closeSimulatedFollow, createSimulatedFollow, emptyFollowOverview, follo
 import { notificationJson as json, readNotificationInput, sameOrigin } from "../../../lib/notifications/http.ts";
 import { savedPositions } from "../../../lib/saved-positions.ts";
 
-async function overview(request: Request, id: string, cursor?: string) {
+async function overview(request: Request, id: string, cursor?: string, renew = true) {
   const data = await followOverview(id, cursor);
-  return json(storeMarketData(data), 200, data.signedIn ? [followSessionCookie(request, id)] : []);
+  return json(storeMarketData(data), 200, data.signedIn && renew ? [followSessionCookie(request, id)] : []);
 }
 
 export async function GET(request: Request) {
-  const id = followAccountId(request);
-  if (!id) return json(emptyFollowOverview);
   const cursor = new URL(request.url).searchParams.get("before") ?? undefined;
   if (cursor !== undefined && !followId(cursor)) return json({ error: "invalid_input" }, 400);
   try {
-    return await overview(request, id, cursor);
+    const { account, legacy, legacyProfile } = await currentSession(request);
+    if (!account) return json(legacyProfile ? { signedIn: true, telegramBound: true,
+      telegramActive: legacyProfile.telegramActive, follows: [] } : emptyFollowOverview);
+    return await overview(request, account.id, cursor, !legacy);
   } catch {
     return json({ error: "service_unavailable" }, 503);
   }
@@ -46,10 +47,11 @@ async function createFollow(request: Request, userId: string, input: Record<stri
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
-  const userId = followAccountId(request);
-  if (!userId) return json({ error: "login_required" }, 401);
   const input = await readNotificationInput(request);
   try {
+    const session = await currentSession(request);
+    const userId = session.legacy ? (await upgradeSession(session))?.account.id : session.account?.id;
+    if (!userId) return json({ error: "login_required" }, 401);
     if (input?.action === "create") return await createFollow(request, userId, input);
     if (input?.action !== "close" || !followId(input.id)) return json({ error: "invalid_input" }, 400);
     const saved = await simulatedFollowForClose(userId, input.id);

@@ -4,6 +4,7 @@ import { POST as login } from "../app/api/notifications/login/route.ts";
 import { GET as channels, POST as changeChannel } from "../app/api/notifications/route.ts";
 import { notificationDevice, notificationDeviceAccount, notificationLoginCode, notificationSessionAccount } from "../lib/notifications/auth.ts";
 import { decryptCredentials, encryptCredentials, hashCredentials } from "../lib/notifications/credentials.ts";
+import { followAccountId } from "../lib/follows/identity.ts";
 import { processUpdate } from "../lib/telegram/webhook.ts";
 
 const endpoint = "https://position-watch.invalid";
@@ -48,21 +49,21 @@ testD1("browser-paired Telegram registration is single-use and channel access is
   assert.equal((await changeChannel(new Request("http://position-watch.invalid/api/notifications", {
     method: "POST", headers: { origin: endpoint, "x-forwarded-proto": "https" },
   }))).status, 403);
-  const started = await login(post({ action: "start" }));
-  assert.equal(started.status, 200);
-  assert.equal(started.headers.get("cache-control"), "private, no-store");
-  const { url } = await started.json();
-  const start = new URL(url).searchParams.get("start");
-  assert.match(start, /^hooks_[\w-]{1,58}$/);
-  const header = started.headers.getSetCookie()[0];
-  assert.match(header, /^__Host-pw_notification_login=.*HttpOnly; SameSite=Lax; Secure$/);
-  const browser = header.split(";")[0];
+  const legacy = (Math.floor(Date.now()/1000) + 300).toString(36) + "." + "x".repeat(32);
+  const start = "hooks_" + notificationLoginCode(legacy);
+  const browser = "__Host-pw_notification_login=" + legacy;
   assert.deepEqual(await (await channels(get(browser))).json(), { signedIn: false, channels: [], loginPending: true });
   assert.equal((await login(post({ action: "finish" }))).status, 400);
   assert.deepEqual(await telegram(start, chat, "group"), {});
   const tampered = start.slice(0, -1) + (start.endsWith("X") ? "Y" : "X");
   assert.match((await telegram(tampered)).reply.text, /已失效/);
   assert.equal(query.mock.callCount() + batch.mock.callCount(), 0);
+  const started = await login(post({ action: "start" }));
+  assert.equal(started.status, 200);
+  assert.equal(started.headers.get("cache-control"), "private, no-store");
+  const { url, confirmationCode } = await started.json();
+  assert.match(new URL(url).searchParams.get("start"), /^bind_[\w-]{32}$/);
+  assert.match(confirmationCode, /^\d{6}$/);
   const bark = id => encryptCredentials(settings, String(id), "bark");
   await sql`INSERT INTO notification_channels(id,chat_id,provider,target_id,credentials,credential_hash,revision,min_change_pct)
     VALUES(31,${String(chat)},'bark','aoying',${bark(chat)},'a','v1','5'),
@@ -83,7 +84,7 @@ testD1("browser-paired Telegram registration is single-use and channel access is
     targetIds: ["aoying"], minChangePct: 5, notifyLifecycle: true, notifyPositionChange: true, lastStatus: null, lastStatusAt: null });
   db.exec("UPDATE notification_channels SET credentials='unreadable' WHERE id=46");
   const partial = await (await channels(get(device))).json();
-  assert.deepEqual(partial.channels, [guest.channels[0], { ...guest.channels[1], keyword: null }]);
+  assert.deepEqual(partial.channels, [guest.channels[0], { ...guest.channels[1], keyword: null, needsRepair: true }]);
   const edit = { action: "save", device: true, provider: "dingtalk", id: "46", url: "", targetIds: ["aoying"] };
   for (const keyword of [null, ["test"], "a\nb", "A".repeat(65)]) {
     const result = await changeChannel(post({ ...edit, keyword }, { cookie: device }));
@@ -99,14 +100,13 @@ testD1("browser-paired Telegram registration is single-use and channel access is
   assert.match(authorized.reply.text, /已授权/);
   assert.match((await telegram(start, chat + 1)).reply.text, /已失效/);
   const finished = await login(post({ action: "finish" }, { cookie: browser }));
-  assert.deepEqual(await finished.json(), { signedIn: true });
+  assert.deepEqual(await finished.json(), { signedIn: true, merged: { webhooks: 0, follows: 0 } });
   assert.equal(finished.status, 200);
-  const [sessionHeader, expiredHeader] = finished.headers.getSetCookie();
-  assert.match(expiredHeader, /login=; Max-Age=0/);
-  assert.match(sessionHeader, /^__Host-pw_notification_session=.*HttpOnly; SameSite=Lax; Secure$/);
+  const [sessionHeader] = finished.headers.getSetCookie();
+  assert.ok(finished.headers.getSetCookie().some(value => /login=; Max-Age=0/.test(value)));
+  assert.match(sessionHeader, /^__Host-pw_follow_session=.*HttpOnly; SameSite=Lax; Secure$/);
   const session = sessionHeader.split(";")[0];
-  assert.equal(notificationSessionAccount(session.slice(session.indexOf("=") + 1)), String(chat));
-  assert.equal(notificationSessionAccount(session.split("=")[1].replace("3412", "3413")), null);
+  assert.equal(followAccountId(get(session)), db.prepare("SELECT id FROM users WHERE tg_chat_id=?").get(String(chat)).id);
   assert.equal((await login(post({ action: "finish" }, { cookie: browser }))).status, 409);
   const listed = await channels(get(session + "; " + device));
   assert.deepEqual(await listed.json(), { signedIn: true, channels: [{ id: "31", provider: "bark", targetId: "aoying",

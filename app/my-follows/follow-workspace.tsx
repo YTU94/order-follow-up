@@ -22,8 +22,8 @@ type WorkspaceProps = {
 };
 
 export function FollowWorkspace(props: WorkspaceProps) {
-  const { sessionVersion } = useAccount();
-  return <Workspace key={sessionVersion} {...props} />;
+  const { account, sessionVersion } = useAccount();
+  return <Workspace key={sessionVersion} {...props} sessionHint={props.sessionHint || !!account.user || !!sessionVersion} />;
 }
 
 function Workspace({ groups, selected, unavailable, marks, sessionHint }: WorkspaceProps) {

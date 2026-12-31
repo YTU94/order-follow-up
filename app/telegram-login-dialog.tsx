@@ -16,7 +16,7 @@ export function TelegramLoginDialog({ onSuccess, onClose }: Props) {
   const [binding, setBinding] = useState<Pairing>();
   const [qr, setQr] = useState("");
   const [error, setError] = useState("");
-  const [welcome, setWelcome] = useState("");
+  const [welcome, setWelcome] = useState<{ displayName: string; merged?: { webhooks: number; follows: number; conflicts?: number } }>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -30,7 +30,7 @@ export function TelegramLoginDialog({ onSuccess, onClose }: Props) {
         if (signal.aborted) return;
         if (result.status === "bound") {
           expires = 0;
-          setWelcome(result.displayName);
+          setWelcome(result);
           await onSuccess();
           if (!signal.aborted) dismiss = window.setTimeout(() => close.current?.closest("dialog")?.close(), 1200);
           return;
@@ -78,7 +78,10 @@ export function TelegramLoginDialog({ onSuccess, onClose }: Props) {
   return <ModalDialog className="telegram-login" aria-labelledby="tg-title" onClose={onClose}>
     <button ref={close} className="account-close" type="button" onClick={closeDialog} aria-label={t("关闭")}><X size={18} /></button>
     {welcome ? <div className="account-welcome" role="status">
-      <CircleCheck size={46} /><h2 id="tg-title">{t("欢迎回来，{name}").replace("{name}", () => welcome === "Telegram 用户" ? t("Telegram 用户") : welcome)}</h2>
+      <CircleCheck size={46} /><h2 id="tg-title">{t("欢迎回来，{name}").replace("{name}", () => welcome.displayName === "Telegram 用户" ? t("Telegram 用户") : welcome.displayName)}</h2>
+      {!!welcome.merged?.webhooks && <p>{t("已自动合并本机 {n} 个通知渠道").replace("{n}", String(welcome.merged.webhooks))}</p>}
+      {!!welcome.merged?.follows && <p>{t("已自动合并本机 {n} 笔跟单记录").replace("{n}", String(welcome.merged.follows))}</p>}
+      {!!welcome.merged?.conflicts && <p>{t("{n} 个同类渠道已保留云端配置，本机旧渠道已停用。").replace("{n}", String(welcome.merged.conflicts))}</p>}
     </div> : <>
       <h2 id="tg-title">{t("使用 Telegram 登录")}</h2>
       {error ? <><p role="alert">{t(error)}</p><button type="button" className="button" onClick={() => {
