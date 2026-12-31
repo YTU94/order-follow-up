@@ -1,6 +1,12 @@
 import { siteName, siteNameEn } from "./site-config.ts";
 
 export const english: Readonly<Record<string, string>> = {
+  "更多": "Menu",
+  "请至少选择一个监控对象。": "Choose at least one watch target.",
+  "继续提交其他交易员": "Request another trader",
+  "信号跟踪 · 已收录 {n} 次样本（积累中）": "Signal tracking · Samples collected so far: {n}",
+  "信号跟踪 · 近 30 日回测": "Signal tracking · 30-day backtest",
+  "全仓、未实现浮亏或估算差异可能使占比超过 100%。": "Cross margin, unrealized losses or estimation differences can push this above 100%.",
   "最近一轮已全平，未见后续开仓": "Last position closed. No later opening observed.",
   "成交可核": "Verified from trades",
   "峰值暂估": "Peak estimate",

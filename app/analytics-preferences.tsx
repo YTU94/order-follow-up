@@ -5,6 +5,7 @@ import Script from "next/script";
 import { profiles, channels, traderProfile, traderSlug } from "../lib/catalog";
 import { defaultProfile, siteUrl } from "../lib/site";
 import { choice, choiceKey, flush, record, setActive } from "../lib/analytics/client";
+import { closeDialog, ModalDialog } from "./modal-dialog";
 import { useLanguage } from "./language";
 
 function Visits() {
@@ -145,32 +146,30 @@ export function AnalyticsPreferences({enabled,children}:{enabled:boolean;childre
   }
   if (path === "/admin") return children;
   const available = mode !== "loading";
-  const standalone = path === "/request-trader";
   return <PrivacyContext.Provider value={available ? () => setOpen(true) : null}>
     {children}
-    {available && standalone && <div className="usage-panel"><PrivacyButton /></div>}
     {mode==="accept" && <>
       <Suspense fallback={null}><Visits/></Suspense>
       {location.origin === siteUrl && <Script id="cf-analytics" type="module"
         src="https://static.cloudflareinsights.com/beacon.min.js"
         data-cf-beacon='{"token":"714d1b074f874372a493014717a943f7"}' />}
     </>}
-    {!mode && !open && <aside className="usage-notice">
+    {!mode && <aside className="usage-notice">
       <button onClick={()=>setOpen(true)}>{en?"Anonymous usage stats · Details":"匿名使用统计 · 了解详情"}</button>
       <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许"}</button>
       <button disabled={busy} onClick={()=>choose("reject")}>{en?"Decline":"拒绝"}</button>
     </aside>}
-    {open && <aside className="usage-panel" data-open id="privacy-settings">
-        <strong>{en?"Optional usage analytics":"可选使用统计"}</strong>
+    {open && <ModalDialog className="usage-panel" id="privacy-settings" aria-labelledby="privacy-title" onClose={()=>setOpen(false)}>
+        <strong id="privacy-title">{en?"Optional usage analytics":"可选使用统计"}</strong>
         <p>{en ? "By default, we log trader switches, exchange link clicks and referral code copies without a visitor ID. Decline to stop these logs. Past clicks cannot be erased by browser. Allow anonymous cookies, other usage statistics and Cloudflare traffic and performance metrics? You can withdraw and erase this browser’s 90-day usage history at any time. Declining does not affect features." : "默认匿名记录切换交易员、点击交易所链接和复制邀请码。拒绝后停止记录。点击日志不含访客标识，无法按浏览器删除。是否允许匿名 Cookie、其他使用统计和 Cloudflare 访问与性能统计？本站行为明细保存 90 天，可随时撤回并删除本浏览器的记录。拒绝不影响功能。"}</p>
         {mode==="exclude" && <p>{en?"Internal device excluded":"此设备已排除"}</p>}
         <div>
           {mode!=="accept" && <button disabled={busy} onClick={()=>choose("accept")}>{en?"Allow":"允许统计"}</button>}
           <button disabled={busy} onClick={()=>choose("reject")}>{mode==="accept"?(en?"Withdraw and erase":"撤回并删除"):(en?"Decline":"拒绝")}</button>
           <button disabled={busy} onClick={()=>choose("exclude")}>{en?"Exclude test device":"排除此管理或测试设备"}</button>
-          <button onClick={()=>setOpen(false)}>{en?"Close":"关闭"}</button>
+          <button type="button" autoFocus onClick={closeDialog}>{en?"Close":"关闭"}</button>
         </div>
         {error && <p role="alert">{en?"Could not save or erase. Retry.":"操作未完成，请重试。"}</p>}
-    </aside>}
+    </ModalDialog>}
   </PrivacyContext.Provider>;
 }

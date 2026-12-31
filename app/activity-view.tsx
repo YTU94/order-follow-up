@@ -159,8 +159,9 @@ function ChannelFeed({ channel, account, feed }: { channel: Channel; account: st
             <h3 tabIndex={-1} id={`feed-date-${date}`}><span>{dayLabel(date)}</span></h3>
             <ul>{items.map((item, index) => <FeedEntry key={item.id} positions={related?.get(item.id)} translator={translation.translator} item={item} channel={channel} continued={index > 0 && items[index - 1].author === item.author && items[index - 1].postedAt - item.postedAt <= 5 * 60_000} />)}</ul>
           </section>)}
-        </> : <div className="empty" role="status"><span className="empty-icon"><ChannelIcon channel={channel} /></span>
-          <h3>{snapshot ? t("暂无公开动态") : reading ? t("暂时无法读取频道") : t("正在读取频道")}</h3>
+        </> : !reading ? <div className="list-skeleton" role="status">{t("正在读取频道")}</div> :
+        <div className="empty" role="status"><span className="empty-icon" aria-hidden="true"><ChannelIcon channel={channel} /></span>
+          <h3>{snapshot ? t("暂无公开动态") : t("暂时无法读取频道")}</h3>
           {reading && <OriginLink className="text-link" href={channel.source}>{t("打开来源")}</OriginLink>}</div>}
         {snapshot?.nextCursor && <div className="panel-bottom"><button type="button" className="button" disabled={busy} onClick={() => void load(snapshot.nextCursor)}><ArrowDown size={15} />{t("加载更早动态")}</button></div>}
         {pagingError && <div className="stale-note" role="status">{t("更早动态暂不可用，可以重试。")}</div>}

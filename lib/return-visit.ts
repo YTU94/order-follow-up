@@ -24,12 +24,14 @@ export function visitChanges(page:ChangesPage):Change[]{
   return [...trades,...archived.filter(c=>!matched.has(c))].sort((a,b)=>b.at-a.at);
 }
 
-export function boundary(page:ChangesPage,rows:Change[]):Boundary {
+export function boundary(page:ChangesPage,rows:Change[],limit=100):Boundary {
   const at=Math.max(page.checkedAt??0,...rows.map(c=>c.at));
   const seen=Math.max(0,...rows.map(c=>c.recordedAt??0));
-  return {at,seen,ids:rows.filter(c=>at-c.at<=matchWindowMs).flatMap(aliases).slice(0,100)};
+  return {at,seen,ids:rows.filter(c=>at-c.at<=matchWindowMs).flatMap(aliases).slice(0,limit)};
 }
-export function firstVisit(latest: Boundary, now: number): Visit {
+export function firstVisit(page: ChangesPage, now: number): Visit {
+  // Keep every alias in the initial batch, including fills sharing the same timestamp.
+  const latest = boundary(page, visitChanges(page), Infinity);
   // A delayed snapshot can predate the visitor by several polling intervals.
   const start = { ...latest, at: Math.max(now, latest.at) };
   return { last: start, read: start, since: start };

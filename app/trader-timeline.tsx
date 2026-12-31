@@ -83,7 +83,7 @@ function Results({query,related=false}:{query:string;related?:boolean}) {
         <small>{post?(en?"First seen":"首次监测"):(en?"Archived":"本站入库")} {timeText(item.seen,language)}</small>
       </article>;
     })}
-    {status==="loading"?<p role="status">{en?"Loading…":"正在读取…"}</p>:status==="error"?
+    {status==="loading"?<p className={page ? undefined : "list-skeleton"} role="status">{en?"Loading…":"正在读取…"}</p>:status==="error"?
       <button type="button" className="timeline-action" onClick={()=>setAttempt(attempt+1)}>{en?"Unavailable · Retry":"暂不可用 · 重试"}</button>:
       page?.next && <button type="button" className="timeline-action" onClick={()=>setCursor(page.next!)}>{t("加载更多")}</button>}
   </div>;

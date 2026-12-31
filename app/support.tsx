@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Download, X } from "lucide-react";
 import { trackEvent, type SupportSource } from "../lib/analytics/client";
 import { support, supportOptions, type SupportMethod } from "../lib/support";
 import { officialX } from "../lib/site-config";
 import { OriginLink } from "./feed-ui";
+import { closeDialog, ModalDialog } from "./modal-dialog";
 import { useLanguage } from "./language";
 import { Select } from "./select";
 import "./support.css";
@@ -21,12 +22,7 @@ export function SupportButton({ source }: { source: SupportSource }) {
   const nav = source === "sidebar" || source === "mobile_menu";
   return <>
     <button type="button" className={nav ? "support-coffee" : "support-link"} aria-haspopup="dialog"
-      onClick={event => {
-        const menu = event.currentTarget.closest<HTMLDetailsElement>(".mobile-more");
-        if (menu) {
-          menu.open = false;
-          menu.querySelector("summary")?.focus();
-        }
+      onClick={() => {
         setOpen(true);
         trackEvent({ event: "donate_modal_open", source });
       }}>
@@ -114,16 +110,13 @@ function PayCode({ method }: { method: "binance_pay" | "okx_pay" }) {
 
 function SupportModal({ close }: { close: () => void }) {
   const { t, language } = useLanguage();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [method, setMethod] = useState(methods[0]);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="report-dialog support-modal" aria-labelledby="support-title"
-    onClose={event => { event.stopPropagation(); close(); }}
-    onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+  return <ModalDialog className="report-dialog support-modal" aria-labelledby="support-title"
+    onClose={close}>
     <div className="support-content">
       <header className="report-heading">
         <h2 id="support-title">{t("支持「仓位观察」持续运行 ☕")}</h2>
-        <button type="button" autoFocus aria-label={t("关闭")} onClick={() => dialog.current?.close()}><X size={19} /></button>
+        <button type="button" autoFocus aria-label={t("关闭")} onClick={closeDialog}><X size={19} /></button>
       </header>
       <p>{t("实时仓位采集、多空共识与秒级异动推送均由个人独立维护，无广告免费开放。如果本站帮到了你的交易，欢迎随心打赏。")}</p>
       <div className="segments" role="group" aria-label={t("打赏方式")}>
@@ -142,5 +135,5 @@ function SupportModal({ close }: { close: () => void }) {
         <OriginLink href={officialX}>X @y_jianking</OriginLink>{language === "en" ? "." : "。"}
       </footer>
     </div>
-  </dialog>;
+  </ModalDialog>;
 }

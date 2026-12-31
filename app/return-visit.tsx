@@ -56,16 +56,28 @@ function Inbox({ account, feed }: Props) {
   useEffect(() => {
     const box = panel.current;
     const trigger = box?.previousElementSibling;
-    if (!open || !box || !trigger || CSS.supports("position-area", "bottom span-left")) return;
+    if (!open || !box || !trigger) return;
+    const anchored = CSS.supports("position-area", "bottom span-left");
     const position = () => {
       const rect = trigger.getBoundingClientRect();
-      box.style.top = rect.bottom + 6 + "px";
-      box.style.right = Math.max(12, window.innerWidth - rect.right) + "px";
+      // Native anchors follow the bell even after it scrolls off screen.
+      const fixed = !anchored || rect.bottom + 6 < 8;
+      box.toggleAttribute("data-fixed", fixed);
+      if (!fixed) {
+        box.style.removeProperty("top");
+        box.style.removeProperty("right");
+        return;
+      }
+      box.style.top = Math.max(8, Math.min(rect.bottom + 6, innerHeight - box.offsetHeight - 8)) + "px";
+      box.style.right = Math.max(8, Math.min(innerWidth - rect.right, innerWidth - box.offsetWidth - 8)) + "px";
     };
+    const observer = new ResizeObserver(position);
+    observer.observe(box);
     position();
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, { passive: true });
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position);
     };

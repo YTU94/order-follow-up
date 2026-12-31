@@ -3,16 +3,14 @@ import { Select } from "../select";
 import { record, usageHeaders } from "../../lib/analytics/client";
 import type { TraderRequestSummary } from "../../lib/trader-request-store";
 import { siteName } from "../../lib/site";
-import { SiteFooter } from "../dashboard-layout";
+import { DashboardHero, DashboardLayout } from "../dashboard-layout";
 
-import { ArrowLeft, CircleCheck } from "lucide-react";
-import Link from "next/link";
+import { CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createElement, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import type { AltchaWidgetElement } from "altcha";
 import { Refresh } from "../feed-ui";
-import { LanguageSwitch, useLanguage } from "../language";
-import { VisitNotifications } from "../return-visit";
+import { useLanguage } from "../language";
 
 const endpoint = "/api/trader-requests";
 const fields = {
@@ -52,6 +50,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
+  const input = useRef<HTMLInputElement>(null);
   const widget = useRef<AltchaWidgetElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
 
@@ -111,17 +110,10 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
     }
   }
 
-  return <main className="trader-request-page">
+  return <DashboardLayout view="request-trader" actions={<Refresh busy={refreshing} onClick={refresh} />}>
     <title>{t("申请追踪交易员") + " | " + t(siteName)}</title>
-    <header className="trader-request-nav">
-      <Link prefetch={false} href="/" className="trader-request-back">
-        <ArrowLeft size={17} aria-hidden="true" />{t("返回仓位概览")}
-      </Link>
-      <div className="top-actions"><LanguageSwitch /><VisitNotifications /></div>
-    </header>
-    <section className="panel trader-request-panel" aria-labelledby="trader-request-title">
-      <h1 id="trader-request-title">{t("申请追踪交易员")}</h1>
-      <p className="trader-request-intro">{t("提交币安或 OKX 的公开带单账户。核实后会保存为候选交易员。")}</p>
+    <DashboardHero title={t("申请追踪交易员")} description={t("提交币安或 OKX 的公开带单账户。核实后会保存为候选交易员。")} />
+    <section className="dashboard-section panel trader-request-panel" aria-labelledby="title">
       <form onSubmit={submit} aria-busy={pending}>
         <fieldset disabled={pending || feedback?.success} className="trader-request-fields">
           <label htmlFor="request-platform">{t("交易平台")}
@@ -131,7 +123,7 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
             </Select>
           </label>
           <label htmlFor="request-trader">{t(field.label)}
-            <input id="request-trader" name={field.name} required maxLength={80}
+            <input ref={input} id="request-trader" name={field.name} required maxLength={80}
               inputMode="text"
               autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="trader-request-hint" />
             <span id="trader-request-hint" className="trader-request-hint">{t(field.hint)}</span>
@@ -162,12 +154,16 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
           {feedback.success && <CircleCheck size={17} aria-hidden="true" />}
           <span>{t(feedback.message)}{feedback.name && <><br /><strong>{feedback.name}</strong></>}</span>
         </p>}
+        {feedback?.success && <button type="button" className="button" onClick={() => {
+          if (input.current) input.current.value = "";
+          setFeedback(undefined);
+          requestAnimationFrame(() => input.current?.focus());
+        }}>{t("继续提交其他交易员")}</button>}
       </form>
     </section>
     <section className="panel request-history" aria-labelledby="request-history-title" aria-busy={refreshing}>
       <header>
         <h2 id="request-history-title">{t("历史申请记录")}</h2>
-        <Refresh busy={refreshing} onClick={refresh} />
       </header>
       <table className="positions-table" aria-labelledby="request-history-title">
         <thead><tr>
@@ -195,6 +191,5 @@ export default function TraderRequestForm({ requests }: { requests: TraderReques
         </tbody>
       </table>
     </section>
-    <SiteFooter />
-  </main>;
+  </DashboardLayout>;
 }

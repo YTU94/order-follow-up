@@ -304,8 +304,8 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
     title={trader && !history ? `${positionLabel(trader.name, t)} · ${t(selected.platform)}` : view === "sources" ? t("数据来源") : history ? `${t(selected.name)} · ${t(selected.platform)} · ${t("交易历史")}` :
       t(siteName)}
     description={topic && !history ? <>{topic.description} <a className="text-link" href="#trader-profile">{t("交易员介绍")} ↓</a></> : home ? <>
-      {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}{" "}
-      <Link prefetch={false} className="text-link" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
+      {t("查询币安和 OKX 交易员的公开持仓、加减仓变化与平仓记录。")}
+      <Link prefetch={false} className="text-link hero-trader" href={traderHref(defaultProfile.key)}>{positionLabel(defaultProfile.name, t)}</Link>
     </> : t(view === "sources" ? "公开数据的来源、更新时间与统计口径。" : history ?
       "按合约和方向核对交易时间、仓位变化与平仓结果。" : "持仓方向、浮动盈亏与平仓历史，一处查看。")}>
     {isPosition && <SubscribeLink targetId={traderSlug(selected)} />}
@@ -379,7 +379,8 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
         <Metric icon={Wallet} label={t(reconstructed && margin.value !== null ? "持仓保证金估算" : "持仓保证金")} value={marketValue(margin.value, money)} unit={margin.currency} tone="blue"
           detail={reconstructed && rows.length && !truncated && coverage.withMargin < rows.length
             ? margin.value !== null ? subtotal(coverage.withMargin) : t("缺少数量、杠杆或标记价")
-            : share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}`
+            : share !== null ? `${t("占合约账户权益")} ${estimatedMargin || snapshot?.source !== "币安公开组合" ? "≈" : ""}${sharePercent.format(share)}` +
+              (share > 1 ? " · " + t("全仓、未实现浮亏或估算差异可能使占比超过 100%。") : "")
             : estimatedMargin ? t("按标记价和杠杆估算") : t("同币种公开仓位合计")} />
         <Metric icon={CircleDollarSign} label={t("未实现盈亏")} value={marketValue(pnl.value, money, true)} unit={pnl.currency} tone="mint" detail={reconstructed && rows.length && !truncated && coverage.withPnl < rows.length
             ? pnl.value !== null ? subtotal(coverage.withPnl) : t("缺少数量、持仓成本或标记价")
@@ -445,8 +446,9 @@ export default function Dashboard({ view, initialProfile, channel, position, ini
           </div>}
           {details ? <PositionChanges profile={selected} tab={tab} matches={matches} feed={changes} /> :
           snapshot && filtered.length > 0 ? <PositionsTable key={view + selected.key} rows={filtered.slice(0, limit)} history={history} snapshot={snapshot} profile={selected}
-            canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
-            <div className="empty" role="status"><span className="empty-icon"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
+            marginExplained={share !== null && share > 1} canFollow={reading?.state==="fresh"} stale={reading?.state === "stale"} /> :
+            !reading ? <div className="list-skeleton" role="status">{t(empty)}</div> :
+            <div className="empty" role="status"><span className="empty-icon" aria-hidden="true"><Layers size={24} strokeWidth={1.6} /></span><h3>{t(empty)}</h3>
               {settled && <p>{settled.instrument} · {t(settled.side === "short" ? "做空" : "做多")} · {timeText(settled.at, language)}</p>}
               {activeCount === 0 && tgChannelUrl && <p className="empty-channel">
                 {language === "en" ? `${t(selected.name)} is flat. Get the next opening alert.` : `${t(selected.name)} 当前空仓，下次开仓第一时间通知我`}

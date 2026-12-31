@@ -125,9 +125,9 @@ export function AdminDashboard({ links }: { links: Record<string, string> }) {
           <small>{en ? "Warning after 180s, error after 600s" : "超过 180 秒预警，超过 600 秒异常"}</small>
         </div>
         <table className="positions-table admin-accounts">
-          <thead><tr><th>{en ? "Account" : "账户"}</th><th>{en ? "Source" : "采集渠道"}</th>
-            <th>{en ? "Last success" : "最近成功"}</th><th>{en ? "Age" : "距今"}</th>
-            <th>{en ? "Open" : "持仓数"}</th><th>{en ? "Action" : "操作"}</th></tr></thead>
+          <thead><tr><th scope="col">{en ? "Account" : "账户"}</th><th scope="col">{en ? "Source" : "采集渠道"}</th>
+            <th scope="col">{en ? "Last success" : "最近成功"}</th><th scope="col">{en ? "Age" : "距今"}</th>
+            <th scope="col">{en ? "Open" : "持仓数"}</th><th scope="col">{en ? "Action" : "操作"}</th></tr></thead>
           <tbody>{health.accounts.map(a => <tr key={a.accountKey}>
             <th scope="row">{t(a.name)}<small>{t(a.exchange)} · {a.accountKey}</small>
               {a.lastError && <small className="admin-issue">{a.lastError}</small>}</th>
@@ -153,8 +153,8 @@ export function AdminDashboard({ links }: { links: Record<string, string> }) {
           <summary>{en ? `${health.jobs.length} jobs, ${jobIssues} issues` : `${health.jobs.length} 项任务，${jobIssues} 项异常`}</summary>
           <div className="admin-scroll" tabIndex={0} role="region" aria-label={en ? "Job details" : "任务明细"}>
             <table className="positions-table">
-              <thead><tr><th>{en ? "Job" : "任务"}</th><th>Slot</th><th>{en ? "State" : "状态"}</th>
-                <th>{en ? "Finished" : "上次结束"}</th><th>{en ? "Lease expiry" : "租约到期"}</th></tr></thead>
+              <thead><tr><th scope="col">{en ? "Job" : "任务"}</th><th scope="col">Slot</th><th scope="col">{en ? "State" : "状态"}</th>
+                <th scope="col">{en ? "Finished" : "上次结束"}</th><th scope="col">{en ? "Lease expiry" : "租约到期"}</th></tr></thead>
               <tbody>{health.jobs.map(j => <tr key={j.job} className={problems.includes(j) ? "admin-issue" : ""}>
                 <th scope="row">{j.job}<small>{j.owner}</small></th><td>{j.slot}</td>
                 <td>{j.stuck ? (en ? "Stuck" : "租约异常") : j.overdue ? (en ? "Overdue" : "调度超时") :

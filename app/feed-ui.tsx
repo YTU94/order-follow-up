@@ -39,8 +39,9 @@ export function Refresh({ busy, onClick, status }: { busy: boolean; onClick: () 
   const label = t(current?.text ?? "刷新");
   const action = t("手动刷新");
   return <button type="button" className={current ? `button refresh status ${current.tone}` : "button refresh"}
-    onClick={onClick} disabled={busy} title={current && action} aria-label={current ? `${action} · ${label}` : action}
+    onClick={onClick} disabled={busy} aria-busy={busy} title={current && action} aria-label={current ? `${action} · ${label}` : action}
     aria-live={current && "polite"}>
+    {current && <span className="status-dot" aria-hidden="true" />}
     <RefreshCw size={16} className={busy ? "spin" : undefined} />{label}
   </button>;
 }

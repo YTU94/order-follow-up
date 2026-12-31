@@ -12,7 +12,7 @@ import { MobileNav } from "./mobile-nav";
 import { SupportButton } from "./support";
 import { VisitNotifications, type VisitFeed } from "./return-visit";
 
-import { dashboardNav, MenuLink } from "./dashboard-nav";
+import { dashboardNav, MenuLink, type DashboardView } from "./dashboard-nav";
 
 export function DashboardHero({ title, description, children }: {
   title: string; description: ReactNode; children?: ReactNode;
@@ -39,10 +39,11 @@ export function SiteFooter({ account }: { account?: string }) {
 }
 
 export function DashboardLayout({ view, account, actions, children, visitFeed }: {
-  view: typeof dashboardNav[number]["key"] | "sources" | "admin"; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
+  view: DashboardView; account?: string; actions?: ReactNode; children: ReactNode; visitFeed?: VisitFeed;
 }) {
   const { t, language } = useLanguage();
-  const label = view === "admin" ? (language === "en" ? "System health" : "功能巡检") : view === "sources" ? "数据来源" : dashboardNav.find(item => item.key === view)!.label;
+  const label = view === "admin" ? (language === "en" ? "System health" : "功能巡检") : view === "sources" ? "数据来源" :
+    view === "request-trader" ? "申请追踪交易员" : dashboardNav.find(item => item.key === view)!.label;
 
   return <div className="app-shell">
     <a className="skip-link" href="#content">{t("跳到主要内容")}</a>
@@ -65,16 +66,20 @@ export function DashboardLayout({ view, account, actions, children, visitFeed }:
 
     <main id="content" className="main" tabIndex={-1}>
       <header className="top-bar">
-        <details className="mobile-more"><summary>{language === "en" ? "Menu" : "更多"} <ChevronDown size={14} /></summary>
-          <nav>
-            <MenuLink href="/">{t(siteName + "首页")}</MenuLink>
-            <MenuLink auto href="/notifications" current={view === "notifications"}>{t("通知渠道")}</MenuLink>
+        <div className="mobile-more">
+          <button className="more-trigger" type="button" popoverTarget="more-menu">
+            {t("更多")} <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <nav id="more-menu" popover="auto" aria-label={t("更多")} onClick={event => {
+            if (event.target instanceof Element && event.target.closest("a, button")) event.currentTarget.hidePopover();
+          }}>
+            <MenuLink href="/" current={view === "overview"}>{t(siteName + "首页")}</MenuLink>
             <OriginLink href={officialX}>{t("官方 X")}</OriginLink>
             <OriginLink href={developerTelegram}>{t("联系开发者")}</OriginLink>
             <SupportButton source="mobile_menu" />
           </nav>
-        </details>
-        <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider">/</span><strong>{t(label)}</strong></div>
+        </div>
+        <div className="breadcrumb"><span>{t("监控台")}</span><span className="divider" aria-hidden="true">/</span><strong>{t(label)}</strong></div>
         <div className="top-actions"><LanguageSwitch />{actions}{view !== "admin" && <VisitNotifications account={visitFeed ? account : undefined} feed={visitFeed} />}</div>
       </header>
 
